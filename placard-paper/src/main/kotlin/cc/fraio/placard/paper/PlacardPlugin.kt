@@ -1,0 +1,162 @@
+package cc.fraio.placard.paper
+
+import cc.fraio.placard.api.ReloadResult
+import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.scheduler.ScheduledTask
+import cc.fraio.placard.core.storage.SqlitePlayerStorage
+import cc.fraio.placard.core.storage.YamlHologramStorage
+import cc.fraio.placard.packets.packetevents.PacketEventsBackend
+import cc.fraio.placard.surface.hologram.HologramModule
+import cc.fraio.placard.surface.nametag.NametagModule
+import cc.fraio.placard.surface.sidebar.SidebarModule
+import cc.fraio.placard.surface.tablist.TablistModule
+import org.bstats.bukkit.Metrics
+import org.bukkit.Bukkit
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.plugin.java.JavaPlugin
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+class PlacardPlugin : JavaPlugin(), Listener {
+    lateinit var engine: PlacardEngine
+        private set
+
+    private val packetBackend = PacketEventsBackend()
+    private val viewerTimers = ConcurrentHashMap<UUID, ScheduledTask>()
+    private lateinit var scheduler: PaperScheduler
+    private var updateChecker: UpdateChecker? = null
+
+    override fun onEnable() {
+        if (!server.pluginManager.isPluginEnabled("packetevents") || !packetBackend.isAvailable()) {
+            logger.severe("PacketEvents is required for Placard to run.")
+            logger.severe("Download PacketEvents: https://modrinth.com/plugin/packetevents")
+            server.pluginManager.disablePlugin(this)
+            return
+        }
+        packetBackend.installHooks()
+
+        val dataDir = dataFolder.toPath()
+        scheduler = PaperScheduler(this)
+
+        val playerStorage = SqlitePlayerStorage(dataDir.resolve("placard.db"), scheduler)
+
+        engine = PlacardEngine(
+            dataDir = dataDir,
+            logger = logger,
+            scheduler = scheduler,
+            packetBackend = packetBackend,
+            playerStorage = playerStorage,
+            hologramStorageFactory = { conditions ->
+                YamlHologramStorage(dataDir.resolve("holograms"), scheduler, conditions)
+            },
+            skinLookupBackend = PaperSkinLookupBackend(),
+            permissionChecker = { viewer, perm -> Bukkit.getPlayer(viewer.uuid)?.hasPermission(perm) == true },
+            worldResolver = { viewer -> Bukkit.getPlayer(viewer.uuid)?.world?.name },
+        )
+
+        BuiltinPlaceholders.registerAll(engine.placeholders)
+        if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
+            engine.placeholders.externalResolver = PlaceholderApiHook()::resolve
+            logger.info("Hooked into PlaceholderAPI.")
+        }
+
+        val initialMain = engine.loadMainConfig()
+        engine.modules.register(NametagModule())
+        engine.modules.register(HologramModule())
+        engine.modules.register(SidebarModule())
+        engine.modules.register(TablistModule())
+        engine.modules.discoverAndEnable(classLoader, initialMain.disabledModules)
+
+        when (val res = engine.reload()) {
+            is ReloadResult.Success -> logger.info("Loaded configuration in ${res.durationMillis}ms")
+            is ReloadResult.Failure -> {
+                for (err in res.errors) {
+                    logger.severe("Config error in ${err.file} [${err.path}]: ${err.reason}")
+                }
+            }
+        }
+
+        server.pluginManager.registerEvents(this, this)
+        val messages = Messages(engine)
+        PlacardCommands(this, engine, messages).register()
+        Metrics(this, BSTATS_PLUGIN_ID)
+        detectConflictingPlugins()
+
+        if (engine.mainConfig.updateChecker) {
+            updateChecker = UpdateChecker(
+                currentVersion = pluginMeta.version,
+                scheduler = scheduler,
+                logger = logger,
+                messages = messages,
+                debugEnabled = { engine.debugEnabled },
+            ).also { it.checkAsync() }
+        }
+
+        scheduler.runGlobalTimer(1L, 1L) {
+            engine.incrementTick()
+        }
+    }
+
+    override fun onDisable() {
+        viewerTimers.values.forEach { it.cancel() }
+        viewerTimers.clear()
+        if (::engine.isInitialized) {
+            engine.shutdown()
+        }
+        if (::scheduler.isInitialized) {
+            scheduler.shutdown()
+        }
+        if (packetBackend.isAvailable()) {
+            packetBackend.uninstallHooks()
+        }
+    }
+
+    @EventHandler
+    fun onJoin(event: PlayerJoinEvent) {
+        val player = event.player
+        updateChecker?.notifyIfOutdated(player)
+        val caps = packetBackend.buildCapabilities(player.uniqueId)
+        val session = engine.handleViewerJoin(player.uniqueId, player.name, caps)
+        viewerTimers.remove(player.uniqueId)?.cancel()
+        viewerTimers[player.uniqueId] = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
+            val tick = engine.currentTick()
+            for (surface in engine.registeredSurfaces()) {
+                val interval = engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1
+                if (tick % interval == 0L) {
+                    runCatching { surface.tick(session) }.onFailure { err ->
+                        logger.log(java.util.logging.Level.WARNING, "Surface '${surface.id}' tick error", err)
+                    }
+                }
+            }
+        }
+    }
+
+    @EventHandler
+    fun onQuit(event: PlayerQuitEvent) {
+        viewerTimers.remove(event.player.uniqueId)?.cancel()
+        engine.handleViewerQuit(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onWorldChange(event: PlayerChangedWorldEvent) {
+        val session = engine.viewers.get(event.player.uniqueId) ?: return
+        engine.reevaluateProfile(session)
+    }
+
+    private fun detectConflictingPlugins() {
+        val suspects = listOf("TAB", "FancyHolograms", "DecentHolograms", "AnimatedScoreboard", "FeatherBoard")
+        for (name in suspects) {
+            if (server.pluginManager.isPluginEnabled(name)) {
+                logger.warning("Detected '$name' enabled on this server. Disable overlapping features to avoid packet conflicts.")
+            }
+        }
+    }
+
+    private companion object {
+        const val BSTATS_PLUGIN_ID = 35807
+    }
+}

@@ -1,0 +1,151 @@
+<div align="center">
+
+<a href="https://fraio.cc"><img src="https://cdn.fraio.cc/fraio.svg" alt="Fraio" width="96"></a>
+
+# Placard
+
+**Modular, per-viewer packet display engine for your Minecraft server.**
+
+Supports Paper, Purpur and **Folia** (`1.21.11` & `26.x`).
+
+<p align="center">
+  <a href="https://modrinth.com/plugin/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/modrinth_vector.svg" alt="Available on Modrinth" height="48"></a>&nbsp;&nbsp;&nbsp;
+  <a href="https://discord.gg/N9Jr94Wvcf"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/social/discord-plural_vector.svg" alt="Join our Discord" height="48"></a>
+</p>
+
+Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
+
+</div>
+
+---
+
+## Features
+
+- **Four packet-based surfaces.**
+  - **Nametags** (`DISPLAY` & `TEAM`): Multi-line virtual `text_display` passengers with merged passenger lists, `name_tag_distance` support on `26.2+`, collision rules, sneak hiding, and per-target placeholder rendering.
+  - **Holograms**: Distance-hysteresis `text_display` holograms with full styling (`billboard`, `alignment`, `scale`, `translation`, `background-color`, `text-opacity`, `line-width`, `shadow`, `see-through`) and virtual `Interaction` click targets.
+  - **Sidebar**: Flicker-free component lines (up to 15), multi-board condition selection, `ScoreNumberFormat` (`blank`, `default`, `fixed:<template>`), and automatic resync against external scoreboard conflicts.
+  - **Tablist**: Diffed header/footer, per-viewer display names, `UPDATE_LIST_ORDER` sorting (`NONE`, `ALPHABETICAL`, `PROFILE_PRIORITY`, `PLACEHOLDER`), single-packet batching, `O(N)` per-tick caching, and `ADD_PLAYER` re-apply hooks.
+- **MiniMessage + Object Components (`1.21.9+`).** Built-in `<icon:alias>` for atlas `<sprite>` and player `<head>` components with automatic `<fallback>` for older clients, `<anim:id>` frame animations, `<cond:expr>...</cond>` inline conditionals, `%placeholder%` shorthand, and optional legacy `&`/`&#RRGGBB` conversion.
+- **Per-viewer profiles & conditions.** Prioritized YAML profiles (`profiles/*.yml`) using boolean expressions (`permission:`, `world:`, `placeholder:` with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in SQLite.
+- **Live in-game hologram editor.** Create, edit lines, adjust every `text_display` style property, move, teleport, and remove holograms with full Brigadier tab completion (`/placard hologram edit <id> ...`).
+- **Atomic hot reload & auto-migration.** `/placard reload` validates every YAML file before applying changes—invalid configs never disrupt active displays. Config schema migrates automatically.
+- **Native Folia & high-concurrency design.** Per-player entity-scheduler ticking, async SQLite/YAML/skin I/O, bounded LRU template caching, and component tree diffing built for 500+ viewers.
+- **Zero NMS / Reflection.** All packets go through a clean `PacketBackend` SPI backed by external PacketEvents `2.14.0+`. A single Java 21 bytecode jar runs on both `1.21.11` (Java 21) and `26.x` (Java 25+).
+- **Lightweight jar.** `PlacardPluginLoader` downloads runtime libraries (`kotlin-stdlib`, `configurate-yaml`, `sqlite-jdbc`) automatically via Paper's library loader.
+
+## Installation
+
+1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) is optional.
+2. Drop `placard-0.1.0.jar` into your `plugins/` folder and start the server (Java 21+ required).
+3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
+4. Run `/placard reload` in-game to validate and apply changes live.
+
+## Commands
+
+Root command: `/placard` (alias: `/plcd`, base permission: `placard.command`).
+
+| Command | Description | Permission |
+| :--- | :--- | :--- |
+| `/placard reload` | Validate and reload all configuration files | `placard.command.reload` |
+| `/placard profile <id\|reset>` | Override or reset your active profile | `placard.command.profile` |
+| `/placard toggle <surface>` | Toggle a surface (`nametag`, `hologram`, `sidebar`, `tablist`) | `placard.command.toggle` |
+| `/placard preview <template>` | Preview a MiniMessage / icon template in chat | `placard.command.preview` |
+| `/placard icon list` | List all configured sprite and head icons | `placard.command.icon` |
+| `/placard icon preview <alias>` | Preview a configured icon in chat | `placard.command.icon` |
+| `/placard hologram list` | List all loaded holograms | `placard.command.hologram` |
+| `/placard hologram create <id> <text>` | Create a hologram at your location | `placard.command.hologram` |
+| `/placard hologram edit <id> <action>` | Edit lines, style, view distance, or position | `placard.command.hologram` |
+| `/placard hologram remove <id>` | Remove a hologram | `placard.command.hologram` |
+| `/placard dump` | Print version, server info, modules, and counts | `placard.command.dump` |
+| `/placard debug` | Toggle runtime debug mode | `placard.command.debug` |
+
+## Template Tags & Placeholders
+
+### Tags
+
+| Tag | Description |
+| :--- | :--- |
+| `<ph:key>` / `%key%` | Inserts a placeholder value (MiniMessage-escaped by default) |
+| `<ph_raw:key>` | Inserts a placeholder value parsed as MiniMessage / legacy formatting |
+| `<icon:alias>` | Renders a sprite or player head from `icons.yml` (falls back on pre-1.21.9 clients) |
+| `<anim:id>` | Renders the current frame of an animation from `animations.yml` |
+| `<cond:expr>...</cond>` | Renders inner content only when `expr` evaluates to `true` for the viewer |
+| `<fallback>...</fallback>` | Renders inner content only for clients without `1.21.9+` object component support |
+
+### Built-in Placeholders
+
+If **PlaceholderAPI** is installed, any unrecognized placeholder is automatically resolved through PlaceholderAPI.
+
+| Placeholder | Description |
+| :--- | :--- |
+| `player_name` / `player` | Player's username |
+| `player_uuid` | Player's UUID |
+| `online` | Current online player count |
+| `ping` | Player's latency in milliseconds |
+| `world` | Current world name |
+| `health` / `max_health` | Current / maximum health (rounded) |
+| `level` | Experience level |
+| `x`, `y`, `z` | Player's block coordinates |
+
+## Developer API
+
+Add `placard-api` as `compileOnly` in your Gradle build:
+
+```kotlin
+dependencies {
+    compileOnly("cc.fraio:placard-api:0.1.0")
+}
+```
+
+### Kotlin DSL
+
+```kotlin
+import cc.fraio.placard.api.dsl.placard
+
+placard(placardInstance) {
+    profile("vip") {
+        priority = 10
+        condition = permission("group.vip")
+    }
+}
+```
+
+### Custom Surface Modules (`ServiceLoader`)
+
+Implement `cc.fraio.placard.api.module.PlacardModule` and register it in:
+
+```text
+META-INF/services/cc.fraio.placard.api.module.PlacardModule
+```
+
+You can also register custom `PlaceholderProvider`s (with Folia `ThreadAffinity`), `Condition` factories, and `Action` factories directly on `Placard`. See the [API Guide](docs/api-guide.md) for details.
+
+## Building
+
+```bash
+./gradlew clean test build
+```
+
+Output jar: `placard-paper/build/libs/placard-0.1.0.jar`.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Configuration Reference](docs/configuration.md)
+- [API Guide](docs/api-guide.md)
+- [Sprite & Head Cheatsheet](docs/sprite-head-cheatsheet.md)
+
+## Contributing
+
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before submitting changes.
+
+## License
+
+Licensed under the [GNU Lesser General Public License v3.0](LICENSE).
+
+---
+
+<div align="center">
+  <sub>Made by Fraio</sub>
+</div>

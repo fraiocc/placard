@@ -1,0 +1,136 @@
+package cc.fraio.placard.packets.packetevents
+
+import cc.fraio.placard.api.viewer.ViewerCapabilities
+import cc.fraio.placard.core.packet.AttributePackets
+import cc.fraio.placard.core.packet.EntityPackets
+import cc.fraio.placard.core.packet.PacketBackend
+import cc.fraio.placard.core.packet.PacketListener
+import cc.fraio.placard.core.packet.ScoreboardPackets
+import cc.fraio.placard.core.packet.TabPackets
+import com.github.retrooper.packetevents.PacketEvents
+import com.github.retrooper.packetevents.event.PacketListenerAbstract
+import com.github.retrooper.packetevents.event.PacketListenerCommon
+import com.github.retrooper.packetevents.event.PacketListenerPriority
+import com.github.retrooper.packetevents.event.PacketReceiveEvent
+import com.github.retrooper.packetevents.event.PacketSendEvent
+import com.github.retrooper.packetevents.protocol.packettype.PacketType
+import com.github.retrooper.packetevents.protocol.player.ClientVersion
+import com.github.retrooper.packetevents.protocol.player.User
+import com.github.retrooper.packetevents.wrapper.PacketWrapper
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDisplayScoreboard
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
+import io.github.retrooper.packetevents.util.SpigotReflectionUtil
+import org.bukkit.Bukkit
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+
+class PacketEventsBackend : PacketBackend {
+    private val listeners = CopyOnWriteArrayList<PacketListener>()
+    private val fallbackEntityId = AtomicInteger(1_500_000_000)
+    private var registeredHook: PacketListenerCommon? = null
+
+    override val entities: EntityPackets = PacketEventsEntityPackets(::send)
+    override val scoreboard: ScoreboardPackets = PacketEventsScoreboardPackets(::send)
+    override val tab: TabPackets = PacketEventsTabPackets(::send)
+    override val attributes: AttributePackets = PacketEventsAttributePackets(::send)
+
+    fun isAvailable(): Boolean =
+        runCatching { PacketEvents.getAPI() != null }.getOrDefault(false)
+
+    fun installHooks() {
+        registeredHook = PacketEvents.getAPI().eventManager.registerListener(
+            object : PacketListenerAbstract(PacketListenerPriority.MONITOR) {
+                override fun onPacketSend(event: PacketSendEvent) {
+                    val uuid = event.user.uuid ?: return
+                    when (event.packetType) {
+                        PacketType.Play.Server.SPAWN_ENTITY -> {
+                            val packet = WrapperPlayServerSpawnEntity(event)
+                            val entityUuid = packet.uuid.orElse(null) ?: return
+                            listeners.forEach { it.onEntitySpawn(uuid, packet.entityId, entityUuid) }
+                        }
+                        PacketType.Play.Server.DESTROY_ENTITIES -> {
+                            val packet = WrapperPlayServerDestroyEntities(event)
+                            listeners.forEach { it.onEntitiesDestroy(uuid, packet.entityIds) }
+                        }
+                        PacketType.Play.Server.SET_PASSENGERS -> {
+                            val packet = WrapperPlayServerSetPassengers(event)
+                            listeners.forEach { it.onPassengersSet(uuid, packet.entityId, packet.passengers) }
+                        }
+                        PacketType.Play.Server.DISPLAY_SCOREBOARD -> {
+                            val packet = WrapperPlayServerDisplayScoreboard(event)
+                            if (packet.position == 1 && packet.scoreName != "placard_sb") {
+                                listeners.forEach { it.onExternalScoreboardConflict(uuid, packet.scoreName) }
+                            }
+                        }
+                        PacketType.Play.Server.PLAYER_INFO_UPDATE -> {
+                            val packet = WrapperPlayServerPlayerInfoUpdate(event)
+                            if (WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER in packet.actions) {
+                                val targets = packet.entries.mapNotNull { it.profileId }
+                                if (targets.isNotEmpty()) {
+                                    listeners.forEach { it.onPlayerInfoAdded(uuid, targets) }
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+
+                override fun onPacketReceive(event: PacketReceiveEvent) {
+                    val uuid = event.user.uuid ?: return
+                    if (event.packetType == PacketType.Play.Client.INTERACT_ENTITY) {
+                        val packet = WrapperPlayClientInteractEntity(event)
+                        listeners.forEach { it.onInteractEntity(uuid, packet.entityId) }
+                    }
+                }
+            },
+        )
+    }
+
+    fun uninstallHooks() {
+        registeredHook?.let { PacketEvents.getAPI().eventManager.unregisterListener(it) }
+        registeredHook = null
+    }
+
+    override fun nextEntityId(): Int =
+        runCatching { SpigotReflectionUtil.generateEntityId() }
+            .getOrElse { fallbackEntityId.incrementAndGet() }
+
+    override fun viewerProtocolVersion(viewer: UUID): Int {
+        val user = userFor(viewer) ?: return ClientVersion.V_1_21_11.protocolVersion
+        return user.clientVersion.protocolVersion
+    }
+
+    fun buildCapabilities(viewer: UUID): ViewerCapabilities {
+        val cv = userFor(viewer)?.clientVersion ?: ClientVersion.V_1_21_11
+        return ViewerCapabilities(
+            protocolVersion = cv.protocolVersion,
+            supportsObjectComponents = cv.isNewerThanOrEquals(ClientVersion.V_1_21_9),
+            supportsDisplayEntities = cv.isNewerThanOrEquals(ClientVersion.V_1_19_4),
+            supportsNumberFormat = cv.isNewerThanOrEquals(ClientVersion.V_1_20_3),
+            supportsListOrder = cv.isNewerThanOrEquals(ClientVersion.V_1_21_2),
+            supportsNameTagDistanceAttribute = cv.isNewerThanOrEquals(ClientVersion.V_26_2),
+        )
+    }
+
+    override fun registerListener(listener: PacketListener) {
+        listeners.add(listener)
+    }
+
+    override fun unregisterListener(listener: PacketListener) {
+        listeners.remove(listener)
+    }
+
+    internal fun userFor(uuid: UUID): User? {
+        val player = Bukkit.getPlayer(uuid) ?: return null
+        return PacketEvents.getAPI().playerManager.getUser(player)
+    }
+
+    internal fun send(viewer: UUID, wrapper: PacketWrapper<*>) {
+        userFor(viewer)?.sendPacket(wrapper)
+    }
+}

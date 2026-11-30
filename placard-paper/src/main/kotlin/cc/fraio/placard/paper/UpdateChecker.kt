@@ -1,0 +1,102 @@
+package cc.fraio.placard.paper
+
+import cc.fraio.placard.core.scheduler.Scheduler
+import com.google.gson.JsonParser
+import net.kyori.adventure.text.event.ClickEvent
+import org.bukkit.entity.Player
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.logging.Logger
+
+class UpdateChecker(
+    private val currentVersion: String,
+    private val scheduler: Scheduler,
+    private val logger: Logger,
+    private val messages: Messages,
+    private val debugEnabled: () -> Boolean,
+) {
+    @Volatile
+    var latestVersion: String? = null
+        private set
+
+    fun checkAsync() {
+        scheduler.runAsync {
+            runCatching { fetchLatestRelease() }
+                .onSuccess { latest ->
+                    if (latest != null && isNewer(latest, currentVersion)) {
+                        latestVersion = latest
+                        logger.info("A new version of Placard is available: $latest (current: $currentVersion)")
+                        logger.info("Download: $DOWNLOAD_URL")
+                    }
+                }
+                .onFailure { err ->
+                    if (debugEnabled()) {
+                        logger.warning("Update check failed: ${err.message}")
+                    }
+                }
+        }
+    }
+
+    fun notifyIfOutdated(player: Player) {
+        val latest = latestVersion ?: return
+        if (!player.isOp && !player.hasPermission("placard.command.reload")) return
+        scheduler.runPlayer(player.uniqueId) {
+            val download = messages.get("update.download").clickEvent(ClickEvent.openUrl(DOWNLOAD_URL))
+            player.sendMessage(
+                messages.get("update.available", "latest" to latest, "current" to currentVersion).append(download),
+            )
+        }
+    }
+
+    private fun fetchLatestRelease(): String? {
+        val client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build()
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(MODRINTH_API_URL))
+            .timeout(Duration.ofSeconds(5))
+            .header("User-Agent", "Placard/$currentVersion (https://fraio.cc)")
+            .GET()
+            .build()
+        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+        if (response.statusCode() != 200) return null
+
+        val array = JsonParser.parseString(response.body()).asJsonArray
+        for (element in array) {
+            val obj = element.asJsonObject
+            val type = obj.get("version_type")?.asString ?: continue
+            if (type.equals("release", ignoreCase = true)) {
+                return obj.get("version_number")?.asString
+            }
+        }
+        return null
+    }
+
+    companion object {
+        private const val MODRINTH_API_URL = "https://api.modrinth.com/v2/project/placard/version"
+        private const val DOWNLOAD_URL = "https://modrinth.com/plugin/placard"
+
+        internal fun isNewer(candidate: String, current: String): Boolean {
+            val candParts = parseSemver(candidate)
+            val currParts = parseSemver(current)
+            val maxLen = maxOf(candParts.size, currParts.size)
+            for (i in 0 until maxLen) {
+                val c = candParts.getOrElse(i) { 0 }
+                val cur = currParts.getOrElse(i) { 0 }
+                if (c != cur) return c > cur
+            }
+            return current.contains('-') && !candidate.contains('-')
+        }
+
+        private fun parseSemver(raw: String): List<Int> =
+            raw.trim()
+                .removePrefix("v")
+                .substringBefore('-')
+                .substringBefore('+')
+                .split('.')
+                .map { it.toIntOrNull() ?: 0 }
+    }
+}

@@ -1,0 +1,99 @@
+package cc.fraio.placard.packets.packetevents
+
+import cc.fraio.placard.core.packet.DisplayEntitySpec
+import cc.fraio.placard.core.packet.DisplayKind
+import cc.fraio.placard.core.packet.EntityPackets
+import cc.fraio.placard.core.packet.InteractionSpec
+import cc.fraio.placard.core.packet.MetadataEntry
+import com.github.retrooper.packetevents.protocol.entity.data.EntityData
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
+import com.github.retrooper.packetevents.util.Quaternion4f
+import com.github.retrooper.packetevents.util.Vector3d
+import com.github.retrooper.packetevents.util.Vector3f
+import com.github.retrooper.packetevents.wrapper.PacketWrapper
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
+import java.util.Optional
+import java.util.UUID
+
+internal class PacketEventsEntityPackets(
+    private val send: (UUID, PacketWrapper<*>) -> Unit,
+) : EntityPackets {
+    override fun spawnDisplay(viewer: UUID, spec: DisplayEntitySpec) {
+        val type = when (spec.kind) {
+            DisplayKind.TEXT -> EntityTypes.TEXT_DISPLAY
+            DisplayKind.ITEM -> EntityTypes.ITEM_DISPLAY
+            DisplayKind.BLOCK -> EntityTypes.BLOCK_DISPLAY
+        }
+        val spawn = WrapperPlayServerSpawnEntity(
+            spec.entityId,
+            Optional.of(spec.uuid),
+            type,
+            Vector3d(spec.x, spec.y, spec.z),
+            spec.pitch,
+            spec.yaw,
+            spec.yaw,
+            0,
+            Optional.of(Vector3d.zero()),
+        )
+        send(viewer, spawn)
+        if (spec.metadata.isNotEmpty()) {
+            updateMetadata(viewer, spec.entityId, spec.metadata)
+        }
+    }
+
+    override fun spawnInteraction(viewer: UUID, spec: InteractionSpec) {
+        val spawn = WrapperPlayServerSpawnEntity(
+            spec.entityId,
+            Optional.of(spec.uuid),
+            EntityTypes.INTERACTION,
+            Vector3d(spec.x, spec.y, spec.z),
+            0f,
+            0f,
+            0f,
+            0,
+            Optional.empty(),
+        )
+        send(viewer, spawn)
+        val meta = listOf(
+            EntityData(8, EntityDataTypes.FLOAT, spec.width),
+            EntityData(9, EntityDataTypes.FLOAT, spec.height),
+            EntityData(10, EntityDataTypes.BOOLEAN, spec.responsive),
+        )
+        send(viewer, WrapperPlayServerEntityMetadata(spec.entityId, meta))
+    }
+
+    override fun updateMetadata(viewer: UUID, entityId: Int, metadata: List<MetadataEntry>) {
+        val data = metadata.map { entry ->
+            when (entry) {
+                is MetadataEntry.ByteVal -> EntityData(entry.index, EntityDataTypes.BYTE, entry.value)
+                is MetadataEntry.IntVal -> EntityData(entry.index, EntityDataTypes.INT, entry.value)
+                is MetadataEntry.FloatVal -> EntityData(entry.index, EntityDataTypes.FLOAT, entry.value)
+                is MetadataEntry.ComponentVal -> EntityData(entry.index, EntityDataTypes.ADV_COMPONENT, entry.value)
+                is MetadataEntry.Vector3Val -> EntityData(
+                    entry.index,
+                    EntityDataTypes.VECTOR3F,
+                    Vector3f(entry.x, entry.y, entry.z),
+                )
+                is MetadataEntry.QuaternionVal -> EntityData(
+                    entry.index,
+                    EntityDataTypes.QUATERNION,
+                    Quaternion4f(entry.x, entry.y, entry.z, entry.w),
+                )
+            }
+        }
+        send(viewer, WrapperPlayServerEntityMetadata(entityId, data))
+    }
+
+    override fun destroy(viewer: UUID, entityIds: IntArray) {
+        if (entityIds.isEmpty()) return
+        send(viewer, WrapperPlayServerDestroyEntities(*entityIds))
+    }
+
+    override fun setPassengers(viewer: UUID, vehicleId: Int, passengerIds: IntArray) {
+        send(viewer, WrapperPlayServerSetPassengers(vehicleId, passengerIds))
+    }
+}

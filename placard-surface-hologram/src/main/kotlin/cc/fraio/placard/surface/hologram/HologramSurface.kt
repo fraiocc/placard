@@ -1,0 +1,244 @@
+package cc.fraio.placard.surface.hologram
+
+import cc.fraio.placard.api.action.ActionContext
+import cc.fraio.placard.api.hologram.HologramDefinition
+import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.HologramStyle
+import cc.fraio.placard.api.profile.Profile
+import cc.fraio.placard.api.surface.Surface
+import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.api.viewer.ViewerSession
+import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.packet.BillboardMode
+import cc.fraio.placard.core.packet.DisplayEntitySpec
+import cc.fraio.placard.core.packet.DisplayKind
+import cc.fraio.placard.core.packet.DisplayMetadata
+import cc.fraio.placard.core.packet.InteractionSpec
+import cc.fraio.placard.core.packet.PacketListener
+import cc.fraio.placard.core.packet.TextAlignment
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
+import org.bukkit.Bukkit
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+class HologramSurface(
+    private val engine: PlacardEngine,
+    private val locationProvider: (UUID) -> ViewerPosition? = defaultLocationProvider(),
+) : Surface, PacketListener {
+    override val id: String = "hologram"
+
+    private val spawnedByViewer = ConcurrentHashMap<UUID, ConcurrentHashMap<String, SpawnedHologram>>()
+    private val interactionTargets = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, String>>()
+
+    override fun onViewerJoin(viewer: ViewerSession) {
+        spawnedByViewer.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+    }
+
+    override fun onViewerQuit(viewer: ViewerSession) {
+        destroyAllFor(viewer)
+        spawnedByViewer.remove(viewer.uuid)
+        interactionTargets.remove(viewer.uuid)
+    }
+
+    override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
+        viewer.markDirty(id)
+    }
+
+    override fun tick(viewer: ViewerSession) {
+        if (!viewer.capabilities.supportsDisplayEntities) return
+        val viewerMap = spawnedByViewer.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        if (!viewer.isSurfaceEnabled(id)) {
+            if (viewerMap.isNotEmpty()) destroyAllFor(viewer)
+            return
+        }
+
+        val pos = locationProvider(viewer.uuid) ?: return
+        val activeIds = mutableSetOf<String>()
+        val tick = engine.currentTick()
+
+        for (def in engine.holograms.all()) {
+            activeIds.add(def.id)
+            val loc = def.location ?: continue
+            val existing = viewerMap[def.id]
+
+            val sameWorld = loc.world.equals(pos.world, ignoreCase = true)
+            val distSq = if (sameWorld) {
+                val dx = loc.x - pos.x
+                val dy = loc.y - pos.y
+                val dz = loc.z - pos.z
+                dx * dx + dy * dy + dz * dz
+            } else {
+                Double.MAX_VALUE
+            }
+
+            val maxDist = if (existing == null) def.viewDistance else def.viewDistance + HYSTERESIS_BLOCKS
+            val inRange = sameWorld && distSq <= maxDist * maxDist
+            val conditionPassed = def.condition?.evaluate(viewer) != false
+
+            if (!inRange || !conditionPassed) {
+                if (existing != null) {
+                    destroySingle(viewer, existing)
+                    viewerMap.remove(def.id)
+                }
+                continue
+            }
+
+            val rendered = renderLines(def, viewer, tick)
+            if (existing != null && existing.lastLocation != loc) {
+                destroySingle(viewer, existing)
+                viewerMap.remove(def.id)
+            }
+            val current = viewerMap[def.id]
+            if (current == null) {
+                val entityId = engine.packetBackend.nextEntityId()
+                viewer.trackEntity(entityId)
+                engine.packetBackend.entities.spawnDisplay(
+                    viewer.uuid,
+                    DisplayEntitySpec(
+                        entityId = entityId,
+                        uuid = UUID.randomUUID(),
+                        kind = DisplayKind.TEXT,
+                        x = loc.x,
+                        y = loc.y,
+                        z = loc.z,
+                        yaw = loc.yaw,
+                        pitch = loc.pitch,
+                        metadata = buildMetadata(rendered, def.style),
+                    ),
+                )
+                viewerMap[def.id] = SpawnedHologram(entityId, null, rendered, loc, def.style)
+            } else if (current.lastStyle != def.style) {
+                current.lastText = rendered
+                current.lastStyle = def.style
+                engine.packetBackend.entities.updateMetadata(
+                    viewer.uuid,
+                    current.displayEntityId,
+                    buildMetadata(rendered, def.style),
+                )
+            } else if (current.lastText != rendered) {
+                current.lastText = rendered
+                engine.packetBackend.entities.updateMetadata(
+                    viewer.uuid,
+                    current.displayEntityId,
+                    DisplayMetadata.textOnly(rendered),
+                )
+            }
+        }
+
+        val staleKeys = viewerMap.keys.filter { it !in activeIds }
+        for (stale in staleKeys) {
+            viewerMap.remove(stale)?.let { destroySingle(viewer, it) }
+        }
+    }
+
+    fun attachClickInteraction(viewer: ViewerSession, hologramId: String, width: Float, height: Float) {
+        val spawned = spawnedByViewer[viewer.uuid]?.get(hologramId) ?: return
+        val def = engine.holograms.get(hologramId) ?: return
+        val loc = def.location ?: return
+        if (spawned.interactionEntityId != null) return
+
+        val interId = engine.packetBackend.nextEntityId()
+        viewer.trackEntity(interId)
+        engine.packetBackend.entities.spawnInteraction(
+            viewer.uuid,
+            InteractionSpec(
+                entityId = interId,
+                uuid = UUID.randomUUID(),
+                x = loc.x,
+                y = loc.y,
+                z = loc.z,
+                width = width,
+                height = height,
+            ),
+        )
+        spawned.interactionEntityId = interId
+        interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[interId] = hologramId
+    }
+
+    override fun onInteractEntity(viewer: UUID, entityId: Int) {
+        val hologramId = interactionTargets[viewer]?.get(entityId) ?: return
+        val session = engine.viewers.get(viewer) ?: return
+        engine.scheduler.runPlayer(viewer) {
+            val action = engine.actions.get("hologram_click") ?: return@runPlayer
+            action.execute(session, ActionContext(id, hologramId))
+        }
+    }
+
+    private fun renderLines(def: HologramDefinition, viewer: ViewerSession, tick: Long): Component {
+        if (def.lines.isEmpty()) return Component.empty()
+        val ctx = RenderContext(viewer, tick)
+        val components = def.lines.map { line -> engine.templates.compile(line).render(ctx) }
+        return Component.join(JoinConfiguration.newlines(), components)
+    }
+
+    private fun destroySingle(viewer: ViewerSession, spawned: SpawnedHologram) {
+        val interId = spawned.interactionEntityId
+        val ids = if (interId != null) {
+            interactionTargets[viewer.uuid]?.remove(interId)
+            viewer.untrackEntity(interId)
+            viewer.untrackEntity(spawned.displayEntityId)
+            intArrayOf(spawned.displayEntityId, interId)
+        } else {
+            viewer.untrackEntity(spawned.displayEntityId)
+            intArrayOf(spawned.displayEntityId)
+        }
+        engine.packetBackend.entities.destroy(viewer.uuid, ids)
+    }
+
+    private fun destroyAllFor(viewer: ViewerSession) {
+        val map = spawnedByViewer[viewer.uuid] ?: return
+        val ids = mutableListOf<Int>()
+        for (entry in map.values) {
+            ids.add(entry.displayEntityId)
+            viewer.untrackEntity(entry.displayEntityId)
+            entry.interactionEntityId?.let { inter ->
+                ids.add(inter)
+                viewer.untrackEntity(inter)
+                interactionTargets[viewer.uuid]?.remove(inter)
+            }
+        }
+        map.clear()
+        if (ids.isNotEmpty()) {
+            engine.packetBackend.entities.destroy(viewer.uuid, ids.toIntArray())
+        }
+    }
+
+    data class ViewerPosition(val world: String, val x: Double, val y: Double, val z: Double)
+
+    private fun buildMetadata(text: Component, style: HologramStyle) = DisplayMetadata.textDisplay(
+        text = text,
+        billboard = runCatching { BillboardMode.valueOf(style.billboard.uppercase()) }.getOrDefault(BillboardMode.CENTER),
+        translationX = style.translationX,
+        translationY = style.translationY,
+        translationZ = style.translationZ,
+        scaleX = style.scaleX,
+        scaleY = style.scaleY,
+        scaleZ = style.scaleZ,
+        lineWidth = style.lineWidth,
+        backgroundColor = style.backgroundColor,
+        textOpacity = style.textOpacity.coerceIn(0, 255).toByte(),
+        shadow = style.shadow,
+        seeThrough = style.seeThrough,
+        defaultBackground = style.defaultBackground,
+        alignment = runCatching { TextAlignment.valueOf(style.alignment.uppercase()) }.getOrDefault(TextAlignment.CENTER),
+    )
+
+    private class SpawnedHologram(
+        val displayEntityId: Int,
+        var interactionEntityId: Int?,
+        var lastText: Component,
+        var lastLocation: HologramLocation,
+        var lastStyle: HologramStyle,
+    )
+
+    private companion object {
+        const val HYSTERESIS_BLOCKS = 4.0
+
+        fun defaultLocationProvider(): (UUID) -> ViewerPosition? = { uuid ->
+            val player = Bukkit.getPlayer(uuid)
+            player?.let { ViewerPosition(it.world.name, it.location.x, it.location.y, it.location.z) }
+        }
+    }
+}

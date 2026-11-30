@@ -1,0 +1,15 @@
+package cc.fraio.placard.core.action
+
+import cc.fraio.placard.api.action.Action
+import cc.fraio.placard.api.action.ActionRegistry
+import java.util.concurrent.ConcurrentHashMap
+
+class ActionRegistryImpl : ActionRegistry {
+    private val actions = ConcurrentHashMap<String, Action>()
+
+    override fun register(action: Action) {
+        actions[action.id.lowercase()] = action
+    }
+
+    override fun get(id: String): Action? = actions[id.lowercase()]
+}

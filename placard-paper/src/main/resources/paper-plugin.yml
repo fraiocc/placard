@@ -1,0 +1,19 @@
+name: Placard
+version: '${version}'
+main: cc.fraio.placard.paper.PlacardPlugin
+loader: cc.fraio.placard.paper.PlacardPluginLoader
+api-version: '1.21.11'
+folia-supported: true
+authors:
+  - fraio
+dependencies:
+  server:
+    packetevents:
+      load: BEFORE
+      required: true
+    PlaceholderAPI:
+      load: BEFORE
+      required: false
+    MiniPlaceholders:
+      load: BEFORE
+      required: false

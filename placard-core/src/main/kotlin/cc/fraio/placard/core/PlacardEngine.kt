@@ -1,0 +1,259 @@
+package cc.fraio.placard.core
+
+import cc.fraio.placard.api.Placard
+import cc.fraio.placard.api.ReloadResult
+import cc.fraio.placard.api.profile.Profile
+import cc.fraio.placard.api.surface.Surface
+import cc.fraio.placard.api.surface.SurfaceConfig
+import cc.fraio.placard.api.viewer.ViewerCapabilities
+import cc.fraio.placard.core.action.ActionRegistryImpl
+import cc.fraio.placard.core.condition.ConditionRegistryImpl
+import cc.fraio.placard.core.config.ConfigLoader
+import cc.fraio.placard.core.config.MainConfig
+import cc.fraio.placard.core.hologram.HologramRegistryImpl
+import cc.fraio.placard.core.module.ModuleManagerImpl
+import cc.fraio.placard.core.packet.PacketBackend
+import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
+import cc.fraio.placard.core.profile.ProfileRegistryImpl
+import cc.fraio.placard.core.profile.SimpleProfile
+import cc.fraio.placard.core.scheduler.Scheduler
+import cc.fraio.placard.core.storage.HologramStorage
+import cc.fraio.placard.core.storage.PlayerSettings
+import cc.fraio.placard.core.storage.PlayerStorage
+import cc.fraio.placard.core.text.AnimationRegistryImpl
+import cc.fraio.placard.core.text.IconRegistryImpl
+import cc.fraio.placard.core.text.SkinLookupBackend
+import cc.fraio.placard.core.text.SkinResolver
+import cc.fraio.placard.core.text.TemplateEngine
+import cc.fraio.placard.core.viewer.ViewerRegistryImpl
+import cc.fraio.placard.core.viewer.ViewerSessionImpl
+import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.logging.Level
+import java.util.logging.Logger
+
+class PlacardEngine(
+    val dataDir: Path,
+    val logger: Logger,
+    val scheduler: Scheduler,
+    val packetBackend: PacketBackend,
+    val playerStorage: PlayerStorage,
+    hologramStorageFactory: (ConditionRegistryImpl) -> HologramStorage,
+    skinLookupBackend: SkinLookupBackend?,
+    permissionChecker: (cc.fraio.placard.api.viewer.ViewerSession, String) -> Boolean,
+    worldResolver: (cc.fraio.placard.api.viewer.ViewerSession) -> String?,
+) : Placard {
+    constructor(
+        dataDir: Path,
+        logger: Logger,
+        scheduler: Scheduler,
+        packetBackend: PacketBackend,
+        playerStorage: PlayerStorage,
+        hologramStorage: HologramStorage,
+        skinLookupBackend: SkinLookupBackend?,
+        permissionChecker: (cc.fraio.placard.api.viewer.ViewerSession, String) -> Boolean,
+        worldResolver: (cc.fraio.placard.api.viewer.ViewerSession) -> String?,
+    ) : this(
+        dataDir = dataDir,
+        logger = logger,
+        scheduler = scheduler,
+        packetBackend = packetBackend,
+        playerStorage = playerStorage,
+        hologramStorageFactory = { hologramStorage },
+        skinLookupBackend = skinLookupBackend,
+        permissionChecker = permissionChecker,
+        worldResolver = worldResolver,
+    )
+
+    override val icons = IconRegistryImpl(logger)
+    override val animations = AnimationRegistryImpl()
+    override val placeholders = PlaceholderRegistryImpl()
+    override val conditions = ConditionRegistryImpl(placeholders, permissionChecker, worldResolver)
+    override val actions = ActionRegistryImpl()
+    override val profiles = ProfileRegistryImpl()
+    override val holograms = HologramRegistryImpl()
+    override val viewers = ViewerRegistryImpl()
+
+    val hologramStorage: HologramStorage = hologramStorageFactory(conditions)
+    val skinResolver = SkinResolver(scheduler, skinLookupBackend)
+    val templates = TemplateEngine(icons, animations, placeholders, conditions, skinResolver)
+
+    private val surfaces = ConcurrentHashMap<String, Surface>()
+    private val surfaceConfigParsers = ConcurrentHashMap<String, (org.spongepowered.configurate.ConfigurationNode) -> SurfaceConfig?>()
+    private val configLoader = ConfigLoader(dataDir)
+    private val tickCounter = AtomicLong(0L)
+
+    @Volatile
+    var mainConfig: MainConfig = MainConfig()
+        private set
+
+    @Volatile
+    var debugEnabled: Boolean = false
+
+    @Volatile
+    var messages: Map<String, String> = emptyMap()
+        private set
+
+    override val modules = ModuleManagerImpl(this, logger) { surface ->
+        surfaces[surface.id] = surface
+    }
+
+    fun currentTick(): Long = tickCounter.get()
+
+    fun incrementTick(): Long = tickCounter.incrementAndGet()
+
+    fun registeredSurfaces(): Collection<Surface> = surfaces.values.toList()
+
+    fun surface(id: String): Surface? = surfaces[id]
+
+    fun unregisterSurface(id: String) {
+        surfaces.remove(id)
+    }
+
+    fun loadMainConfig(): MainConfig {
+        val loaded = configLoader.loadMainConfig()
+        mainConfig = loaded
+        debugEnabled = loaded.debug
+        return loaded
+    }
+
+    fun registerSurfaceConfigParser(
+        surfaceId: String,
+        parser: (org.spongepowered.configurate.ConfigurationNode) -> SurfaceConfig?,
+    ) {
+        surfaceConfigParsers[surfaceId] = parser
+    }
+
+    override fun reload(): ReloadResult {
+        val start = System.nanoTime()
+        val (loaded, errors) = configLoader.loadAll()
+        if (loaded == null) {
+            return ReloadResult.Failure(errors)
+        }
+
+        mainConfig = loaded.main
+        debugEnabled = loaded.main.debug
+        messages = loaded.messages
+        templates.legacyAmpersandSupport = loaded.main.legacyAmpersandSupport
+        templates.headLoadingFallback = loaded.main.headLoadingFallback
+        templates.clearCache()
+
+        icons.clear()
+        loaded.icons.forEach(icons::register)
+
+        animations.clear()
+        loaded.animations.forEach(animations::register)
+
+        profiles.clear()
+        for (p in loaded.profiles) {
+            val parsedSurfaces = mutableMapOf<String, SurfaceConfig>()
+            for ((surfaceId, parser) in surfaceConfigParsers) {
+                val node = p.rawNode.node(surfaceId)
+                if (!node.virtual()) {
+                    parser(node)?.let { parsedSurfaces[surfaceId] = it }
+                }
+            }
+            profiles.register(
+                SimpleProfile(
+                    id = p.id,
+                    priority = p.priority,
+                    condition = conditions.parse(p.conditionExpression),
+                    surfaces = parsedSurfaces,
+                ),
+            )
+        }
+
+        hologramStorage.loadAll()
+            .thenAccept { loadedHolograms ->
+                holograms.clearConfigHolograms()
+                loadedHolograms.forEach(holograms::register)
+            }
+            .exceptionally { err ->
+                logger.log(Level.WARNING, "Failed to load holograms", err)
+                null
+            }
+
+        for (viewer in viewers.all()) {
+            scheduler.runPlayer(viewer.uuid) {
+                if (viewers.get(viewer.uuid) === viewer) {
+                    reevaluateProfile(viewer, force = true)
+                }
+            }
+        }
+
+        modules.reloadAll()
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+        return ReloadResult.Success(elapsedMs)
+    }
+
+    fun handleViewerJoin(uuid: UUID, name: String, capabilities: ViewerCapabilities): ViewerSessionImpl {
+        val session = ViewerSessionImpl(uuid, name, capabilities)
+        viewers.add(session)
+
+        playerStorage.load(uuid)
+            .exceptionally { err ->
+                logger.log(Level.WARNING, "Failed to load player settings for $uuid", err)
+                PlayerSettings(uuid)
+            }
+            .thenAccept { settings ->
+                scheduler.runPlayer(uuid) {
+                    if (viewers.get(uuid) !== session) return@runPlayer
+                    session.profileOverride = settings.profileOverride
+                    for (surfaceId in settings.disabledSurfaces) {
+                        session.setSurfaceEnabled(surfaceId, false)
+                    }
+                    reevaluateProfile(session)
+                    for (surface in surfaces.values) {
+                        surface.onViewerJoin(session)
+                    }
+                }
+            }
+        return session
+    }
+
+    fun handleViewerQuit(uuid: UUID): CompletableFuture<Void> {
+        val session = viewers.remove(uuid) ?: return CompletableFuture.completedFuture(null)
+        for (surface in surfaces.values) {
+            surface.onViewerQuit(session)
+        }
+        val tracked = session.drainTrackedEntities()
+        if (tracked.isNotEmpty()) {
+            packetBackend.entities.destroy(uuid, tracked)
+        }
+        placeholders.clearViewer(uuid)
+        return playerStorage.save(
+            PlayerSettings(
+                uuid = uuid,
+                profileOverride = session.profileOverride,
+                disabledSurfaces = session.disabledSurfacesSnapshot(),
+            ),
+        )
+    }
+
+    fun reevaluateProfile(viewer: ViewerSessionImpl, force: Boolean = false) {
+        val next: Profile? = profiles.selectFor(viewer, viewer.profileOverride)
+        if (force || viewer.activeProfile !== next) {
+            viewer.activeProfile = next
+            for (surface in surfaces.values) {
+                surface.onProfileChange(viewer, next)
+            }
+        }
+    }
+
+    fun shutdown() {
+        val saves = viewers.all().map { viewer -> handleViewerQuit(viewer.uuid) }.toTypedArray()
+        modules.disableAll()
+        if (saves.isNotEmpty()) {
+            try {
+                CompletableFuture.allOf(*saves).orTimeout(5, TimeUnit.SECONDS).join()
+            } catch (err: Exception) {
+                logger.log(Level.WARNING, "Timed out waiting for player settings to save on shutdown", err)
+            }
+        }
+        playerStorage.close()
+    }
+}

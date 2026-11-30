@@ -1,0 +1,217 @@
+name: Auto Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - build.gradle.kts
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (Full History)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Version
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(sed -nE 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' build.gradle.kts | head -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not parse version from build.gradle.kts"
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if [[ "$VERSION" == *-SNAPSHOT ]]; then
+            echo "Skipping release for SNAPSHOT version: ${VERSION}"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} already exists; skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PREV_TAG=$(git tag -l 'v*' --sort=-v:refname | head -n 1 || true)
+          echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
+
+          if [[ "$VERSION" =~ -(alpha|beta|rc) ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "Preparing release ${TAG} (previous tag: ${PREV_TAG:-none})"
+
+      - name: Set up JDK 25
+        if: steps.version.outputs.should_release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        if: steps.version.outputs.should_release == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build & Test
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x gradlew
+          ./gradlew clean test build --console=plain
+
+          JAR="placard-paper/build/libs/placard-${VERSION}.jar"
+          if [ ! -f "$JAR" ]; then
+            echo "::error::Expected jar not found: $JAR"
+            exit 1
+          fi
+
+          HASH=$(sha256sum "$JAR" | awk '{print $1}')
+          printf '%s  placard-%s.jar\n' "$HASH" "$VERSION" > "placard-${VERSION}.jar.sha256"
+
+      - name: Generate Changelog
+        if: steps.version.outputs.should_release == 'true'
+        shell: python3 {0}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          import os
+          import re
+          import subprocess
+
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          prev_tag = os.environ.get("PREV_TAG", "").strip()
+          repo = os.environ["REPO"]
+
+          rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
+          raw = subprocess.check_output(
+              ["git", "log", rev_range, "--no-merges", "--pretty=format:%H%x1f%h%x1f%s%x1f%an"],
+              text=True,
+          ).strip()
+
+          sections = {
+              "feat": ("Features", []),
+              "fix": ("Bug Fixes", []),
+              "perf": ("Performance & Refactoring", []),
+              "docs": ("Documentation", []),
+              "other": ("Other Changes", []),
+          }
+
+          conv_re = re.compile(r"^(feat|fix|perf|refactor|docs|chore|ci|build|style|test)(\([^)]+\))?(!)?:\s*(.+)$", re.IGNORECASE)
+
+          commit_count = 0
+          for line in raw.splitlines():
+              if not line.strip():
+                  continue
+              full_hash, short_hash, subject, author = line.split("\x1f", 3)
+              commit_count += 1
+              link = f"[`{short_hash}`](https://github.com/{repo}/commit/{full_hash})"
+
+              m = conv_re.match(subject.strip())
+              if m:
+                  kind = m.group(1).lower()
+                  scope = m.group(2) or ""
+                  breaking = "**BREAKING:** " if m.group(3) else ""
+                  msg = m.group(4).strip()
+                  prefix = f"**{scope.strip('()')}:** " if scope else ""
+                  entry = f"- {breaking}{prefix}{msg} ({link}) — {author}"
+                  if kind == "feat":
+                      sections["feat"][1].append(entry)
+                  elif kind == "fix":
+                      sections["fix"][1].append(entry)
+                  elif kind in ("perf", "refactor"):
+                      sections["perf"][1].append(entry)
+                  elif kind == "docs":
+                      sections["docs"][1].append(entry)
+                  else:
+                      sections["other"][1].append(entry)
+              else:
+                  sections["other"][1].append(f"- {subject.strip()} ({link}) — {author}")
+
+          with open(f"placard-{version}.jar.sha256", "r", encoding="utf-8") as f:
+              sha_line = f.read().strip()
+
+          out = [f"## What's Changed in {tag}"]
+          if prev_tag:
+              out.append(f"Changes since `{prev_tag}` ({commit_count} commit{'s' if commit_count != 1 else ''}).")
+          else:
+              out.append(f"Initial release ({commit_count} commit{'s' if commit_count != 1 else ''}).")
+          out.append("")
+
+          for key in ("feat", "fix", "perf", "docs", "other"):
+              title, items = sections[key]
+              if items:
+                  out.append(f"### {title}")
+                  out.extend(items)
+                  out.append("")
+
+          out.extend([
+              "### Requirements",
+              "- **Server:** Paper, Purpur, or Folia `1.21.11` / `26.x`",
+              "- **Java:** Java 21+",
+              "- **Required Plugin:** [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+`",
+              "",
+              "### Checksum (SHA-256)",
+              "```text",
+              sha_line,
+              "```",
+          ])
+
+          if prev_tag:
+              out.append("")
+              out.append(f"**Full Changelog:** https://github.com/{repo}/compare/{prev_tag}...{tag}")
+
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(out) + "\n")
+
+      - name: Create Git Tag & GitHub Release
+        if: steps.version.outputs.should_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
+
+          FLAGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+
+          gh release create "$TAG" \
+            "placard-paper/build/libs/placard-${VERSION}.jar" \
+            "placard-${VERSION}.jar.sha256" \
+            --title "Placard ${TAG}" \
+            --notes-file release_notes.md \
+            "${FLAGS[@]}"

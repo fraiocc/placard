@@ -1,0 +1,176 @@
+# Configuration Reference
+
+All files live under `plugins/Placard/` and are validated on `/placard reload`. If validation fails, the active configuration is preserved.
+
+## `config.yml`
+```yaml
+schema-version: 2
+language: en
+legacy-ampersand: true
+debug: false
+update-checker: true
+head-loading-fallback: "<gray>[?]</gray>"
+disabled-modules: []
+update-intervals:
+  nametag: 1
+  hologram: 2
+  sidebar: 1
+  tablist: 1
+colors:
+  primary: "#ffd23f"
+  secondary: "#3ee0d0"
+  error: "#ff6b6b"
+```
+- `schema-version`: Automatically migrated from `1` to `2` on startup.
+- `legacy-ampersand`: Converts legacy `&a` / `&#RRGGBB` codes to MiniMessage before parsing.
+- `disabled-modules`: Module IDs to skip at startup (`nametag`, `hologram`, `sidebar`, `tablist`, or third-party module IDs).
+- `update-intervals`: Tick intervals (`>= 1`) per surface.
+- `colors`: `#RRGGBB` values behind the `<primary>`, `<secondary>` and `<error>` tags used in `lang/*.yml`.
+
+## `icons.yml`
+```yaml
+icons:
+  coin:
+    type: sprite
+    atlas: "minecraft:items"
+    sprite: "minecraft:item/gold_nugget"
+    fallback: "<gold>[C]</gold>"
+  self_head:
+    type: head
+    source: "<ph:player_name>"
+    hat: true
+    fallback: "<gray>[H]</gray>"
+```
+
+## `animations.yml`
+```yaml
+animations:
+  sparkle:
+    interval: 10
+    frames:
+      - "<gold>*</gold>"
+      - "<yellow>+</yellow>"
+```
+Use `<anim:sparkle>` inside any template.
+
+## `profiles/*.yml`
+Each profile defines `id`, `priority` (higher wins), `condition`, and optional `nametag`, `sidebar`, and `tablist` sections.
+
+### Conditions
+Supported expressions:
+- `true`, `false`
+- `permission:<node>`
+- `world:<world_name>`
+- `placeholder:<key>` or `placeholder:<key> ==|!=|>|<|>=|<= <value>`
+- Combine with `and`/`&&`, `or`/`||`, `not`/`!`, and parentheses `(...)`.
+
+### `nametag`
+```yaml
+nametag:
+  mode: DISPLAY # DISPLAY or TEAM
+  offset:
+    x: 0.0
+    y: 0.25
+    z: 0.0
+  lines:
+    - "<icon:self_head> <gradient:aqua:blue><ph:player_name></gradient>"
+  prefix: "" # used in TEAM mode
+  suffix: "" # used in TEAM mode
+  collision: ALWAYS # ALWAYS, NEVER, PUSH_OTHER_TEAMS, PUSH_OWN_TEAM
+  hide-when-sneaking: false
+```
+
+### `sidebar`
+Supports either a single board or multiple prioritized `boards` with conditions (max 15 lines):
+```yaml
+sidebar:
+  title: "<gradient:aqua:blue><bold>PLACARD</bold></gradient>"
+  number-format: blank # blank, default, or fixed:<template>
+  lines:
+    - "<gray>Player: <white><ph:player_name></white>"
+    - "<gray>Online: <green><ph:online></green>"
+```
+Multi-board format:
+```yaml
+sidebar:
+  boards:
+    combat:
+      priority: 10
+      condition: "world:arena"
+      title: "<red><bold>ARENA</bold></red>"
+      number-format: blank
+      lines:
+        - "<gray>HP: <red><ph:health>/<ph:max_health></red>"
+    default:
+      priority: 0
+      condition: "true"
+      title: "<gradient:aqua:blue><bold>PLACARD</bold></gradient>"
+      lines:
+        - "<gray>Online: <green><ph:online></green>"
+```
+
+### `tablist`
+```yaml
+tablist:
+  sort-mode: ALPHABETICAL # NONE, ALPHABETICAL, PROFILE_PRIORITY, PLACEHOLDER
+  sort-placeholder: "" # used when sort-mode is PLACEHOLDER
+  header:
+    - "<gradient:aqua:blue><bold>PLACARD</bold></gradient>"
+  footer:
+    - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
+  player-format: "<icon:self_head> <white><ph:player_name></white>"
+```
+
+## `holograms/*.yml`
+```yaml
+id: spawn
+view-distance: 48.0
+location:
+  world: world
+  x: 0.5
+  y: 65.5
+  z: 0.5
+  yaw: 0.0
+  pitch: 0.0
+condition: "true" # optional
+lines:
+  - "<gradient:aqua:blue><bold>Welcome!</bold></gradient>"
+  - "<gray>Online: <white><ph:online></white>"
+style:
+  billboard: CENTER # CENTER, FIXED, HORIZONTAL, VERTICAL
+  alignment: CENTER # CENTER, LEFT, RIGHT
+  scale:
+    x: 1.0
+    y: 1.0
+    z: 1.0
+  translation:
+    x: 0.0
+    y: 0.0
+    z: 0.0
+  background-color: 1073741824 # ARGB int (0x40000000 default, 0 transparent)
+  text-opacity: 255 # 0..255
+  line-width: 200 # pixels
+  shadow: false
+  see-through: false
+  default-background: false
+```
+
+## Templates & Built-in Placeholders
+- Tags: `<ph:key>`, `<ph_raw:key>` (allows MiniMessage/legacy in output), `<icon:alias>`, `<anim:id>`, `<cond:expr>...</cond>`, `<fallback>...</fallback>`.
+- `%key%` is automatically normalized to `<ph:key>`.
+- Built-in placeholders: `player_name`, `player`, `player_uuid`, `online`, `ping`, `world`, `health`, `max_health`, `level`, `x`, `y`, `z`.
+- If **PlaceholderAPI** is installed, any unknown placeholder is delegated to PlaceholderAPI automatically.
+
+## Commands & Permissions
+Root command: `/placard` (alias `/plcd`, permission `placard.command`).
+
+| Command | Permission | Description |
+| --- | --- | --- |
+| `/placard reload` | `placard.command.reload` | Validate and reload all configs |
+| `/placard profile <id\|reset>` | `placard.command.profile` | Override or reset your active profile |
+| `/placard toggle <surface>` | `placard.command.toggle` | Toggle a surface (`nametag`, `hologram`, `sidebar`, `tablist`) |
+| `/placard preview <template>` | `placard.command.preview` | Preview a MiniMessage template in chat |
+| `/placard icon list\|preview <alias>` | `placard.command.icon` | List or preview configured icons |
+| `/placard hologram list\|create\|edit\|remove` | `placard.command.hologram` | Create, edit lines/style, move, teleport, or remove holograms |
+| `/placard dump` | `placard.command.dump` | Print runtime version, modules, and counts |
+| `/placard debug` | `placard.command.debug` | Toggle runtime debug mode |

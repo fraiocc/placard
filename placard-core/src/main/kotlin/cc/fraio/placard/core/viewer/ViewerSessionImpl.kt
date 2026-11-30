@@ -1,0 +1,66 @@
+package cc.fraio.placard.core.viewer
+
+import cc.fraio.placard.api.profile.Profile
+import cc.fraio.placard.api.viewer.ViewerCapabilities
+import cc.fraio.placard.api.viewer.ViewerRegistry
+import cc.fraio.placard.api.viewer.ViewerSession
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+class ViewerSessionImpl(
+    override val uuid: UUID,
+    override val name: String,
+    override val capabilities: ViewerCapabilities,
+) : ViewerSession {
+    @Volatile
+    override var activeProfile: Profile? = null
+
+    @Volatile
+    var profileOverride: String? = null
+
+    private val disabledSurfaces = ConcurrentHashMap.newKeySet<String>()
+    private val dirtySurfaces = ConcurrentHashMap.newKeySet<String>()
+    private val virtualEntities = ConcurrentHashMap.newKeySet<Int>()
+
+    override fun isSurfaceEnabled(surfaceId: String): Boolean = surfaceId !in disabledSurfaces
+
+    fun setSurfaceEnabled(surfaceId: String, enabled: Boolean) {
+        if (enabled) disabledSurfaces.remove(surfaceId) else disabledSurfaces.add(surfaceId)
+    }
+
+    fun disabledSurfacesSnapshot(): Set<String> = disabledSurfaces.toSet()
+
+    override fun markDirty(surfaceId: String) {
+        dirtySurfaces.add(surfaceId)
+    }
+
+    fun consumeDirty(surfaceId: String): Boolean = dirtySurfaces.remove(surfaceId)
+
+    override fun trackEntity(entityId: Int) {
+        virtualEntities.add(entityId)
+    }
+
+    override fun untrackEntity(entityId: Int) {
+        virtualEntities.remove(entityId)
+    }
+
+    fun drainTrackedEntities(): IntArray {
+        val ids = virtualEntities.toIntArray()
+        virtualEntities.clear()
+        return ids
+    }
+}
+
+class ViewerRegistryImpl : ViewerRegistry {
+    private val sessions = ConcurrentHashMap<UUID, ViewerSessionImpl>()
+
+    fun add(session: ViewerSessionImpl) {
+        sessions[session.uuid] = session
+    }
+
+    fun remove(uuid: UUID): ViewerSessionImpl? = sessions.remove(uuid)
+
+    override fun get(uuid: UUID): ViewerSessionImpl? = sessions[uuid]
+
+    override fun all(): Collection<ViewerSessionImpl> = sessions.values.toList()
+}

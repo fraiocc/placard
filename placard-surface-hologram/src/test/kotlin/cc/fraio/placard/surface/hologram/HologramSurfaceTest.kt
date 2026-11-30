@@ -1,0 +1,104 @@
+package cc.fraio.placard.surface.hologram
+
+import cc.fraio.placard.api.hologram.HologramDefinition
+import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.HologramSource
+import cc.fraio.placard.api.viewer.ViewerCapabilities
+import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.packet.EntityPackets
+import cc.fraio.placard.core.packet.PacketBackend
+import cc.fraio.placard.core.scheduler.ScheduledTask
+import cc.fraio.placard.core.scheduler.Scheduler
+import cc.fraio.placard.core.storage.HologramStorage
+import cc.fraio.placard.core.storage.PlayerSettings
+import cc.fraio.placard.core.storage.PlayerStorage
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.logging.Logger
+
+class HologramSurfaceTest {
+    @TempDir
+    lateinit var tempDir: Path
+
+    private fun testEngine(entities: EntityPackets): PlacardEngine {
+        val backend = mockk<PacketBackend>(relaxed = true)
+        every { backend.entities } returns entities
+        var nextId = 1000
+        every { backend.nextEntityId() } answers { nextId++ }
+
+        val scheduler = object : Scheduler {
+            override fun runPlayer(uuid: UUID, task: () -> Unit) = task()
+            override fun runGlobal(task: () -> Unit) = task()
+            override fun runAt(world: String, x: Double, y: Double, z: Double, task: () -> Unit) = task()
+            override fun runAsync(task: () -> Unit) = task()
+            override fun runPlayerTimer(uuid: UUID, delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
+                mockk(relaxed = true)
+            override fun runGlobalTimer(delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
+                mockk(relaxed = true)
+        }
+        val playerStorage = object : PlayerStorage {
+            override fun load(uuid: UUID) = CompletableFuture.completedFuture(PlayerSettings(uuid))
+            override fun save(settings: PlayerSettings) = CompletableFuture.completedFuture<Void>(null)
+            override fun close() {}
+        }
+        val holoStorage = object : HologramStorage {
+            override fun loadAll() = CompletableFuture.completedFuture(emptyList<HologramDefinition>())
+            override fun save(definition: HologramDefinition) = CompletableFuture.completedFuture<Void>(null)
+            override fun delete(id: String) = CompletableFuture.completedFuture(true)
+        }
+        return PlacardEngine(
+            tempDir,
+            Logger.getAnonymousLogger(),
+            scheduler,
+            backend,
+            playerStorage,
+            holoStorage,
+            null,
+            { _, _ -> true },
+            { "world" },
+        )
+    }
+
+    @Test
+    fun `spawns within range, updates metadata only, and destroys past hysteresis`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        var playerPos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0)
+        val surface = HologramSurface(engine) { playerPos }
+
+        engine.holograms.register(
+            HologramDefinition(
+                id = "welcome",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 5.0, 64.0, 0.0),
+                lines = listOf("<aqua>Hello"),
+                viewDistance = 10.0,
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+
+        surface.tick(viewer)
+        verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, any()) }
+
+        playerPos = HologramSurface.ViewerPosition("world", 17.0, 64.0, 0.0)
+        surface.tick(viewer)
+        verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, any()) }
+        verify(exactly = 0) { entities.destroy(viewer.uuid, any()) }
+
+        playerPos = HologramSurface.ViewerPosition("world", 25.0, 64.0, 0.0)
+        surface.tick(viewer)
+        verify(exactly = 1) { entities.destroy(viewer.uuid, any()) }
+    }
+}

@@ -1,0 +1,47 @@
+plugins {
+    alias(libs.plugins.shadow)
+}
+
+dependencies {
+    implementation(project(":placard-api"))
+    implementation(project(":placard-core"))
+    implementation(project(":placard-packets-packetevents"))
+    implementation(project(":placard-surface-nametag"))
+    implementation(project(":placard-surface-hologram"))
+    implementation(project(":placard-surface-sidebar"))
+    implementation(project(":placard-surface-tablist"))
+
+    compileOnly(libs.paper.api)
+    compileOnly(libs.sqlite.jdbc)
+    compileOnly(libs.placeholderapi)
+    implementation(libs.bstats.bukkit)
+}
+
+tasks.processResources {
+    val props = mapOf("version" to project.version.toString())
+    inputs.properties(props)
+    filesMatching("paper-plugin.yml") {
+        expand(props)
+    }
+}
+
+tasks.shadowJar {
+    archiveBaseName.set("placard")
+    archiveClassifier.set("")
+
+    dependencies {
+        exclude(dependency("org.jetbrains.kotlin:.*"))
+        exclude(dependency("org.jetbrains:annotations"))
+        exclude(dependency("org.spongepowered:.*"))
+        exclude(dependency("org.yaml:snakeyaml"))
+        exclude(dependency("io.leangen.geantyref:.*"))
+        exclude(dependency("net.kyori:option"))
+    }
+
+    relocate("org.bstats", "cc.fraio.placard.libs.bstats")
+    mergeServiceFiles()
+}
+
+tasks.build {
+    dependsOn(tasks.shadowJar)
+}

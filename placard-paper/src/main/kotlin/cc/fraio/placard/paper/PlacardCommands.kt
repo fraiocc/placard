@@ -1,0 +1,224 @@
+package cc.fraio.placard.paper
+
+import cc.fraio.placard.api.ReloadResult
+import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.storage.PlayerSettings
+import com.mojang.brigadier.Command
+import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import io.papermc.paper.command.brigadier.CommandSourceStack
+import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
+import net.kyori.adventure.text.minimessage.MiniMessage
+import org.bukkit.Bukkit
+import org.bukkit.entity.Player
+import org.bukkit.plugin.java.JavaPlugin
+
+class PlacardCommands(
+    private val plugin: JavaPlugin,
+    private val engine: PlacardEngine,
+    private val messages: Messages,
+) {
+    private val miniMessage = MiniMessage.miniMessage()
+
+    fun register() {
+        plugin.lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
+            event.registrar().register(buildRoot().build(), "Placard main command", listOf("plcd"))
+        }
+    }
+
+    private fun buildRoot(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("placard")
+            .requires { it.sender.hasPermission("placard.command") }
+            .then(reloadNode())
+            .then(profileNode())
+            .then(HologramCommands(engine, messages).buildNode())
+            .then(toggleNode())
+            .then(previewNode())
+            .then(iconNode())
+            .then(dumpNode())
+            .then(debugNode())
+
+    private fun reloadNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("reload")
+            .requires { it.sender.hasPermission("placard.command.reload") }
+            .executes { ctx ->
+                val sender = ctx.source.sender
+                when (val result = engine.reload()) {
+                    is ReloadResult.Success -> messages.send(sender, "reload.success", "duration" to result.durationMillis)
+                    is ReloadResult.Failure -> {
+                        messages.send(sender, "reload.failure")
+                        for (err in result.errors) {
+                            messages.send(
+                                sender,
+                                "reload.entry",
+                                "file" to err.file,
+                                "path" to err.path,
+                                "reason" to err.reason,
+                            )
+                        }
+                    }
+                }
+                Command.SINGLE_SUCCESS
+            }
+
+    private fun profileNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("profile")
+            .requires { it.sender.hasPermission("placard.command.profile") }
+            .then(
+                Commands.argument("profile", StringArgumentType.word())
+                    .suggests { _, builder ->
+                        builder.suggest("reset")
+                        engine.profiles.all().forEach { builder.suggest(it.id) }
+                        builder.buildFuture()
+                    }
+                    .executes { ctx ->
+                        val player = ctx.source.sender as? Player ?: run {
+                            messages.send(ctx.source.sender, "player-only")
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        val targetId = StringArgumentType.getString(ctx, "profile")
+                        val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
+                        if (targetId.equals("reset", ignoreCase = true)) {
+                            session.profileOverride = null
+                            engine.reevaluateProfile(session)
+                            messages.send(player, "profile.cleared")
+                        } else if (engine.profiles.get(targetId) == null) {
+                            messages.send(player, "profile.unknown", "id" to targetId)
+                        } else {
+                            session.profileOverride = targetId
+                            engine.reevaluateProfile(session)
+                            messages.send(player, "profile.switched", "id" to targetId)
+                        }
+                        engine.playerStorage.save(
+                            PlayerSettings(session.uuid, session.profileOverride, session.disabledSurfacesSnapshot()),
+                        )
+                        Command.SINGLE_SUCCESS
+                    },
+            )
+
+    private fun toggleNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("toggle")
+            .requires { it.sender.hasPermission("placard.command.toggle") }
+            .then(
+                Commands.argument("surface", StringArgumentType.word())
+                    .suggests { _, b ->
+                        engine.registeredSurfaces().forEach { b.suggest(it.id) }
+                        b.buildFuture()
+                    }
+                    .executes { ctx ->
+                        val player = ctx.source.sender as? Player ?: run {
+                            messages.send(ctx.source.sender, "player-only")
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        val surfaceId = StringArgumentType.getString(ctx, "surface")
+                        val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
+                        val next = !session.isSurfaceEnabled(surfaceId)
+                        session.setSurfaceEnabled(surfaceId, next)
+                        session.markDirty(surfaceId)
+                        engine.playerStorage.save(
+                            PlayerSettings(session.uuid, session.profileOverride, session.disabledSurfacesSnapshot()),
+                        )
+                        val state = messages.get(if (next) "state.enabled" else "state.disabled")
+                        messages.send(player, "toggle.changed", "surface" to surfaceId, "state" to state)
+                        Command.SINGLE_SUCCESS
+                    },
+            )
+
+    private fun previewNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("preview")
+            .requires { it.sender.hasPermission("placard.command.preview") }
+            .then(
+                Commands.argument("template", StringArgumentType.greedyString()).executes { ctx ->
+                    val player = ctx.source.sender as? Player ?: run {
+                        messages.send(ctx.source.sender, "player-only")
+                        return@executes Command.SINGLE_SUCCESS
+                    }
+                    val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
+                    val raw = StringArgumentType.getString(ctx, "template")
+                    val rendered = engine.templates.compile(raw).render(RenderContext(session, engine.currentTick()))
+                    player.sendMessage(rendered)
+                    Command.SINGLE_SUCCESS
+                },
+            )
+
+    private fun iconNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("icon")
+            .requires { it.sender.hasPermission("placard.command.icon") }
+            .then(
+                Commands.literal("list").executes { ctx ->
+                    val all = engine.icons.all()
+                    messages.send(ctx.source.sender, "icon.header", "count" to all.size)
+                    all.forEach { icon ->
+                        messages.send(
+                            ctx.source.sender,
+                            "icon.entry",
+                            "alias" to icon.alias,
+                            "fallback" to miniMessage.deserialize(icon.fallback),
+                        )
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+            )
+            .then(
+                Commands.literal("preview").then(
+                    Commands.argument("alias", StringArgumentType.word())
+                        .suggests { _, b ->
+                            engine.icons.all().forEach { b.suggest(it.alias) }
+                            b.buildFuture()
+                        }
+                        .executes { ctx ->
+                            val player = ctx.source.sender as? Player ?: run {
+                                messages.send(ctx.source.sender, "player-only")
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
+                            val alias = StringArgumentType.getString(ctx, "alias")
+                            val rendered = engine.templates.compile("<white>$alias:</white> <icon:$alias>")
+                                .render(RenderContext(session, engine.currentTick()))
+                            player.sendMessage(rendered)
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+
+    private fun dumpNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("dump")
+            .requires { it.sender.hasPermission("placard.command.dump") }
+            .executes { ctx ->
+                val sender = ctx.source.sender
+                val modules = engine.modules.loadedModules().joinToString(", ") {
+                    "${it.id}(${if (engine.modules.isEnabled(it.id)) "on" else "off"})"
+                }
+                messages.send(sender, "dump.title")
+                messages.send(
+                    sender,
+                    "dump.version",
+                    "version" to plugin.pluginMeta.version,
+                    "java" to System.getProperty("java.version"),
+                )
+                messages.send(sender, "dump.server", "server" to "${Bukkit.getName()} ${Bukkit.getMinecraftVersion()}")
+                messages.send(sender, "dump.modules", "modules" to modules)
+                messages.send(
+                    sender,
+                    "dump.counts",
+                    "viewers" to engine.viewers.all().size,
+                    "profiles" to engine.profiles.all().size,
+                    "holograms" to engine.holograms.all().size,
+                    "icons" to engine.icons.all().size,
+                )
+                Command.SINGLE_SUCCESS
+            }
+
+    private fun debugNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("debug")
+            .requires { it.sender.hasPermission("placard.command.debug") }
+            .executes { ctx ->
+                val next = !engine.debugEnabled
+                engine.debugEnabled = next
+                val state = messages.get(if (next) "state.on" else "state.off")
+                messages.send(ctx.source.sender, "debug.changed", "state" to state)
+                Command.SINGLE_SUCCESS
+            }
+}

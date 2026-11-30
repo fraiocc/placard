@@ -1,0 +1,34 @@
+package cc.fraio.placard.surface.hologram
+
+import cc.fraio.placard.api.module.ModuleContext
+import cc.fraio.placard.api.module.PlacardModule
+import cc.fraio.placard.core.PlacardEngine
+
+class HologramModule : PlacardModule {
+    override val id: String = "hologram"
+
+    private var engine: PlacardEngine? = null
+    private var surface: HologramSurface? = null
+
+    override fun enable(context: ModuleContext) {
+        val placardEngine = context.placard as? PlacardEngine ?: return
+        val holo = HologramSurface(placardEngine)
+        engine = placardEngine
+        surface = holo
+        placardEngine.packetBackend.registerListener(holo)
+        context.registerSurface(holo)
+    }
+
+    override fun disable() {
+        val currentEngine = engine
+        val currentSurface = surface
+        if (currentEngine != null && currentSurface != null) {
+            currentEngine.packetBackend.unregisterListener(currentSurface)
+            currentEngine.unregisterSurface(id)
+        }
+        surface = null
+        engine = null
+    }
+
+    override fun reload() {}
+}

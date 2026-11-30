@@ -1,0 +1,161 @@
+package cc.fraio.placard.core.text
+
+import cc.fraio.placard.api.placeholder.PlaceholderProvider
+import cc.fraio.placard.api.placeholder.PlaceholderValue
+import cc.fraio.placard.api.placeholder.ThreadAffinity
+import cc.fraio.placard.api.text.IconDefinition
+import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.api.viewer.ViewerCapabilities
+import cc.fraio.placard.api.viewer.ViewerSession
+import cc.fraio.placard.core.condition.ConditionRegistryImpl
+import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
+import cc.fraio.placard.core.scheduler.ScheduledTask
+import cc.fraio.placard.core.scheduler.Scheduler
+import cc.fraio.placard.core.viewer.ViewerSessionImpl
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ObjectComponent
+import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.`object`.PlayerHeadObjectContents
+import net.kyori.adventure.text.`object`.SpriteObjectContents
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.util.UUID
+import java.util.logging.Logger
+
+class TemplateEngineTest {
+    private val noopScheduler = object : Scheduler {
+        override fun runPlayer(uuid: UUID, task: () -> Unit) = task()
+        override fun runGlobal(task: () -> Unit) = task()
+        override fun runAt(world: String, x: Double, y: Double, z: Double, task: () -> Unit) = task()
+        override fun runAsync(task: () -> Unit) = task()
+        override fun runPlayerTimer(uuid: UUID, delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
+            object : ScheduledTask {
+                override fun cancel() {}
+                override val isCancelled: Boolean = false
+            }
+        override fun runGlobalTimer(delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
+            object : ScheduledTask {
+                override fun cancel() {}
+                override val isCancelled: Boolean = false
+            }
+    }
+
+    private fun newEngine(): TemplateEngine {
+        val icons = IconRegistryImpl(Logger.getAnonymousLogger())
+        icons.register(IconDefinition.Sprite("coin", "minecraft:items", "minecraft:item/gold_nugget", "[C]"))
+        icons.register(IconDefinition.Head("steve", "Steve", true, "[H]"))
+
+        val anims = AnimationRegistryImpl()
+        anims.register(FrameAnimation("spin", 5, listOf("A", "B")))
+
+        val placeholders = PlaceholderRegistryImpl()
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "player_name"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue =
+                PlaceholderValue(viewer.name)
+        })
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "evil"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue =
+                PlaceholderValue("<red>injected</red>")
+        })
+
+        val conditions = ConditionRegistryImpl(
+            placeholders = placeholders,
+            permissionChecker = { _, perm -> perm == "placard.vip" },
+            worldResolver = { "world" },
+        )
+
+        val skinResolver = SkinResolver(noopScheduler, null)
+        skinResolver.putCached("Steve", SkinProfile("Steve", UUID.randomUUID(), null))
+
+        return TemplateEngine(icons, anims, placeholders, conditions, skinResolver)
+    }
+
+    private fun viewer(supportsObjects: Boolean): ViewerSessionImpl =
+        ViewerSessionImpl(
+            uuid = UUID.randomUUID(),
+            name = "Alex",
+            capabilities = ViewerCapabilities(
+                protocolVersion = if (supportsObjects) 773 else 767,
+                supportsObjectComponents = supportsObjects,
+                supportsDisplayEntities = true,
+                supportsNumberFormat = true,
+                supportsListOrder = true,
+                supportsNameTagDistanceAttribute = false,
+            ),
+        )
+
+    @Test
+    fun `escapes minimessage injection from placeholders by default`() {
+        val engine = newEngine()
+        val rendered = engine.compile("Say: <ph:evil>").render(RenderContext(viewer(true), 0L))
+        val plain = flattenText(rendered)
+        assertEquals("Say: <red>injected</red>", plain)
+    }
+
+    @Test
+    fun `renders sprite and head object components when supported`() {
+        val engine = newEngine()
+        val spriteComp = engine.compile("<icon:coin>").render(RenderContext(viewer(true), 0L))
+        val headComp = engine.compile("<icon:steve>").render(RenderContext(viewer(true), 0L))
+
+        assertTrue(containsObject(spriteComp, SpriteObjectContents::class.java))
+        assertTrue(containsObject(headComp, PlayerHeadObjectContents::class.java))
+    }
+
+    @Test
+    fun `renders fallback on old clients`() {
+        val engine = newEngine()
+        val v = viewer(false)
+        val spriteComp = engine.compile("<icon:coin> <fallback>OLD</fallback>").render(RenderContext(v, 0L))
+        val plain = flattenText(spriteComp)
+        assertEquals("[C] OLD", plain)
+    }
+
+    @Test
+    fun `hides fallback tag on modern clients`() {
+        val engine = newEngine()
+        val v = viewer(true)
+        val comp = engine.compile("Hi<fallback>OLD</fallback>").render(RenderContext(v, 0L))
+        val plain = flattenText(comp)
+        assertEquals("Hi", plain)
+    }
+
+    @Test
+    fun `renders animation frame and conditional section`() {
+        val engine = newEngine()
+        val v = viewer(true)
+        val template = engine.compile("<anim:spin> <cond:permission:placard.vip>VIP</cond><cond:permission:placard.admin>ADM</cond>")
+        val tick0 = flattenText(template.render(RenderContext(v, 0L)))
+        val tick5 = flattenText(template.render(RenderContext(v, 5L)))
+
+        assertEquals("A VIP", tick0)
+        assertEquals("B VIP", tick5)
+        assertFalse(template.isStatic)
+    }
+
+    @Test
+    fun `converts legacy hex and color codes and percent placeholders`() {
+        val engine = newEngine()
+        val v = viewer(true)
+        val rendered = engine.compile("&f&#C9B28AOyuncu: &7%player_name%").render(RenderContext(v, 0L))
+        assertEquals("Oyuncu: Alex", flattenText(rendered))
+    }
+
+    private fun flattenText(component: Component): String {
+        val sb = StringBuilder()
+        if (component is TextComponent) sb.append(component.content())
+        for (child in component.children()) sb.append(flattenText(child))
+        return sb.toString()
+    }
+
+    private fun <T> containsObject(component: Component, type: Class<T>): Boolean {
+        if (component is ObjectComponent && type.isInstance(component.contents())) return true
+        return component.children().any { containsObject(it, type) }
+    }
+}
