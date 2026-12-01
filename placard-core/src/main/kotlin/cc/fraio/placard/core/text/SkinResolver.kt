@@ -49,8 +49,10 @@ class SkinResolver(
 
         scheduler.runAsync {
             try {
-                val resolved = parseUuid(key)?.let { lookupBackend.lookupByUuid(it) }
-                    ?: lookupBackend.lookupByName(key)
+                val resolved = runCatching {
+                    parseUuid(key)?.let { lookupBackend.lookupByUuid(it) }
+                        ?: lookupBackend.lookupByName(key)
+                }.getOrNull()
                 if (resolved != null) {
                     failedAt.remove(key)
                     cache[key] = resolved

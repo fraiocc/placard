@@ -19,11 +19,7 @@ class PaperSkinLookupBackend : SkinLookupBackend {
             return fromProfile(online.playerProfile)
         }
         val profile = Bukkit.createProfile(name)
-        return if (profile.complete(true)) {
-            fromProfile(profile)
-        } else {
-            SkinProfile(name = name, uuid = null, textureValue = null)
-        }
+        return if (profile.complete(true)) fromProfile(profile) else null
     }
 
     override fun lookupByUuid(uuid: UUID): SkinProfile? {
@@ -32,11 +28,7 @@ class PaperSkinLookupBackend : SkinLookupBackend {
             return fromProfile(online.playerProfile)
         }
         val profile = Bukkit.createProfile(uuid)
-        return if (profile.complete(true)) {
-            fromProfile(profile)
-        } else {
-            SkinProfile(name = null, uuid = uuid, textureValue = null)
-        }
+        return if (profile.complete(true)) fromProfile(profile) else null
     }
 
     private fun fromProfile(profile: PlayerProfile): SkinProfile {
