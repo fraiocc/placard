@@ -1,5 +1,6 @@
 package cc.fraio.placard.paper
 
+import cc.fraio.placard.api.Placard
 import cc.fraio.placard.api.ReloadResult
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.scheduler.ScheduledTask
@@ -17,6 +18,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -59,10 +61,18 @@ class PlacardPlugin : JavaPlugin(), Listener {
         )
 
         BuiltinPlaceholders.registerAll(engine.placeholders)
+        engine.templates.audienceProvider = { viewer -> Bukkit.getPlayer(viewer.uuid) }
         if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
             engine.placeholders.externalResolver = PlaceholderApiHook()::resolve
             logger.info("Hooked into PlaceholderAPI.")
         }
+        if (server.pluginManager.isPluginEnabled("MiniPlaceholders")) {
+            val mpHook = MiniPlaceholdersHook()
+            engine.templates.extraTagResolver = mpHook::resolverFor
+            logger.info("Hooked into MiniPlaceholders.")
+        }
+
+        server.servicesManager.register(Placard::class.java, engine, this, ServicePriority.Normal)
 
         val initialMain = engine.loadMainConfig()
         engine.modules.register(NametagModule())
@@ -102,6 +112,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     }
 
     override fun onDisable() {
+        server.servicesManager.unregisterAll(this)
         viewerTimers.values.forEach { it.cancel() }
         viewerTimers.clear()
         if (::engine.isInitialized) {

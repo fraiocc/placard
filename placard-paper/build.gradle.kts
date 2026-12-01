@@ -14,6 +14,7 @@ dependencies {
     compileOnly(libs.paper.api)
     compileOnly(libs.sqlite.jdbc)
     compileOnly(libs.placeholderapi)
+    compileOnly(libs.miniplaceholders)
     implementation(libs.bstats.bukkit)
 }
 

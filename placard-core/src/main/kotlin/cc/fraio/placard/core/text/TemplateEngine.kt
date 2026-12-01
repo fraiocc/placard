@@ -3,9 +3,11 @@ package cc.fraio.placard.core.text
 import cc.fraio.placard.api.text.IconDefinition
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
+import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.condition.ConditionRegistryImpl
 import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
 import net.kyori.adventure.key.Key
+import net.kyori.adventure.pointer.Pointered
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.Context
 import net.kyori.adventure.text.minimessage.MiniMessage
@@ -24,6 +26,8 @@ class TemplateEngine(
     private val skinResolver: SkinResolver,
     @Volatile var legacyAmpersandSupport: Boolean = true,
     @Volatile var headLoadingFallback: String = "<gray>[?]</gray>",
+    @Volatile var audienceProvider: ((ViewerSession) -> Pointered?)? = null,
+    @Volatile var extraTagResolver: ((ViewerSession) -> TagResolver?)? = null,
     maxCacheSize: Int = 2048,
 ) {
     private val miniMessage: MiniMessage = MiniMessage.miniMessage()
@@ -39,8 +43,9 @@ class TemplateEngine(
         templateCache.getOrPut(raw) {
             var normalized = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
             normalized = PERCENT_PLACEHOLDER.replace(normalized) { "<ph:${it.groupValues[1]}>" }
-            val isStatic = !DYNAMIC_HINT.containsMatchIn(normalized)
-            if (isStatic) {
+            val hasDynamic = DYNAMIC_HINT.containsMatchIn(normalized) ||
+                (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(normalized))
+            if (!hasDynamic) {
                 StaticTemplate(raw, miniMessage.deserialize(normalized))
             } else {
                 DynamicTemplate(raw, normalized, this)
@@ -54,15 +59,23 @@ class TemplateEngine(
     internal fun renderDynamic(normalized: String, context: RenderContext): Component {
         val evaluated = evaluateBlocks(normalized, context)
         val resolver = buildResolver(context)
-        return miniMessage.deserialize(evaluated, resolver)
+        val pointered = audienceProvider?.invoke(context.viewer)
+        return if (pointered != null) {
+            miniMessage.deserialize(evaluated, pointered, resolver)
+        } else {
+            miniMessage.deserialize(evaluated, resolver)
+        }
     }
 
-    private fun buildResolver(context: RenderContext): TagResolver = TagResolver.builder()
-        .resolver(TagResolver.resolver("ph") { args, _ -> resolvePlaceholder(args, context, raw = false) })
-        .resolver(TagResolver.resolver("ph_raw") { args, _ -> resolvePlaceholder(args, context, raw = true) })
-        .resolver(TagResolver.resolver("icon") { args, _ -> resolveIcon(args, context) })
-        .resolver(TagResolver.resolver("anim") { args, ctx -> resolveAnimation(args, ctx, context) })
-        .build()
+    private fun buildResolver(context: RenderContext): TagResolver {
+        val builder = TagResolver.builder()
+            .resolver(TagResolver.resolver("ph") { args, _ -> resolvePlaceholder(args, context, raw = false) })
+            .resolver(TagResolver.resolver("ph_raw") { args, _ -> resolvePlaceholder(args, context, raw = true) })
+            .resolver(TagResolver.resolver("icon") { args, _ -> resolveIcon(args, context) })
+            .resolver(TagResolver.resolver("anim") { args, ctx -> resolveAnimation(args, ctx, context) })
+        extraTagResolver?.invoke(context.viewer)?.let(builder::resolver)
+        return builder.build()
+    }
 
     private fun resolvePlaceholder(args: ArgumentQueue, context: RenderContext, raw: Boolean): Tag {
         if (!args.hasNext()) return Tag.selfClosingInserting(Component.empty())
@@ -172,6 +185,7 @@ class TemplateEngine(
 
     private companion object {
         val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback)(:|>)")
+        val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)")
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val INLINE_PH = Regex("^<ph:([^>]+)>$")
         val FALLBACK_BLOCK = Regex("<fallback>(.*?)</fallback>", RegexOption.DOT_MATCHES_ALL)
