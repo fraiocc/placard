@@ -36,7 +36,7 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
 
 ## Installation
 
-1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) is optional.
+1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
 2. Drop `placard-0.1.0.jar` into your `plugins/` folder and start the server (Java 21+ required).
 3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
 4. Run `/placard reload` in-game to validate and apply changes live.
