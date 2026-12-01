@@ -49,4 +49,28 @@ class SkinResolverTest {
         assertNull(resolver.resolveOrSchedule("missing_player"))
         assertEquals(2, calls)
     }
+
+    @Test
+    fun `backend exceptions populate negative cache`() {
+        var calls = 0
+        val backend = object : SkinLookupBackend {
+            override fun lookupByName(name: String): SkinProfile? {
+                calls++
+                error("simulated network error")
+            }
+
+            override fun lookupByUuid(uuid: UUID): SkinProfile? = null
+        }
+
+        val resolver = SkinResolver(
+            scheduler = immediateScheduler,
+            lookupBackend = backend,
+            negativeCacheTtlMillis = 60_000L,
+            clockMillis = { 1_000L },
+        )
+
+        assertNull(resolver.resolveOrSchedule("flaky_player"))
+        assertNull(resolver.resolveOrSchedule("flaky_player"))
+        assertEquals(1, calls)
+    }
 }

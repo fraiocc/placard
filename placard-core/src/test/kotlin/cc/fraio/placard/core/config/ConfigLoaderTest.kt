@@ -50,4 +50,26 @@ class ConfigLoaderTest {
         assertEquals("#445566", loaded.main.colors.secondary)
         assertEquals("#778899", loaded.main.colors.error)
     }
+
+    @Test
+    fun `v1 to v2 migration preserves custom user settings`(@TempDir tempDir: Path) {
+        Files.writeString(
+            tempDir.resolve("config.yml"),
+            """
+            schema-version: 1
+            language: en
+            legacy-ampersand: false
+            update-intervals:
+              sidebar: 7
+            """.trimIndent(),
+        )
+
+        val (loaded, errors) = ConfigLoader(tempDir).loadAll()
+        assertTrue(errors.isEmpty())
+        assertNotNull(loaded)
+        assertEquals(2, loaded!!.main.schemaVersion)
+        assertEquals(false, loaded.main.legacyAmpersandSupport)
+        assertEquals(7, loaded.main.surfaceIntervalsTicks["sidebar"])
+        assertEquals(1, loaded.main.surfaceIntervalsTicks["nametag"])
+    }
 }
