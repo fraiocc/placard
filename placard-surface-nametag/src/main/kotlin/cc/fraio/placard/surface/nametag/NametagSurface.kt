@@ -42,12 +42,14 @@ class NametagSurface(
     private val attachedTags = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, AttachedNametag>>()
     private val realPassengers = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, IntArray>>()
     private val hiddenTeams = ConcurrentHashMap<UUID, MutableSet<String>>()
+    private val teamStates = ConcurrentHashMap<UUID, ConcurrentHashMap<String, TeamRenderState>>()
 
     override fun onViewerJoin(viewer: ViewerSession) {
         trackedTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
         attachedTags.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
         realPassengers.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
         hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
+        teamStates.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
@@ -56,6 +58,7 @@ class NametagSurface(
         attachedTags.remove(viewer.uuid)
         realPassengers.remove(viewer.uuid)
         hiddenTeams.remove(viewer.uuid)
+        teamStates.remove(viewer.uuid)
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -92,9 +95,18 @@ class NametagSurface(
             val existing = attached[targetEntityId]
             if (existing == null) {
                 spawnAndAttach(viewer, target, config, rendered)
-            } else if (existing.lastText != rendered || existing.wasSneaking != target.sneaking) {
+            } else if (
+                existing.lastText != rendered ||
+                existing.wasSneaking != target.sneaking ||
+                existing.offsetX != config.offsetX ||
+                existing.offsetY != config.offsetY ||
+                existing.offsetZ != config.offsetZ
+            ) {
                 existing.lastText = rendered
                 existing.wasSneaking = target.sneaking
+                existing.offsetX = config.offsetX
+                existing.offsetY = config.offsetY
+                existing.offsetZ = config.offsetZ
                 val opacity: Byte = if (target.sneaking) 100 else -1
                 val meta = DisplayMetadata.textDisplay(
                     text = rendered,
@@ -189,7 +201,7 @@ class NametagSurface(
             ),
         )
         attachedTags.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[target.entityId] =
-            AttachedNametag(displayId, rendered, target.sneaking)
+            AttachedNametag(displayId, rendered, target.sneaking, config.offsetX, config.offsetY, config.offsetZ)
 
         val currentReal = realPassengers[viewer.uuid]?.get(target.entityId) ?: intArrayOf()
         engine.packetBackend.entities.setPassengers(viewer.uuid, target.entityId, currentReal + displayId)
@@ -227,10 +239,18 @@ class NametagSurface(
     ) {
         val teamName = "plcd_t_${target.name}".take(16)
         val teams = hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
-        val ctx = RenderContext(viewer, tick, target.uuid)
+        val subject = engine.viewers.get(target.uuid) ?: viewer
+        val ctx = RenderContext(subject, tick, target.uuid)
         val prefix = engine.templates.compile(config.prefix).render(ctx)
         val suffix = engine.templates.compile(config.suffix).render(ctx)
-        val action = if (teams.add(teamName)) TeamAction.CREATE else TeamAction.UPDATE
+        val nextState = TeamRenderState(prefix, suffix, config.collision)
+        val statesForViewer = teamStates.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+
+        val created = teams.add(teamName)
+        if (!created && statesForViewer[teamName] == nextState) return
+        statesForViewer[teamName] = nextState
+
+        val action = if (created) TeamAction.CREATE else TeamAction.UPDATE
         engine.packetBackend.scoreboard.sendTeam(
             viewer.uuid,
             TeamSpec(
@@ -282,12 +302,22 @@ class NametagSurface(
             }
             teams.clear()
         }
+        teamStates[viewer.uuid]?.clear()
     }
+
+    private data class TeamRenderState(
+        val prefix: Component,
+        val suffix: Component,
+        val collision: cc.fraio.placard.core.packet.CollisionRule,
+    )
 
     private class AttachedNametag(
         val displayEntityId: Int,
         var lastText: Component,
         var wasSneaking: Boolean,
+        var offsetX: Float,
+        var offsetY: Float,
+        var offsetZ: Float,
     )
 
     private companion object {
