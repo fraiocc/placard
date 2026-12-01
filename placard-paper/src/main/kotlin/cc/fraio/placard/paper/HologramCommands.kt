@@ -146,9 +146,18 @@ class HologramCommands(
                 .executes { ctx ->
                     val id = StringArgumentType.getString(ctx, "id")
                     val text = StringArgumentType.getString(ctx, "text")
+                    val existing = engine.holograms.get(id)
+                    if (existing == null) {
+                        messages.send(ctx.source.sender, "hologram.unknown", "id" to id)
+                        return@executes Command.SINGLE_SUCCESS
+                    }
+                    if (existing.lines.size >= MAX_LINES) {
+                        messages.send(ctx.source.sender, "hologram.line-missing", "line" to MAX_LINES + 1)
+                        return@executes Command.SINGLE_SUCCESS
+                    }
                     var newSize = 0
-                    if (updateHologram(ctx.source.sender, id) { existing ->
-                        val next = existing.copy(lines = existing.lines + text)
+                    if (updateHologram(ctx.source.sender, id) { current ->
+                        val next = current.copy(lines = current.lines + text)
                         newSize = next.lines.size
                         next
                     }) {
@@ -453,10 +462,10 @@ class HologramCommands(
 
     private fun insertLineNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("insertline").then(
-            Commands.argument("line", IntegerArgumentType.integer(1))
+            Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
                 .suggests { ctx, b ->
                     val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
-                    val count = (engine.holograms.get(id ?: "")?.lines?.size ?: 0) + 1
+                    val count = ((engine.holograms.get(id ?: "")?.lines?.size ?: 0) + 1).coerceAtMost(MAX_LINES)
                     (1..count).forEach { b.suggest(it) }
                     b.buildFuture()
                 }
@@ -466,10 +475,19 @@ class HologramCommands(
                             val id = StringArgumentType.getString(ctx, "id")
                             val lineIdx = IntegerArgumentType.getInteger(ctx, "line") - 1
                             val text = StringArgumentType.getString(ctx, "text")
-                            val updated = updateHologram(ctx.source.sender, id) { existing ->
-                                val list = existing.lines.toMutableList()
+                            val existing = engine.holograms.get(id)
+                            if (existing == null) {
+                                messages.send(ctx.source.sender, "hologram.unknown", "id" to id)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            if (existing.lines.size >= MAX_LINES) {
+                                messages.send(ctx.source.sender, "hologram.line-missing", "line" to MAX_LINES + 1)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            val updated = updateHologram(ctx.source.sender, id) { current ->
+                                val list = current.lines.toMutableList()
                                 list.add(lineIdx.coerceIn(0, list.size), text)
-                                existing.copy(lines = list)
+                                current.copy(lines = list)
                             }
                             if (updated) {
                                 messages.send(ctx.source.sender, "hologram.line-inserted", "line" to lineIdx + 1, "id" to id)
@@ -543,10 +561,13 @@ class HologramCommands(
                 }
                 .executes { ctx ->
                     val id = StringArgumentType.getString(ctx, "id")
-                    if (engine.holograms.unregister(id)) {
-                        engine.hologramStorage.delete(id).exceptionally { err ->
-                            engine.logger.log(Level.WARNING, "Failed to delete hologram '$id'", err)
-                            false
+                    val existing = engine.holograms.get(id)
+                    if (existing != null && engine.holograms.unregister(id)) {
+                        if (existing.source == HologramSource.CONFIG) {
+                            engine.hologramStorage.delete(id).exceptionally { err ->
+                                engine.logger.log(Level.WARNING, "Failed to delete hologram '$id'", err)
+                                false
+                            }
                         }
                         refreshHologramsNow()
                         messages.send(ctx.source.sender, "hologram.removed", "id" to id)
@@ -569,7 +590,9 @@ class HologramCommands(
         }
         val updated = transform(existing)
         engine.holograms.register(updated)
-        saveHologram(updated)
+        if (updated.source == HologramSource.CONFIG) {
+            saveHologram(updated)
+        }
         refreshHologramsNow()
         return true
     }

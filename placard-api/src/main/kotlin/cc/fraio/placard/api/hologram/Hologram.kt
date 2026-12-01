@@ -4,8 +4,7 @@ import cc.fraio.placard.api.condition.Condition
 
 enum class HologramSource {
     CONFIG,
-    API_PERSISTENT,
-    API_TRANSIENT,
+    API,
 }
 
 data class HologramLocation(
@@ -38,12 +37,12 @@ data class HologramDefinition(
     val id: String,
     val source: HologramSource,
     val location: HologramLocation?,
-    val attachedEntityUuid: java.util.UUID? = null,
     val lines: List<String>,
     val viewDistance: Double = 48.0,
     val condition: Condition? = null,
     val conditionExpression: String? = null,
     val style: HologramStyle = HologramStyle(),
+    val clickActions: List<String> = emptyList(),
 )
 
 interface HologramRegistry {

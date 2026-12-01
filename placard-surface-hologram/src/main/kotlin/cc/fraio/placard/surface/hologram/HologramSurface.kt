@@ -109,21 +109,37 @@ class HologramSurface(
                     ),
                 )
                 viewerMap[def.id] = SpawnedHologram(entityId, null, rendered, loc, def.style)
-            } else if (current.lastStyle != def.style) {
-                current.lastText = rendered
-                current.lastStyle = def.style
-                engine.packetBackend.entities.updateMetadata(
-                    viewer.uuid,
-                    current.displayEntityId,
-                    buildMetadata(rendered, def.style),
-                )
-            } else if (current.lastText != rendered) {
-                current.lastText = rendered
-                engine.packetBackend.entities.updateMetadata(
-                    viewer.uuid,
-                    current.displayEntityId,
-                    DisplayMetadata.textOnly(rendered),
-                )
+                if (def.clickActions.isNotEmpty()) {
+                    attachClickInteraction(viewer, def.id, interactionWidth(def), interactionHeight(def))
+                }
+            } else {
+                if (current.lastStyle != def.style) {
+                    current.lastText = rendered
+                    current.lastStyle = def.style
+                    engine.packetBackend.entities.updateMetadata(
+                        viewer.uuid,
+                        current.displayEntityId,
+                        buildMetadata(rendered, def.style),
+                    )
+                } else if (current.lastText != rendered) {
+                    current.lastText = rendered
+                    engine.packetBackend.entities.updateMetadata(
+                        viewer.uuid,
+                        current.displayEntityId,
+                        DisplayMetadata.textOnly(rendered),
+                    )
+                }
+                if (def.clickActions.isNotEmpty() && current.interactionEntityId == null) {
+                    attachClickInteraction(viewer, def.id, interactionWidth(def), interactionHeight(def))
+                } else if (def.clickActions.isEmpty()) {
+                    val interId = current.interactionEntityId
+                    if (interId != null) {
+                        current.interactionEntityId = null
+                        interactionTargets[viewer.uuid]?.remove(interId)
+                        viewer.untrackEntity(interId)
+                        engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(interId))
+                    }
+                }
             }
         }
 
@@ -161,9 +177,30 @@ class HologramSurface(
         val hologramId = interactionTargets[viewer]?.get(entityId) ?: return
         val session = engine.viewers.get(viewer) ?: return
         engine.scheduler.runPlayer(viewer) {
-            val action = engine.actions.get("hologram_click") ?: return@runPlayer
-            action.execute(session, ActionContext(id, hologramId))
+            engine.actions.get("hologram_click")?.execute(session, ActionContext(id, hologramId))
+            val def = engine.holograms.get(hologramId) ?: return@runPlayer
+            for (raw in def.clickActions) {
+                val (actionId, payload) = parseClickAction(raw) ?: continue
+                engine.actions.get(actionId)?.execute(session, ActionContext(id, payload))
+            }
         }
+    }
+
+    private fun interactionWidth(def: HologramDefinition): Float =
+        1.5f * def.style.scaleX.coerceAtLeast(0.1f)
+
+    private fun interactionHeight(def: HologramDefinition): Float =
+        (0.35f * def.lines.size.coerceAtLeast(1)) * def.style.scaleY.coerceAtLeast(0.1f)
+
+    private fun parseClickAction(raw: String): Pair<String, String>? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("[")) return null
+        val close = trimmed.indexOf(']')
+        if (close <= 1) return null
+        val actionId = trimmed.substring(1, close).trim().lowercase()
+        if (actionId.isEmpty()) return null
+        val payload = trimmed.substring(close + 1).trim()
+        return actionId to payload
     }
 
     private fun renderLines(def: HologramDefinition, viewer: ViewerSession, tick: Long): Component {

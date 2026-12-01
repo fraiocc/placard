@@ -1,11 +1,15 @@
 package cc.fraio.placard.surface.hologram
 
+import cc.fraio.placard.api.action.Action
+import cc.fraio.placard.api.action.ActionContext
 import cc.fraio.placard.api.hologram.HologramDefinition
 import cc.fraio.placard.api.hologram.HologramLocation
 import cc.fraio.placard.api.hologram.HologramSource
 import cc.fraio.placard.api.viewer.ViewerCapabilities
+import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.EntityPackets
+import cc.fraio.placard.core.packet.InteractionSpec
 import cc.fraio.placard.core.packet.PacketBackend
 import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.scheduler.Scheduler
@@ -14,7 +18,9 @@ import cc.fraio.placard.core.storage.PlayerSettings
 import cc.fraio.placard.core.storage.PlayerStorage
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -100,5 +106,47 @@ class HologramSurfaceTest {
         playerPos = HologramSurface.ViewerPosition("world", 25.0, 64.0, 0.0)
         surface.tick(viewer)
         verify(exactly = 1) { entities.destroy(viewer.uuid, any()) }
+    }
+
+    @Test
+    fun `spawns interaction entity and dispatches click actions`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val interactionSlot = slot<InteractionSpec>()
+        every { entities.spawnInteraction(any(), capture(interactionSlot)) } returns Unit
+
+        val engine = testEngine(entities)
+        val received = mutableListOf<ActionContext>()
+        engine.actions.register(object : Action {
+            override val id: String = "message"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                received += context
+            }
+        })
+
+        val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "clickable",
+                source = HologramSource.API,
+                location = HologramLocation("world", 2.0, 64.0, 0.0),
+                lines = listOf("<aqua>Click me"),
+                viewDistance = 10.0,
+                clickActions = listOf("[message] <green>Hello!"),
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+
+        verify(exactly = 1) { entities.spawnInteraction(viewer.uuid, any()) }
+        surface.onInteractEntity(viewer.uuid, interactionSlot.captured.entityId)
+
+        assertEquals(1, received.size)
+        assertEquals(ActionContext("hologram", "<green>Hello!"), received.single())
     }
 }

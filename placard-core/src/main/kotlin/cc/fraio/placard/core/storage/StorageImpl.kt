@@ -14,11 +14,14 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.logging.Level
+import java.util.logging.Logger
 
 class YamlHologramStorage(
     private val hologramsDir: Path,
     private val scheduler: Scheduler,
     private val conditions: ConditionRegistryImpl,
+    private val logger: Logger = Logger.getLogger("Placard"),
 ) : HologramStorage {
 
     override fun loadAll(): CompletableFuture<List<HologramDefinition>> {
@@ -29,7 +32,13 @@ class YamlHologramStorage(
                 val files = Files.list(hologramsDir).use { stream ->
                     stream.filter { it.toString().endsWith(".yml") || it.toString().endsWith(".yaml") }.toList()
                 }
-                files.mapNotNull { loadFile(it) }
+                files.mapNotNull { file ->
+                    runCatching { loadFile(file) }
+                        .onFailure { err ->
+                            logger.log(Level.WARNING, "Failed to load hologram file ${file.fileName}", err)
+                        }
+                        .getOrNull()
+                }
             }.onSuccess(future::complete).onFailure(future::completeExceptionally)
         }
         return future
@@ -56,6 +65,9 @@ class YamlHologramStorage(
                     locNode.node("pitch").set(loc.pitch)
                 }
                 root.node("lines").setList(String::class.java, definition.lines)
+                if (definition.clickActions.isNotEmpty()) {
+                    root.node("click-actions").setList(String::class.java, definition.clickActions)
+                }
                 val s = definition.style
                 val styleNode = root.node("style")
                 styleNode.node("billboard").set(s.billboard)
@@ -106,6 +118,7 @@ class YamlHologramStorage(
             null
         }
         val lines = root.node("lines").getList(String::class.java, emptyList()) ?: emptyList()
+        val clickActions = root.node("click-actions").getList(String::class.java, emptyList()) ?: emptyList()
         val viewDistance = root.node("view-distance").getDouble(48.0)
         val condStr = root.node("condition").string
         val condition = condStr?.let { conditions.parse(it) }
@@ -139,6 +152,7 @@ class YamlHologramStorage(
             condition = condition,
             conditionExpression = condStr,
             style = style,
+            clickActions = clickActions,
         )
     }
 }
