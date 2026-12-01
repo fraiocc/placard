@@ -60,6 +60,7 @@ hologram:
     shadow: "Shadow"
     see-through: "See-through"
     default-background: "Default background"
+    rotation: "Rotation"
   info:
     title: "<prefix> <gray>Hologram <primary><id></primary></gray>"
     style: "<dark_gray>  ›</dark_gray> <gray>Billboard <primary><billboard></primary> <dark_gray>·</dark_gray> Alignment <primary><alignment></primary> <dark_gray>·</dark_gray> Scale <primary><scale></primary></gray>"

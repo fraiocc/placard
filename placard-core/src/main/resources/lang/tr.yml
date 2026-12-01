@@ -60,6 +60,7 @@ hologram:
     shadow: "Gölge"
     see-through: "Saydamlık"
     default-background: "Varsayılan arka plan"
+    rotation: "Dönüş"
   info:
     title: "<prefix> <gray>Hologram <primary><id></primary></gray>"
     style: "<dark_gray>  ›</dark_gray> <gray>Billboard <primary><billboard></primary> <dark_gray>·</dark_gray> Hizalama <primary><alignment></primary> <dark_gray>·</dark_gray> Ölçek <primary><scale></primary></gray>"

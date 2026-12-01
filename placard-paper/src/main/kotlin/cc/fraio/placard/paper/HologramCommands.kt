@@ -55,7 +55,7 @@ class HologramCommands(
                     val def = HologramDefinition(
                         id = id,
                         source = HologramSource.API_PERSISTENT,
-                        location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z),
+                        location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z, loc.yaw, loc.pitch),
                         lines = listOf(text),
                     )
                     engine.holograms.register(def)
@@ -78,6 +78,7 @@ class HologramCommands(
                 .then(addLineNode())
                 .then(removeLineNode())
                 .then(moveHereNode())
+                .then(rotationNode())
                 .then(viewDistanceNode())
                 .then(scaleNode())
                 .then(backgroundNode())
@@ -192,7 +193,7 @@ class HologramCommands(
             }
             val loc = player.location
             val updated = existing.copy(
-                location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z),
+                location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z, loc.yaw, loc.pitch),
             )
             engine.holograms.register(updated)
             engine.hologramStorage.save(updated)
@@ -200,6 +201,34 @@ class HologramCommands(
             messages.send(player, "hologram.moved", "id" to id)
             Command.SINGLE_SUCCESS
         }
+
+    private fun rotationNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("rotation").then(
+            Commands.argument("yaw", FloatArgumentType.floatArg(-180f, 360f))
+                .suggests { _, b -> listOf("0", "90", "180", "-90").forEach(b::suggest); b.buildFuture() }
+                .then(
+                    Commands.argument("pitch", FloatArgumentType.floatArg(-90f, 90f))
+                        .suggests { _, b -> listOf("0", "45", "-45").forEach(b::suggest); b.buildFuture() }
+                        .executes { ctx ->
+                            val id = StringArgumentType.getString(ctx, "id")
+                            val yaw = FloatArgumentType.getFloat(ctx, "yaw")
+                            val pitch = FloatArgumentType.getFloat(ctx, "pitch")
+                            if (updateHologram(ctx.source.sender, id) { existing ->
+                                val loc = existing.location ?: return@updateHologram existing
+                                existing.copy(location = loc.copy(yaw = yaw, pitch = pitch))
+                            }) {
+                                messages.send(
+                                    ctx.source.sender,
+                                    "hologram.style-set",
+                                    "property" to messages.get("hologram.property.rotation"),
+                                    "id" to id,
+                                    "value" to "$yaw $pitch",
+                                )
+                            }
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+        )
 
     private fun viewDistanceNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("viewdistance").then(
