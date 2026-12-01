@@ -3,8 +3,11 @@ package cc.fraio.placard.surface.nametag
 import cc.fraio.placard.api.module.ModuleContext
 import cc.fraio.placard.api.module.PlacardModule
 import cc.fraio.placard.core.PlacardEngine
+import java.util.UUID
 
-class NametagModule : PlacardModule {
+class NametagModule(
+    private val targetLookup: ((UUID) -> TargetPlayerState?)? = null,
+) : PlacardModule {
     override val id: String = "nametag"
 
     private var engine: PlacardEngine? = null
@@ -13,7 +16,11 @@ class NametagModule : PlacardModule {
     override fun enable(context: ModuleContext) {
         val placardEngine = context.placard as? PlacardEngine ?: return
         placardEngine.registerSurfaceConfigParser("nametag", NametagConfig::parse)
-        val nametag = NametagSurface(placardEngine)
+        val nametag = if (targetLookup != null) {
+            NametagSurface(placardEngine, targetLookup)
+        } else {
+            NametagSurface(placardEngine)
+        }
         engine = placardEngine
         surface = nametag
         placardEngine.packetBackend.registerListener(nametag)

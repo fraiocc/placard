@@ -36,11 +36,25 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         if (provider.affinity == ThreadAffinity.ANY) {
             return provider.resolve(viewer, args)
         }
-        return snapshots[viewer.uuid]?.get(rawKey) ?: provider.resolve(viewer, args)
+        return snapshots[viewer.uuid]?.get(rawKey.lowercase()) ?: provider.resolve(viewer, args)
+    }
+
+    fun refreshEntitySnapshots(viewer: ViewerSession) {
+        val viewerSnapshots = snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        for (provider in providers.values) {
+            if (provider.affinity == ThreadAffinity.ENTITY) {
+                val resolved = provider.resolve(viewer, "")
+                if (resolved != null) {
+                    viewerSnapshots[provider.id.lowercase()] = resolved
+                } else {
+                    viewerSnapshots.remove(provider.id.lowercase())
+                }
+            }
+        }
     }
 
     fun updateSnapshot(viewer: ViewerSession, rawKey: String, value: PlaceholderValue) {
-        snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[rawKey] = value
+        snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[rawKey.lowercase()] = value
     }
 
     fun clearViewer(uuid: UUID) {

@@ -9,10 +9,13 @@ import cc.fraio.placard.core.storage.YamlHologramStorage
 import cc.fraio.placard.packets.packetevents.PacketEventsBackend
 import cc.fraio.placard.surface.hologram.HologramModule
 import cc.fraio.placard.surface.nametag.NametagModule
+import cc.fraio.placard.surface.nametag.TargetPlayerState
 import cc.fraio.placard.surface.sidebar.SidebarModule
 import cc.fraio.placard.surface.tablist.TablistModule
 import org.bstats.bukkit.Metrics
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
@@ -29,6 +32,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
     private val packetBackend = PacketEventsBackend()
     private val viewerTimers = ConcurrentHashMap<UUID, ScheduledTask>()
+    private val playerSnapshots = ConcurrentHashMap<UUID, TargetPlayerState>()
     private lateinit var scheduler: PaperScheduler
     private var updateChecker: UpdateChecker? = null
 
@@ -75,7 +79,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         server.servicesManager.register(Placard::class.java, engine, this, ServicePriority.Normal)
 
         val initialMain = engine.loadMainConfig()
-        engine.modules.register(NametagModule())
+        engine.modules.register(NametagModule(playerSnapshots::get))
         engine.modules.register(HologramModule())
         engine.modules.register(SidebarModule())
         engine.modules.register(TablistModule())
@@ -115,6 +119,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         server.servicesManager.unregisterAll(this)
         viewerTimers.values.forEach { it.cancel() }
         viewerTimers.clear()
+        playerSnapshots.clear()
         if (::engine.isInitialized) {
             engine.shutdown()
         }
@@ -130,10 +135,14 @@ class PlacardPlugin : JavaPlugin(), Listener {
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
         updateChecker?.notifyIfOutdated(player)
+        capturePlayerSnapshot(player)
         val caps = packetBackend.buildCapabilities(player.uniqueId)
         val session = engine.handleViewerJoin(player.uniqueId, player.name, caps)
+        engine.placeholders.refreshEntitySnapshots(session)
         viewerTimers.remove(player.uniqueId)?.cancel()
         viewerTimers[player.uniqueId] = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
+            capturePlayerSnapshot(player)
+            engine.placeholders.refreshEntitySnapshots(session)
             val tick = engine.currentTick()
             for (surface in engine.registeredSurfaces()) {
                 val interval = engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1
@@ -149,7 +158,23 @@ class PlacardPlugin : JavaPlugin(), Listener {
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         viewerTimers.remove(event.player.uniqueId)?.cancel()
+        playerSnapshots.remove(event.player.uniqueId)
         engine.handleViewerQuit(event.player.uniqueId)
+    }
+
+    private fun capturePlayerSnapshot(player: Player) {
+        val loc = player.location
+        playerSnapshots[player.uniqueId] = TargetPlayerState(
+            entityId = player.entityId,
+            uuid = player.uniqueId,
+            name = player.name,
+            x = loc.x,
+            y = loc.y,
+            z = loc.z,
+            sneaking = player.isSneaking,
+            invisible = player.isInvisible,
+            spectator = player.gameMode == GameMode.SPECTATOR,
+        )
     }
 
     @EventHandler
