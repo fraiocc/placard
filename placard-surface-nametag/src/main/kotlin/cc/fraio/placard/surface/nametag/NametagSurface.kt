@@ -339,6 +339,16 @@ class NametagSurface(
             }
             teams.clear()
         }
+        if (viewer.capabilities.supportsNameTagDistanceAttribute) {
+            trackedTargets[viewer.uuid]?.keys?.forEach { targetEntityId ->
+                engine.packetBackend.attributes.sendEntityAttribute(
+                    viewer.uuid,
+                    targetEntityId,
+                    "minecraft:name_tag_distance",
+                    64.0,
+                )
+            }
+        }
         teamStates[viewer.uuid]?.clear()
     }
 

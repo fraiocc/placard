@@ -47,6 +47,7 @@ class PacketEventsBackend : PacketBackend {
         registeredHook = PacketEvents.getAPI().eventManager.registerListener(
             object : PacketListenerAbstract(PacketListenerPriority.MONITOR) {
                 override fun onPacketSend(event: PacketSendEvent) {
+                    if (event.isCancelled) return
                     val uuid = event.user.uuid ?: return
                     when (event.packetType) {
                         PacketType.Play.Server.SPAWN_ENTITY -> {
@@ -83,6 +84,7 @@ class PacketEventsBackend : PacketBackend {
                 }
 
                 override fun onPacketReceive(event: PacketReceiveEvent) {
+                    if (event.isCancelled) return
                     val uuid = event.user.uuid ?: return
                     if (event.packetType == PacketType.Play.Client.INTERACT_ENTITY) {
                         val packet = WrapperPlayClientInteractEntity(event)
