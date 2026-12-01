@@ -10,7 +10,6 @@ interface PacketBackend {
     val attributes: AttributePackets
 
     fun nextEntityId(): Int
-    fun viewerProtocolVersion(viewer: UUID): Int
     fun registerListener(listener: PacketListener)
     fun unregisterListener(listener: PacketListener)
 }
@@ -33,8 +32,6 @@ interface ScoreboardPackets {
 
 interface TabPackets {
     fun sendHeaderFooter(viewer: UUID, header: Component, footer: Component)
-    fun sendPlayerDisplayName(viewer: UUID, target: UUID, displayName: Component?)
-    fun sendPlayerListOrder(viewer: UUID, target: UUID, listOrder: Int)
     fun sendPlayerInfoBatch(viewer: UUID, updates: List<TabPlayerUpdate>)
 }
 

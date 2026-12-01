@@ -13,6 +13,7 @@ import com.github.retrooper.packetevents.event.PacketListenerCommon
 import com.github.retrooper.packetevents.event.PacketListenerPriority
 import com.github.retrooper.packetevents.event.PacketReceiveEvent
 import com.github.retrooper.packetevents.event.PacketSendEvent
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
 import com.github.retrooper.packetevents.protocol.packettype.PacketType
 import com.github.retrooper.packetevents.protocol.player.ClientVersion
 import com.github.retrooper.packetevents.protocol.player.User
@@ -50,6 +51,7 @@ class PacketEventsBackend : PacketBackend {
                     when (event.packetType) {
                         PacketType.Play.Server.SPAWN_ENTITY -> {
                             val packet = WrapperPlayServerSpawnEntity(event)
+                            if (packet.entityType != EntityTypes.PLAYER) return
                             val entityUuid = packet.uuid.orElse(null) ?: return
                             listeners.forEach { it.onEntitySpawn(uuid, packet.entityId, entityUuid) }
                         }
@@ -63,7 +65,7 @@ class PacketEventsBackend : PacketBackend {
                         }
                         PacketType.Play.Server.DISPLAY_SCOREBOARD -> {
                             val packet = WrapperPlayServerDisplayScoreboard(event)
-                            if (packet.position == 1 && packet.scoreName != "placard_sb") {
+                            if (packet.position == 1) {
                                 listeners.forEach { it.onExternalScoreboardConflict(uuid, packet.scoreName) }
                             }
                         }
@@ -99,11 +101,6 @@ class PacketEventsBackend : PacketBackend {
     override fun nextEntityId(): Int =
         runCatching { SpigotReflectionUtil.generateEntityId() }
             .getOrElse { fallbackEntityId.incrementAndGet() }
-
-    override fun viewerProtocolVersion(viewer: UUID): Int {
-        val user = userFor(viewer) ?: return ClientVersion.V_1_21_11.protocolVersion
-        return user.clientVersion.protocolVersion
-    }
 
     fun buildCapabilities(viewer: UUID): ViewerCapabilities {
         val cv = userFor(viewer)?.clientVersion ?: ClientVersion.V_1_21_11

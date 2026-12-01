@@ -18,43 +18,6 @@ internal class PacketEventsTabPackets(
         send(viewer, WrapperPlayServerPlayerListHeaderAndFooter(header, footer))
     }
 
-    override fun sendPlayerDisplayName(viewer: UUID, target: UUID, displayName: Component?) {
-        val info = WrapperPlayServerPlayerInfoUpdate.PlayerInfo(
-            UserProfile(target, null),
-            true,
-            0,
-            GameMode.SURVIVAL,
-            displayName,
-            null,
-        )
-        send(
-            viewer,
-            WrapperPlayServerPlayerInfoUpdate(
-                EnumSet.of(WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME),
-                listOf(info),
-            ),
-        )
-    }
-
-    override fun sendPlayerListOrder(viewer: UUID, target: UUID, listOrder: Int) {
-        val info = WrapperPlayServerPlayerInfoUpdate.PlayerInfo(
-            UserProfile(target, null),
-            true,
-            0,
-            GameMode.SURVIVAL,
-            null,
-            null,
-            listOrder,
-        )
-        send(
-            viewer,
-            WrapperPlayServerPlayerInfoUpdate(
-                EnumSet.of(WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LIST_ORDER),
-                listOf(info),
-            ),
-        )
-    }
-
     override fun sendPlayerInfoBatch(viewer: UUID, updates: List<TabPlayerUpdate>) {
         if (updates.isEmpty()) return
         val nameEntries = mutableListOf<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>()

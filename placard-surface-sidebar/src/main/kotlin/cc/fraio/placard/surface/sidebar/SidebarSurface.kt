@@ -48,6 +48,7 @@ class SidebarSurface(
     }
 
     override fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {
+        if (pluginHint == OBJECTIVE_NAME) return
         states[viewer]?.let { state ->
             synchronized(state) {
                 if (state.created) {

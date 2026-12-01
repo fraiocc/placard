@@ -5,8 +5,6 @@ import java.util.UUID
 
 enum class DisplayKind {
     TEXT,
-    ITEM,
-    BLOCK,
 }
 
 data class DisplayEntitySpec(
@@ -40,7 +38,6 @@ sealed interface MetadataEntry {
     data class FloatVal(override val index: Int, val value: Float) : MetadataEntry
     data class ComponentVal(override val index: Int, val value: Component) : MetadataEntry
     data class Vector3Val(override val index: Int, val x: Float, val y: Float, val z: Float) : MetadataEntry
-    data class QuaternionVal(override val index: Int, val x: Float, val y: Float, val z: Float, val w: Float) : MetadataEntry
 }
 
 enum class TeamAction {

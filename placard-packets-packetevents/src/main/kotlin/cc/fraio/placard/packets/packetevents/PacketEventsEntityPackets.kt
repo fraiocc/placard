@@ -8,7 +8,6 @@ import cc.fraio.placard.core.packet.MetadataEntry
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
-import com.github.retrooper.packetevents.util.Quaternion4f
 import com.github.retrooper.packetevents.util.Vector3d
 import com.github.retrooper.packetevents.util.Vector3f
 import com.github.retrooper.packetevents.wrapper.PacketWrapper
@@ -25,8 +24,6 @@ internal class PacketEventsEntityPackets(
     override fun spawnDisplay(viewer: UUID, spec: DisplayEntitySpec) {
         val type = when (spec.kind) {
             DisplayKind.TEXT -> EntityTypes.TEXT_DISPLAY
-            DisplayKind.ITEM -> EntityTypes.ITEM_DISPLAY
-            DisplayKind.BLOCK -> EntityTypes.BLOCK_DISPLAY
         }
         val spawn = WrapperPlayServerSpawnEntity(
             spec.entityId,
@@ -77,11 +74,6 @@ internal class PacketEventsEntityPackets(
                     entry.index,
                     EntityDataTypes.VECTOR3F,
                     Vector3f(entry.x, entry.y, entry.z),
-                )
-                is MetadataEntry.QuaternionVal -> EntityData(
-                    entry.index,
-                    EntityDataTypes.QUATERNION,
-                    Quaternion4f(entry.x, entry.y, entry.z, entry.w),
                 )
             }
         }

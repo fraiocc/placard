@@ -101,5 +101,13 @@ class SidebarSurfaceTest {
         dynamicLine = "Line B"
         surface.tick(viewer)
         verify(exactly = 16) { scoreboard.sendScore(viewer.uuid, any()) }
+
+        surface.onExternalScoreboardConflict(viewer.uuid, "placard_sb")
+        surface.tick(viewer)
+        verify(exactly = 1) { scoreboard.displayObjective(viewer.uuid, "placard_sb", 1) }
+
+        surface.onExternalScoreboardConflict(viewer.uuid, "other_sb")
+        surface.tick(viewer)
+        verify(exactly = 2) { scoreboard.displayObjective(viewer.uuid, "placard_sb", 1) }
     }
 }
