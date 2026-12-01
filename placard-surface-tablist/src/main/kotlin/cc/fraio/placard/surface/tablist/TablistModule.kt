@@ -31,5 +31,7 @@ class TablistModule : PlacardModule {
         engine = null
     }
 
-    override fun reload() {}
+    override fun reload() {
+        surface?.clearCaches()
+    }
 }

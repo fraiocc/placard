@@ -50,6 +50,11 @@ class TablistSurface(
         viewer.markDirty(id)
     }
 
+    fun clearCaches() {
+        renderedNameCache.clear()
+        sortedListCache.clear()
+    }
+
     override fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {
         val state = states[viewer] ?: return
         synchronized(state) {
