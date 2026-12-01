@@ -65,7 +65,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
                 YamlHologramStorage(dataDir.resolve("holograms"), scheduler, conditions)
             },
             skinLookupBackend = PaperSkinLookupBackend(),
-            permissionChecker = { viewer, perm -> Bukkit.getPlayer(viewer.uuid)?.hasPermission(perm) == true },
+            permissionChecker = { viewer, perm ->
+                Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.hasPermission(perm) == true
+            },
             worldResolver = { viewer ->
                 playerSnapshots[viewer.uuid]?.world
                     ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.world?.name
@@ -73,6 +75,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
         )
 
         BuiltinPlaceholders.registerAll(engine.placeholders)
+        engine.placeholders.isSameRegion = { viewer ->
+            Bukkit.getPlayer(viewer.uuid)?.let(Bukkit::isOwnedByCurrentRegion) ?: false
+        }
         registerBuiltinActions()
         engine.templates.audienceProvider = { viewer ->
             Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }
@@ -209,7 +214,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         engine.actions.register(object : Action {
             override val id: String = "message"
             override fun execute(viewer: ViewerSession, context: ActionContext) {
-                val payload = context.arguments.ifBlank { context.elementId }
+                val payload = context.arguments
                 if (payload.isBlank()) return
                 val component = engine.templates.compile(payload).render(RenderContext(viewer, engine.currentTick()))
                 Bukkit.getPlayer(viewer.uuid)?.sendMessage(component)
@@ -218,7 +223,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         engine.actions.register(object : Action {
             override val id: String = "command"
             override fun execute(viewer: ViewerSession, context: ActionContext) {
-                val payload = context.arguments.ifBlank { context.elementId }.trim().removePrefix("/")
+                val payload = context.arguments.trim().removePrefix("/")
                 if (payload.isBlank()) return
                 val cmd = payload.replace("%player%", viewer.name)
                 scheduler.runGlobal {
@@ -229,7 +234,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         engine.actions.register(object : Action {
             override val id: String = "player_command"
             override fun execute(viewer: ViewerSession, context: ActionContext) {
-                val payload = context.arguments.ifBlank { context.elementId }.trim().removePrefix("/")
+                val payload = context.arguments.trim().removePrefix("/")
                 if (payload.isBlank()) return
                 val cmd = payload.replace("%player%", viewer.name)
                 val player = Bukkit.getPlayer(viewer.uuid) ?: return

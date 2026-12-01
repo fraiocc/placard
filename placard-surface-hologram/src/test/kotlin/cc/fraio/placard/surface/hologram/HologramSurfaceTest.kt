@@ -147,6 +147,6 @@ class HologramSurfaceTest {
         surface.onInteractEntity(viewer.uuid, interactionSlot.captured.entityId)
 
         assertEquals(1, received.size)
-        assertEquals(ActionContext("hologram", "<green>Hello!"), received.single())
+        assertEquals(ActionContext("hologram", "clickable", "<green>Hello!"), received.single())
     }
 }

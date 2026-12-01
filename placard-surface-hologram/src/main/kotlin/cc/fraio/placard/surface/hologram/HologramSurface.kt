@@ -181,7 +181,7 @@ class HologramSurface(
             val def = engine.holograms.get(hologramId) ?: return@runPlayer
             for (raw in def.clickActions) {
                 val (actionId, payload) = parseClickAction(raw) ?: continue
-                engine.actions.get(actionId)?.execute(session, ActionContext(id, payload))
+                engine.actions.get(actionId)?.execute(session, ActionContext(id, hologramId, payload))
             }
         }
     }

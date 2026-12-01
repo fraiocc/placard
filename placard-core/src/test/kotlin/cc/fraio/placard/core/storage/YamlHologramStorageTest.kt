@@ -85,7 +85,7 @@ class YamlHologramStorageTest {
             viewDistance = 40.0,
             condition = conditions.parse("permission:placard.vip"),
             conditionExpression = "permission:placard.vip",
-            clickActions = listOf("open_menu", "play_sound"),
+            clickActions = listOf("[message] <gold>Hello!</gold>", "[command] say %player%"),
         )
 
         storage.save(def).join()
@@ -94,7 +94,7 @@ class YamlHologramStorageTest {
         assertEquals(1, loaded.size)
         val roundTripped = loaded.first()
         assertEquals("portal", roundTripped.id)
-        assertEquals(listOf("open_menu", "play_sound"), roundTripped.clickActions)
+        assertEquals(listOf("[message] <gold>Hello!</gold>", "[command] say %player%"), roundTripped.clickActions)
         assertEquals("permission:placard.vip", roundTripped.conditionExpression)
         assertNotNull(roundTripped.condition)
 

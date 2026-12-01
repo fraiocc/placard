@@ -133,7 +133,8 @@ location:
   yaw: 0.0
   pitch: 0.0
 condition: "true" # optional
-click-actions: [] # optional action IDs executed on click
+click-actions: # optional: [message] <text>, [command] <cmd>, [player_command] <cmd>
+  - "[message] <green>Welcome, <ph:player_name>!</green>"
 lines:
   - "<gradient:aqua:blue><bold>Welcome!</bold></gradient>"
   - "<gray>Online: <white><ph:online></white>"

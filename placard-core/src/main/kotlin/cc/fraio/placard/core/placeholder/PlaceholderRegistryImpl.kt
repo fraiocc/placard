@@ -15,6 +15,9 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
     @Volatile
     var externalResolver: ((ViewerSession, String) -> PlaceholderValue?)? = null
 
+    @Volatile
+    var isSameRegion: ((ViewerSession) -> Boolean)? = null
+
     override fun register(provider: PlaceholderProvider) {
         providers[provider.id.lowercase()] = provider
     }
@@ -36,7 +39,10 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         if (provider.affinity == ThreadAffinity.ANY) {
             return provider.resolve(viewer, args)
         }
-        return snapshots[viewer.uuid]?.get(rawKey.lowercase()) ?: provider.resolve(viewer, args)
+        val cached = snapshots[viewer.uuid]?.get(rawKey.lowercase())
+        if (cached != null) return cached
+        if (isSameRegion?.invoke(viewer) == false) return null
+        return provider.resolve(viewer, args)
     }
 
     fun refreshEntitySnapshots(viewer: ViewerSession) {
