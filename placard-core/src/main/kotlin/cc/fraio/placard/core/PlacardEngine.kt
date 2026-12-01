@@ -169,8 +169,7 @@ class PlacardEngine(
 
         hologramStorage.loadAll()
             .thenAccept { loadedHolograms ->
-                holograms.clearConfigHolograms()
-                loadedHolograms.forEach(holograms::register)
+                holograms.replaceConfigHolograms(loadedHolograms)
             }
             .exceptionally { err ->
                 logger.log(Level.WARNING, "Failed to load holograms", err)

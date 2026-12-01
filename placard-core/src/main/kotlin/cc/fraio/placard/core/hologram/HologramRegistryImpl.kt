@@ -21,4 +21,12 @@ class HologramRegistryImpl : HologramRegistry {
     fun clearConfigHolograms() {
         holograms.entries.removeIf { it.value.source == HologramSource.CONFIG }
     }
+
+    fun replaceConfigHolograms(definitions: List<HologramDefinition>) {
+        val nextIds = definitions.mapTo(HashSet(definitions.size)) { it.id }
+        for (def in definitions) {
+            holograms[def.id] = def
+        }
+        holograms.entries.removeIf { it.value.source == HologramSource.CONFIG && it.key !in nextIds }
+    }
 }

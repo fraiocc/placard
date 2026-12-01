@@ -22,6 +22,8 @@ class SkinResolver(
     private val scheduler: Scheduler,
     private val lookupBackend: SkinLookupBackend?,
     maxCacheSize: Int = 512,
+    private val negativeCacheTtlMillis: Long = 60_000L,
+    private val clockMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val cache: MutableMap<String, SkinProfile> = Collections.synchronizedMap(
         object : LinkedHashMap<String, SkinProfile>(64, 0.75f, true) {
@@ -29,13 +31,19 @@ class SkinResolver(
                 size > maxCacheSize
         },
     )
+    private val failedAt = ConcurrentHashMap<String, Long>()
     private val inflight = ConcurrentHashMap.newKeySet<String>()
 
     fun resolveOrSchedule(key: String, onResolved: (() -> Unit)? = null): SkinProfile? {
         cache[key]?.let { return it }
         lookupBackend?.lookupImmediate(key)?.let { immediate ->
+            failedAt.remove(key)
             cache[key] = immediate
             return immediate
+        }
+        val lastFail = failedAt[key]
+        if (lastFail != null && clockMillis() - lastFail < negativeCacheTtlMillis) {
+            return null
         }
         if (lookupBackend == null || !inflight.add(key)) return null
 
@@ -44,8 +52,11 @@ class SkinResolver(
                 val resolved = parseUuid(key)?.let { lookupBackend.lookupByUuid(it) }
                     ?: lookupBackend.lookupByName(key)
                 if (resolved != null) {
+                    failedAt.remove(key)
                     cache[key] = resolved
                     onResolved?.invoke()
+                } else {
+                    failedAt[key] = clockMillis()
                 }
             } finally {
                 inflight.remove(key)
@@ -55,6 +66,7 @@ class SkinResolver(
     }
 
     fun putCached(key: String, profile: SkinProfile) {
+        failedAt.remove(key)
         cache[key] = profile
     }
 
