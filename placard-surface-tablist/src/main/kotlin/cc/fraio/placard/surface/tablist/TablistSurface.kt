@@ -114,7 +114,7 @@ class TablistSurface(
                             orderChanged = true
                         }
                     } else {
-                        val teamName = "plcd_%04d_%s".format(index, target.name).take(16)
+                        val teamName = "plcd_%04d_%06x".format(index, target.uuid.hashCode() and 0xFFFFFF)
                         if (state.lastSortTeams[target.uuid] != teamName) {
                             state.lastSortTeams[target.uuid]?.let { oldTeam ->
                                 engine.packetBackend.scoreboard.sendTeam(

@@ -155,18 +155,18 @@ class NametagSurface(
     }
 
     override fun onPassengersSet(viewer: UUID, vehicleId: Int, passengerIds: IntArray) {
-        val attached = attachedTags[viewer]?.get(vehicleId)
-        val filtered = if (attached != null) {
-            passengerIds.filter { it != attached.displayEntityId }.toIntArray()
-        } else {
-            passengerIds
-        }
-        realPassengers.computeIfAbsent(viewer) { ConcurrentHashMap() }[vehicleId] = filtered
+        val copy = passengerIds.copyOf()
+        engine.scheduler.runPlayer(viewer) {
+            val attached = attachedTags[viewer]?.get(vehicleId)
+            val filtered = if (attached != null) {
+                copy.filter { it != attached.displayEntityId }.toIntArray()
+            } else {
+                copy
+            }
+            realPassengers.computeIfAbsent(viewer) { ConcurrentHashMap() }[vehicleId] = filtered
 
-        if (attached != null && !passengerIds.contains(attached.displayEntityId)) {
-            val merged = filtered + attached.displayEntityId
-            engine.scheduler.runPlayer(viewer) {
-                engine.packetBackend.entities.setPassengers(viewer, vehicleId, merged)
+            if (attached != null && !copy.contains(attached.displayEntityId)) {
+                engine.packetBackend.entities.setPassengers(viewer, vehicleId, filtered + attached.displayEntityId)
             }
         }
     }
@@ -208,7 +208,7 @@ class NametagSurface(
     }
 
     private fun ensureVanillaTagHidden(viewer: ViewerSession, target: TargetPlayerState) {
-        val teamName = "plcd_h_${target.name}".take(16)
+        val teamName = "plcd_h_${target.entityId}".take(16)
         val teams = hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
         if (teams.add(teamName)) {
             engine.packetBackend.scoreboard.sendTeam(
@@ -237,7 +237,7 @@ class NametagSurface(
         config: NametagConfig,
         tick: Long,
     ) {
-        val teamName = "plcd_t_${target.name}".take(16)
+        val teamName = "plcd_t_${target.entityId}".take(16)
         val teams = hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
         val ctx = RenderContext(viewer, tick, target.uuid)
         val prefix = engine.templates.compile(config.prefix).render(ctx)
