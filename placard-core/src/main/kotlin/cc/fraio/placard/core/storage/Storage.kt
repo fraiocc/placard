@@ -13,6 +13,9 @@ data class PlayerSettings(
 interface PlayerStorage {
     fun load(uuid: UUID): CompletableFuture<PlayerSettings>
     fun save(settings: PlayerSettings): CompletableFuture<Void>
+    fun saveSync(settings: PlayerSettings) {
+        save(settings).join()
+    }
     fun close()
 }
 

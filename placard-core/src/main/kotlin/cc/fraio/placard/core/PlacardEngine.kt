@@ -31,7 +31,6 @@ import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -245,15 +244,29 @@ class PlacardEngine(
     }
 
     fun shutdown() {
-        val saves = viewers.all().map { viewer -> handleViewerQuit(viewer.uuid) }.toTypedArray()
-        modules.disableAll()
-        if (saves.isNotEmpty()) {
-            try {
-                CompletableFuture.allOf(*saves).orTimeout(5, TimeUnit.SECONDS).join()
-            } catch (err: Exception) {
-                logger.log(Level.WARNING, "Timed out waiting for player settings to save on shutdown", err)
+        for (viewer in viewers.all()) {
+            val session = viewers.remove(viewer.uuid) ?: continue
+            for (surface in surfaces.values) {
+                surface.onViewerQuit(session)
+            }
+            val tracked = session.drainTrackedEntities()
+            if (tracked.isNotEmpty()) {
+                packetBackend.entities.destroy(viewer.uuid, tracked)
+            }
+            placeholders.clearViewer(viewer.uuid)
+            runCatching {
+                playerStorage.saveSync(
+                    PlayerSettings(
+                        uuid = viewer.uuid,
+                        profileOverride = session.profileOverride,
+                        disabledSurfaces = session.disabledSurfacesSnapshot(),
+                    ),
+                )
+            }.onFailure { err ->
+                logger.log(Level.WARNING, "Failed to save player settings for ${viewer.uuid} on shutdown", err)
             }
         }
+        modules.disableAll()
         playerStorage.close()
     }
 }

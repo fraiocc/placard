@@ -167,6 +167,8 @@ class SqlitePlayerStorage(
         Files.createDirectories(dbPath.parent)
         connection = DriverManager.getConnection("jdbc:sqlite:${dbPath.toAbsolutePath()}")
         connection.createStatement().use { stmt ->
+            stmt.execute("PRAGMA journal_mode=WAL")
+            stmt.execute("PRAGMA busy_timeout=5000")
             stmt.executeUpdate(
                 """
                 CREATE TABLE IF NOT EXISTS player_settings (
@@ -209,26 +211,30 @@ class SqlitePlayerStorage(
         val future = CompletableFuture<Void>()
         scheduler.runAsync {
             runCatching {
-                synchronized(connection) {
-                    connection.prepareStatement(
-                        """
-                        INSERT INTO player_settings (uuid, profile_override, disabled_surfaces)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(uuid) DO UPDATE SET
-                            profile_override = excluded.profile_override,
-                            disabled_surfaces = excluded.disabled_surfaces
-                        """.trimIndent(),
-                    ).use { ps ->
-                        ps.setString(1, settings.uuid.toString())
-                        ps.setString(2, settings.profileOverride)
-                        ps.setString(3, settings.disabledSurfaces.joinToString(","))
-                        ps.executeUpdate()
-                    }
-                }
+                saveSync(settings)
                 null
             }.onSuccess { future.complete(null) }.onFailure(future::completeExceptionally)
         }
         return future
+    }
+
+    override fun saveSync(settings: PlayerSettings) {
+        synchronized(connection) {
+            connection.prepareStatement(
+                """
+                INSERT INTO player_settings (uuid, profile_override, disabled_surfaces)
+                VALUES (?, ?, ?)
+                ON CONFLICT(uuid) DO UPDATE SET
+                    profile_override = excluded.profile_override,
+                    disabled_surfaces = excluded.disabled_surfaces
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, settings.uuid.toString())
+                ps.setString(2, settings.profileOverride)
+                ps.setString(3, settings.disabledSurfaces.joinToString(","))
+                ps.executeUpdate()
+            }
+        }
     }
 
     override fun close() {
