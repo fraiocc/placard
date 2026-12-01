@@ -15,6 +15,7 @@ profile:
   switched: "<prefix> <gray>Profil <primary><id></primary> olarak değiştirildi.</gray>"
 toggle:
   changed: "<prefix> <gray><secondary><surface></secondary> yüzeyi artık <state>.</gray>"
+  unknown: "<prefix> <error>Bilinmeyen yüzey</error> <primary><surface></primary>"
 icon:
   header: "<prefix> <gray>İkonlar <dark_gray>(</dark_gray><primary><count></primary><dark_gray>)</dark_gray></gray>"
   entry: "<dark_gray>  ›</dark_gray> <secondary><alias></secondary> <dark_gray>yedek</dark_gray> <fallback>"
@@ -45,6 +46,7 @@ hologram:
   line-inserted: "<prefix> <secondary><id></secondary> <gray>hologramına <primary><line></primary>. satır eklendi.</gray>"
   line-removed: "<prefix> <secondary><id></secondary> <gray>hologramından <primary><line></primary>. satır silindi.</gray>"
   line-missing: "<prefix> <primary><line></primary><error>. satır mevcut değil.</error>"
+  line-limit: "<prefix> <error>Hologram en fazla</error> <primary><max></primary> <error>satır içerebilir.</error>"
   style-set: "<prefix> <secondary><id></secondary> <gray>hologramının <property> değeri <primary><value></primary> olarak ayarlandı.</gray>"
   background-invalid: "<prefix> <error>Geçersiz renk</error> <primary><value></primary><gray>. transparent, default, #RRGGBB veya #AARRGGBB kullanın.</gray>"
   billboard-invalid: "<prefix> <error>Geçersiz billboard</error> <primary><value></primary>"

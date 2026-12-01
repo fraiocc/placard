@@ -15,6 +15,7 @@ profile:
   switched: "<prefix> <gray>Switched profile to <primary><id></primary>.</gray>"
 toggle:
   changed: "<prefix> <gray>Surface <secondary><surface></secondary> is now <state>.</gray>"
+  unknown: "<prefix> <error>Unknown surface</error> <primary><surface></primary>"
 icon:
   header: "<prefix> <gray>Icons <dark_gray>(</dark_gray><primary><count></primary><dark_gray>)</dark_gray></gray>"
   entry: "<dark_gray>  ›</dark_gray> <secondary><alias></secondary> <dark_gray>fallback</dark_gray> <fallback>"
@@ -45,6 +46,7 @@ hologram:
   line-inserted: "<prefix> <gray>Inserted line <primary><line></primary> in <secondary><id></secondary>.</gray>"
   line-removed: "<prefix> <gray>Removed line <primary><line></primary> from <secondary><id></secondary>.</gray>"
   line-missing: "<prefix> <error>Line</error> <primary><line></primary> <error>does not exist.</error>"
+  line-limit: "<prefix> <error>Hologram reached the maximum of</error> <primary><max></primary> <error>lines.</error>"
   style-set: "<prefix> <gray><property> of <secondary><id></secondary> set to <primary><value></primary>.</gray>"
   background-invalid: "<prefix> <error>Invalid color</error> <primary><value></primary><gray>. Use transparent, default, #RRGGBB or #AARRGGBB.</gray>"
   billboard-invalid: "<prefix> <error>Invalid billboard</error> <primary><value></primary>"

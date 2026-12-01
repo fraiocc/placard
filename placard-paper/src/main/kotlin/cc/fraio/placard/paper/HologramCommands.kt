@@ -152,7 +152,7 @@ class HologramCommands(
                         return@executes Command.SINGLE_SUCCESS
                     }
                     if (existing.lines.size >= MAX_LINES) {
-                        messages.send(ctx.source.sender, "hologram.line-missing", "line" to MAX_LINES + 1)
+                        messages.send(ctx.source.sender, "hologram.line-limit", "max" to MAX_LINES)
                         return@executes Command.SINGLE_SUCCESS
                     }
                     var newSize = 0
@@ -481,16 +481,18 @@ class HologramCommands(
                                 return@executes Command.SINGLE_SUCCESS
                             }
                             if (existing.lines.size >= MAX_LINES) {
-                                messages.send(ctx.source.sender, "hologram.line-missing", "line" to MAX_LINES + 1)
+                                messages.send(ctx.source.sender, "hologram.line-limit", "max" to MAX_LINES)
                                 return@executes Command.SINGLE_SUCCESS
                             }
+                            var insertedAt = 0
                             val updated = updateHologram(ctx.source.sender, id) { current ->
                                 val list = current.lines.toMutableList()
-                                list.add(lineIdx.coerceIn(0, list.size), text)
+                                insertedAt = lineIdx.coerceIn(0, list.size)
+                                list.add(insertedAt, text)
                                 current.copy(lines = list)
                             }
                             if (updated) {
-                                messages.send(ctx.source.sender, "hologram.line-inserted", "line" to lineIdx + 1, "id" to id)
+                                messages.send(ctx.source.sender, "hologram.line-inserted", "line" to insertedAt + 1, "id" to id)
                             }
                             Command.SINGLE_SUCCESS
                         },

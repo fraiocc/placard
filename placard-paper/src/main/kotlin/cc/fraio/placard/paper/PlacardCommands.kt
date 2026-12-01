@@ -117,6 +117,10 @@ class PlacardCommands(
                             return@executes Command.SINGLE_SUCCESS
                         }
                         val surfaceId = StringArgumentType.getString(ctx, "surface")
+                        if (engine.surface(surfaceId) == null) {
+                            messages.send(player, "toggle.unknown", "surface" to surfaceId)
+                            return@executes Command.SINGLE_SUCCESS
+                        }
                         val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                         val next = !session.isSurfaceEnabled(surfaceId)
                         session.setSurfaceEnabled(surfaceId, next)
