@@ -45,13 +45,14 @@ class SkinResolver(
         if (lastFail != null && clockMillis() - lastFail < negativeCacheTtlMillis) {
             return null
         }
-        if (lookupBackend == null || !inflight.add(key)) return null
+        val backend = lookupBackend ?: return null
+        if (!inflight.add(key)) return null
 
         scheduler.runAsync {
             try {
                 val resolved = runCatching {
-                    parseUuid(key)?.let { lookupBackend.lookupByUuid(it) }
-                        ?: lookupBackend.lookupByName(key)
+                    parseUuid(key)?.let { backend.lookupByUuid(it) }
+                        ?: backend.lookupByName(key)
                 }.getOrNull()
                 if (resolved != null) {
                     failedAt.remove(key)
