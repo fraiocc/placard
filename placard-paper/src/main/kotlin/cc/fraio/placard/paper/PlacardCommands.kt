@@ -14,6 +14,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
+import java.util.logging.Level
 
 class PlacardCommands(
     private val plugin: JavaPlugin,
@@ -93,7 +94,10 @@ class PlacardCommands(
                         }
                         engine.playerStorage.save(
                             PlayerSettings(session.uuid, session.profileOverride, session.disabledSurfacesSnapshot()),
-                        )
+                        ).exceptionally { err ->
+                            engine.logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
+                            null
+                        }
                         Command.SINGLE_SUCCESS
                     },
             )
@@ -119,7 +123,10 @@ class PlacardCommands(
                         session.markDirty(surfaceId)
                         engine.playerStorage.save(
                             PlayerSettings(session.uuid, session.profileOverride, session.disabledSurfacesSnapshot()),
-                        )
+                        ).exceptionally { err ->
+                            engine.logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
+                            null
+                        }
                         val state = messages.get(if (next) "state.enabled" else "state.disabled")
                         messages.send(player, "toggle.changed", "surface" to surfaceId, "state" to state)
                         Command.SINGLE_SUCCESS

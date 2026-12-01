@@ -31,6 +31,7 @@ update:
   download: " <secondary><underlined>Download</underlined></secondary>"
 hologram:
   unknown: "<prefix> <error>Unknown hologram</error> <primary><id></primary>"
+  invalid-id: "<prefix> <error>Invalid hologram ID</error> <primary><id></primary><gray>. Use letters, numbers, - or _.</gray>"
   list-header: "<prefix> <gray>Holograms <dark_gray>(</dark_gray><primary><count></primary><dark_gray>)</dark_gray></gray>"
   list-entry: "<dark_gray>  ›</dark_gray> <secondary><id></secondary> <dark_gray>[<location>]</dark_gray>"
   location-entity: "entity"

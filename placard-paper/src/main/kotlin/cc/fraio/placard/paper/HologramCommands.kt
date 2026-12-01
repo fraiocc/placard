@@ -19,6 +19,7 @@ import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
+import java.util.logging.Level
 
 class HologramCommands(
     private val engine: PlacardEngine,
@@ -48,18 +49,25 @@ class HologramCommands(
         Commands.literal("create").then(
             Commands.argument("id", StringArgumentType.word()).then(
                 Commands.argument("text", StringArgumentType.greedyString()).executes { ctx ->
-                    val player = ctx.source.sender as? Player ?: return@executes Command.SINGLE_SUCCESS
+                    val player = ctx.source.sender as? Player ?: run {
+                        messages.send(ctx.source.sender, "player-only")
+                        return@executes Command.SINGLE_SUCCESS
+                    }
                     val id = StringArgumentType.getString(ctx, "id")
+                    if (!VALID_ID.matches(id)) {
+                        messages.send(player, "hologram.invalid-id", "id" to id)
+                        return@executes Command.SINGLE_SUCCESS
+                    }
                     val text = StringArgumentType.getString(ctx, "text")
                     val loc = player.location
                     val def = HologramDefinition(
                         id = id,
-                        source = HologramSource.API_PERSISTENT,
+                        source = HologramSource.CONFIG,
                         location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z, loc.yaw, loc.pitch),
                         lines = listOf(text),
                     )
                     engine.holograms.register(def)
-                    engine.hologramStorage.save(def)
+                    saveHologram(def)
                     refreshHologramsNow()
                     messages.send(player, "hologram.created", "id" to id)
                     Command.SINGLE_SUCCESS
@@ -97,7 +105,7 @@ class HologramCommands(
         )
 
     private fun setLineArgument(): RequiredArgumentBuilder<CommandSourceStack, Int> =
-        Commands.argument("line", IntegerArgumentType.integer(1))
+        Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
             .suggests { ctx, b ->
                 val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
                 val count = engine.holograms.get(id ?: "")?.lines?.size ?: 1
@@ -138,23 +146,21 @@ class HologramCommands(
                 .executes { ctx ->
                     val id = StringArgumentType.getString(ctx, "id")
                     val text = StringArgumentType.getString(ctx, "text")
-                    val existing = engine.holograms.get(id)
-                    if (existing == null) {
-                        messages.send(ctx.source.sender, "hologram.unknown", "id" to id)
-                        return@executes Command.SINGLE_SUCCESS
+                    var newSize = 0
+                    if (updateHologram(ctx.source.sender, id) { existing ->
+                        val next = existing.copy(lines = existing.lines + text)
+                        newSize = next.lines.size
+                        next
+                    }) {
+                        messages.send(ctx.source.sender, "hologram.line-added", "line" to newSize, "id" to id)
                     }
-                    val updated = existing.copy(lines = existing.lines + text)
-                    engine.holograms.register(updated)
-                    engine.hologramStorage.save(updated)
-                    refreshHologramsNow()
-                    messages.send(ctx.source.sender, "hologram.line-added", "line" to updated.lines.size, "id" to id)
                     Command.SINGLE_SUCCESS
                 },
         )
 
     private fun removeLineNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("removeline").then(
-            Commands.argument("line", IntegerArgumentType.integer(1))
+            Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
                 .suggests { ctx, b ->
                     val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
                     val count = engine.holograms.get(id ?: "")?.lines?.size ?: 1
@@ -173,32 +179,28 @@ class HologramCommands(
                         messages.send(ctx.source.sender, "hologram.line-missing", "line" to lineIdx + 1)
                         return@executes Command.SINGLE_SUCCESS
                     }
-                    val updated = existing.copy(lines = existing.lines.filterIndexed { i, _ -> i != lineIdx })
-                    engine.holograms.register(updated)
-                    engine.hologramStorage.save(updated)
-                    refreshHologramsNow()
-                    messages.send(ctx.source.sender, "hologram.line-removed", "line" to lineIdx + 1, "id" to id)
+                    if (updateHologram(ctx.source.sender, id) { current ->
+                        current.copy(lines = current.lines.filterIndexed { i, _ -> i != lineIdx })
+                    }) {
+                        messages.send(ctx.source.sender, "hologram.line-removed", "line" to lineIdx + 1, "id" to id)
+                    }
                     Command.SINGLE_SUCCESS
                 },
         )
 
     private fun moveHereNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("movehere").executes { ctx ->
-            val player = ctx.source.sender as? Player ?: return@executes Command.SINGLE_SUCCESS
-            val id = StringArgumentType.getString(ctx, "id")
-            val existing = engine.holograms.get(id)
-            if (existing == null) {
-                messages.send(player, "hologram.unknown", "id" to id)
+            val player = ctx.source.sender as? Player ?: run {
+                messages.send(ctx.source.sender, "player-only")
                 return@executes Command.SINGLE_SUCCESS
             }
+            val id = StringArgumentType.getString(ctx, "id")
             val loc = player.location
-            val updated = existing.copy(
-                location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z, loc.yaw, loc.pitch),
-            )
-            engine.holograms.register(updated)
-            engine.hologramStorage.save(updated)
-            refreshHologramsNow()
-            messages.send(player, "hologram.moved", "id" to id)
+            if (updateHologram(player, id) { existing ->
+                existing.copy(location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z, loc.yaw, loc.pitch))
+            }) {
+                messages.send(player, "hologram.moved", "id" to id)
+            }
             Command.SINGLE_SUCCESS
         }
 
@@ -479,7 +481,10 @@ class HologramCommands(
 
     private fun teleportNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("teleport").executes { ctx ->
-            val player = ctx.source.sender as? Player ?: return@executes Command.SINGLE_SUCCESS
+            val player = ctx.source.sender as? Player ?: run {
+                messages.send(ctx.source.sender, "player-only")
+                return@executes Command.SINGLE_SUCCESS
+            }
             val id = StringArgumentType.getString(ctx, "id")
             val existing = engine.holograms.get(id)
             val loc = existing?.location
@@ -539,7 +544,10 @@ class HologramCommands(
                 .executes { ctx ->
                     val id = StringArgumentType.getString(ctx, "id")
                     if (engine.holograms.unregister(id)) {
-                        engine.hologramStorage.delete(id)
+                        engine.hologramStorage.delete(id).exceptionally { err ->
+                            engine.logger.log(Level.WARNING, "Failed to delete hologram '$id'", err)
+                            false
+                        }
                         refreshHologramsNow()
                         messages.send(ctx.source.sender, "hologram.removed", "id" to id)
                     } else {
@@ -561,9 +569,16 @@ class HologramCommands(
         }
         val updated = transform(existing)
         engine.holograms.register(updated)
-        engine.hologramStorage.save(updated)
+        saveHologram(updated)
         refreshHologramsNow()
         return true
+    }
+
+    private fun saveHologram(definition: HologramDefinition) {
+        engine.hologramStorage.save(definition).exceptionally { err ->
+            engine.logger.log(Level.WARNING, "Failed to save hologram '${definition.id}'", err)
+            null
+        }
     }
 
     private fun updateStyle(
@@ -584,19 +599,14 @@ class HologramCommands(
     }
 
     private fun setHologramLine(sender: CommandSender, id: String, lineIdx: Int, text: String) {
-        val existing = engine.holograms.get(id)
-        if (existing == null) {
-            messages.send(sender, "hologram.unknown", "id" to id)
-            return
+        if (updateHologram(sender, id) { existing ->
+            val updatedLines = existing.lines.toMutableList()
+            while (updatedLines.size <= lineIdx) updatedLines.add("")
+            updatedLines[lineIdx] = text
+            existing.copy(lines = updatedLines)
+        }) {
+            messages.send(sender, "hologram.line-updated", "line" to lineIdx + 1, "id" to id)
         }
-        val updatedLines = existing.lines.toMutableList()
-        while (updatedLines.size <= lineIdx) updatedLines.add("")
-        updatedLines[lineIdx] = text
-        val updated = existing.copy(lines = updatedLines)
-        engine.holograms.register(updated)
-        engine.hologramStorage.save(updated)
-        refreshHologramsNow()
-        messages.send(sender, "hologram.line-updated", "line" to lineIdx + 1, "id" to id)
     }
 
     private fun refreshHologramsNow() {
@@ -606,5 +616,10 @@ class HologramCommands(
                 surface.tick(viewer)
             }
         }
+    }
+
+    private companion object {
+        const val MAX_LINES = 64
+        val VALID_ID = Regex("^[a-zA-Z0-9_-]{1,48}$")
     }
 }
