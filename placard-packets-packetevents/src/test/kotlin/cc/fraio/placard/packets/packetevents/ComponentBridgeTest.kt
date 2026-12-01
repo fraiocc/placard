@@ -1,5 +1,7 @@
 package cc.fraio.placard.packets.packetevents
 
+import com.github.retrooper.packetevents.protocol.player.ClientVersion
+import com.github.retrooper.packetevents.util.adventure.AdventureNBTSerializer
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.ObjectComponent
@@ -10,16 +12,17 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+@Suppress("DEPRECATION")
 class ComponentBridgeTest {
-    private val bridge = PacketEventsComponentBridge()
+    private val serializer = AdventureNBTSerializer(ClientVersion.V_1_21_11, false)
 
     @Test
     fun `round trips sprite object component`() {
         val original = Component.`object`(
             ObjectContents.sprite(Key.key("minecraft:items"), Key.key("minecraft:item/diamond")),
         )
-        val nbt = bridge.toBackend(original)
-        val roundTripped = bridge.fromBackend(nbt)
+        val nbt = serializer.serialize(original)
+        val roundTripped = serializer.deserialize(nbt)
 
         assertTrue(roundTripped is ObjectComponent, "Expected ObjectComponent but got $roundTripped")
         val contents = (roundTripped as ObjectComponent).contents()
@@ -33,8 +36,8 @@ class ComponentBridgeTest {
         val original = Component.`object`(
             ObjectContents.playerHead().name("Steve").hat(true).build(),
         )
-        val nbt = bridge.toBackend(original)
-        val roundTripped = bridge.fromBackend(nbt)
+        val nbt = serializer.serialize(original)
+        val roundTripped = serializer.deserialize(nbt)
 
         assertTrue(roundTripped is ObjectComponent, "Expected ObjectComponent but got $roundTripped")
         val contents = (roundTripped as ObjectComponent).contents()

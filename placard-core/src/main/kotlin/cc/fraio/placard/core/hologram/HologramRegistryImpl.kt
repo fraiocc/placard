@@ -18,10 +18,6 @@ class HologramRegistryImpl : HologramRegistry {
 
     override fun unregister(id: String): Boolean = holograms.remove(id) != null
 
-    fun clearConfigHolograms() {
-        holograms.entries.removeIf { it.value.source == HologramSource.CONFIG }
-    }
-
     fun replaceConfigHolograms(definitions: List<HologramDefinition>) {
         val nextIds = definitions.mapTo(HashSet(definitions.size)) { it.id }
         for (def in definitions) {
