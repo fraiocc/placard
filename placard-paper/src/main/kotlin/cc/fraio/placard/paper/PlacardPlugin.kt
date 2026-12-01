@@ -2,6 +2,10 @@ package cc.fraio.placard.paper
 
 import cc.fraio.placard.api.Placard
 import cc.fraio.placard.api.ReloadResult
+import cc.fraio.placard.api.action.Action
+import cc.fraio.placard.api.action.ActionContext
+import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.storage.SqlitePlayerStorage
@@ -35,6 +39,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private val playerSnapshots = ConcurrentHashMap<UUID, TargetPlayerState>()
     private lateinit var scheduler: PaperScheduler
     private var updateChecker: UpdateChecker? = null
+    private var papiHook: PlaceholderApiHook? = null
 
     override fun onEnable() {
         if (!server.pluginManager.isPluginEnabled("packetevents") || !packetBackend.isAvailable()) {
@@ -61,13 +66,21 @@ class PlacardPlugin : JavaPlugin(), Listener {
             },
             skinLookupBackend = PaperSkinLookupBackend(),
             permissionChecker = { viewer, perm -> Bukkit.getPlayer(viewer.uuid)?.hasPermission(perm) == true },
-            worldResolver = { viewer -> Bukkit.getPlayer(viewer.uuid)?.world?.name },
+            worldResolver = { viewer ->
+                playerSnapshots[viewer.uuid]?.world
+                    ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.world?.name
+            },
         )
 
         BuiltinPlaceholders.registerAll(engine.placeholders)
-        engine.templates.audienceProvider = { viewer -> Bukkit.getPlayer(viewer.uuid) }
+        registerBuiltinActions()
+        engine.templates.audienceProvider = { viewer ->
+            Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }
+        }
         if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
-            engine.placeholders.externalResolver = PlaceholderApiHook()::resolve
+            val hook = PlaceholderApiHook()
+            papiHook = hook
+            engine.placeholders.externalResolver = hook::resolve
             logger.info("Hooked into PlaceholderAPI.")
         }
         if (server.pluginManager.isPluginEnabled("MiniPlaceholders")) {
@@ -120,6 +133,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         viewerTimers.values.forEach { it.cancel() }
         viewerTimers.clear()
         playerSnapshots.clear()
+        papiHook?.clearAll()
         if (::engine.isInitialized) {
             engine.shutdown()
         }
@@ -164,6 +178,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     fun onQuit(event: PlayerQuitEvent) {
         viewerTimers.remove(event.player.uniqueId)?.cancel()
         playerSnapshots.remove(event.player.uniqueId)
+        papiHook?.clear(event.player.uniqueId)
         engine.handleViewerQuit(event.player.uniqueId)
     }
 
@@ -173,6 +188,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             entityId = player.entityId,
             uuid = player.uniqueId,
             name = player.name,
+            world = player.world.name,
             x = loc.x,
             y = loc.y,
             z = loc.z,
@@ -184,8 +200,48 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
     @EventHandler
     fun onWorldChange(event: PlayerChangedWorldEvent) {
+        capturePlayerSnapshot(event.player)
         val session = engine.viewers.get(event.player.uniqueId) ?: return
         engine.reevaluateProfile(session)
+    }
+
+    private fun registerBuiltinActions() {
+        engine.actions.register(object : Action {
+            override val id: String = "message"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                val payload = context.arguments.ifBlank { context.elementId }
+                if (payload.isBlank()) return
+                val component = engine.templates.compile(payload).render(RenderContext(viewer, engine.currentTick()))
+                Bukkit.getPlayer(viewer.uuid)?.sendMessage(component)
+            }
+        })
+        engine.actions.register(object : Action {
+            override val id: String = "command"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                val payload = context.arguments.ifBlank { context.elementId }.trim().removePrefix("/")
+                if (payload.isBlank()) return
+                val cmd = payload.replace("%player%", viewer.name)
+                scheduler.runGlobal {
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd)
+                }
+            }
+        })
+        engine.actions.register(object : Action {
+            override val id: String = "player_command"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                val payload = context.arguments.ifBlank { context.elementId }.trim().removePrefix("/")
+                if (payload.isBlank()) return
+                val cmd = payload.replace("%player%", viewer.name)
+                val player = Bukkit.getPlayer(viewer.uuid) ?: return
+                if (Bukkit.isOwnedByCurrentRegion(player)) {
+                    player.performCommand(cmd)
+                } else {
+                    scheduler.runPlayer(viewer.uuid) {
+                        Bukkit.getPlayer(viewer.uuid)?.performCommand(cmd)
+                    }
+                }
+            }
+        })
     }
 
     private fun detectConflictingPlugins() {

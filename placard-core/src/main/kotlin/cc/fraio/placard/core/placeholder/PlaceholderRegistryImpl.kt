@@ -53,10 +53,6 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         }
     }
 
-    fun updateSnapshot(viewer: ViewerSession, rawKey: String, value: PlaceholderValue) {
-        snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[rawKey.lowercase()] = value
-    }
-
     fun clearViewer(uuid: UUID) {
         snapshots.remove(uuid)
     }

@@ -52,16 +52,16 @@ class UpdateChecker(
     }
 
     private fun fetchLatestRelease(): String? {
-        val client = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build()
         val request = HttpRequest.newBuilder()
             .uri(URI.create(MODRINTH_API_URL))
             .timeout(Duration.ofSeconds(5))
             .header("User-Agent", "Placard/$currentVersion (https://fraio.cc)")
             .GET()
             .build()
-        val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+        val response = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build()
+            .use { client -> client.send(request, HttpResponse.BodyHandlers.ofString()) }
         if (response.statusCode() != 200) return null
 
         val array = JsonParser.parseString(response.body()).asJsonArray

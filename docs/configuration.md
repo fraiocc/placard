@@ -133,6 +133,7 @@ location:
   yaw: 0.0
   pitch: 0.0
 condition: "true" # optional
+click-actions: [] # optional action IDs executed on click
 lines:
   - "<gradient:aqua:blue><bold>Welcome!</bold></gradient>"
   - "<gray>Online: <white><ph:online></white>"

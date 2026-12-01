@@ -36,7 +36,7 @@ Implement `cc.fraio.placard.api.module.PlacardModule` and register your class in
 Third-party modules can be disabled by server owners through `disabled-modules` in `config.yml`.
 
 ## Custom Placeholders
-Register a `PlaceholderProvider` on `placard.placeholders` with its `ThreadAffinity` (`ANY`, `ENTITY`, `REGION`, `ASYNC`):
+Register a `PlaceholderProvider` on `placard.placeholders` with its `ThreadAffinity` (`ANY`, `ENTITY`):
 - Outputs are MiniMessage-escaped by default unless `<ph_raw:id>` is used or `PlaceholderValue.trustedMiniMessage` is `true`.
 - **PlaceholderAPI** and **MiniPlaceholders** (3.x) are hooked automatically when installed.
 

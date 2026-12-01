@@ -8,8 +8,6 @@ import cc.fraio.placard.api.viewer.ViewerSession
 enum class ThreadAffinity {
     ANY,
     ENTITY,
-    REGION,
-    ASYNC,
 }
 
 data class PlaceholderValue(

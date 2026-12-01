@@ -16,7 +16,7 @@ data class MessageColors(
 )
 
 data class MainConfig(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val language: String = "en",
     val legacyAmpersandSupport: Boolean = true,
     val debug: Boolean = false,
