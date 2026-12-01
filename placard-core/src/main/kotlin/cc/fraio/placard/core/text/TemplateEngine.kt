@@ -1,5 +1,6 @@
 package cc.fraio.placard.core.text
 
+import cc.fraio.placard.api.condition.Condition
 import cc.fraio.placard.api.text.IconDefinition
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
@@ -26,6 +27,7 @@ class TemplateEngine(
     private val conditions: ConditionRegistryImpl,
     private val skinResolver: SkinResolver,
     private val viewerLookup: (UUID) -> ViewerSession? = { null },
+    private val allViewers: () -> Collection<ViewerSession> = { emptyList() },
     @Volatile var legacyAmpersandSupport: Boolean = true,
     @Volatile var headLoadingFallback: String = "<gray>[?]</gray>",
     @Volatile var audienceProvider: ((ViewerSession) -> Pointered?)? = null,
@@ -50,7 +52,7 @@ class TemplateEngine(
             if (!hasDynamic) {
                 StaticTemplate(raw, miniMessage.deserialize(normalized))
             } else {
-                DynamicTemplate(raw, normalized, this)
+                DynamicTemplate(raw, parseSegments(normalized), this)
             }
         }
 
@@ -58,9 +60,11 @@ class TemplateEngine(
         templateCache.clear()
     }
 
-    internal fun renderDynamic(normalized: String, context: RenderContext): Component {
+    internal fun renderDynamic(segments: List<TemplateSegment>, context: RenderContext): Component {
         val subject = resolveSubject(context)
-        val evaluated = evaluateBlocks(normalized, context, subject)
+        val evaluated = buildString {
+            appendSegments(segments, context, subject, this)
+        }
         val resolver = buildResolver(context, subject)
         val pointered = audienceProvider?.invoke(subject)
         return if (pointered != null) {
@@ -112,10 +116,10 @@ class TemplateEngine(
             is IconDefinition.Head -> {
                 val resolvedSource = expandInlinePlaceholders(def.source, subject)
                 val cached = skinResolver.resolveOrSchedule(resolvedSource) {
-                    context.viewer.markDirty("nametag")
-                    context.viewer.markDirty("sidebar")
-                    context.viewer.markDirty("tablist")
-                    context.viewer.markDirty("hologram")
+                    markSkinSurfacesDirty(context.viewer)
+                    for (viewer in allViewers()) {
+                        markSkinSurfacesDirty(viewer)
+                    }
                 }
                 if (cached == null) {
                     return Tag.selfClosingInserting(miniMessage.deserialize(headLoadingFallback))
@@ -144,15 +148,189 @@ class TemplateEngine(
         return Tag.selfClosingInserting(ctx.deserialize(frame))
     }
 
-    private fun evaluateBlocks(input: String, context: RenderContext, subject: ViewerSession): String {
-        var text = FALLBACK_BLOCK.replace(input) { match ->
-            if (!context.viewer.capabilities.supportsObjectComponents) match.groupValues[1] else ""
+    private fun markSkinSurfacesDirty(viewer: ViewerSession) {
+        viewer.markDirty("nametag")
+        viewer.markDirty("sidebar")
+        viewer.markDirty("tablist")
+        viewer.markDirty("hologram")
+    }
+
+    private fun appendSegments(
+        segments: List<TemplateSegment>,
+        context: RenderContext,
+        subject: ViewerSession,
+        out: StringBuilder,
+    ) {
+        for (segment in segments) {
+            when (segment) {
+                is TemplateSegment.Literal -> out.append(segment.text)
+                is TemplateSegment.Fallback -> {
+                    if (!context.viewer.capabilities.supportsObjectComponents) {
+                        appendSegments(segment.segments, context, subject, out)
+                    }
+                }
+                is TemplateSegment.Conditional -> {
+                    if (segment.condition.evaluate(subject)) {
+                        appendSegments(segment.segments, context, subject, out)
+                    }
+                }
+            }
         }
-        text = COND_BLOCK.replace(text) { match ->
-            val expr = match.groupValues[1]
-            if (conditions.parse(expr).evaluate(subject)) match.groupValues[2] else ""
+    }
+
+    private fun parseSegments(input: String, start: Int = 0, end: Int = input.length): List<TemplateSegment> {
+        val segments = mutableListOf<TemplateSegment>()
+        var pos = start
+        while (pos < end) {
+            val nextCond = input.indexOf("<cond:", pos).takeIf { it in pos until end } ?: -1
+            val nextFallback = input.indexOf("<fallback>", pos).takeIf { it in pos until end } ?: -1
+            val nextTag = when {
+                nextCond < 0 -> nextFallback
+                nextFallback < 0 -> nextCond
+                else -> minOf(nextCond, nextFallback)
+            }
+            if (nextTag < 0) {
+                segments += TemplateSegment.Literal(input.substring(pos, end))
+                break
+            }
+            if (nextTag > pos) {
+                segments += TemplateSegment.Literal(input.substring(pos, nextTag))
+            }
+            if (nextTag == nextFallback) {
+                val bodyStart = nextTag + FALLBACK_OPEN.length
+                val closeIdx = input.indexOf(FALLBACK_CLOSE, bodyStart).takeIf { it in bodyStart until end }
+                if (closeIdx == null) {
+                    segments += TemplateSegment.Literal(FALLBACK_OPEN)
+                    pos = bodyStart
+                } else {
+                    segments += TemplateSegment.Fallback(parseSegments(input, bodyStart, closeIdx))
+                    pos = closeIdx + FALLBACK_CLOSE.length
+                }
+            } else {
+                val exprStart = nextTag + COND_OPEN.length
+                val tagEnd = findCondTagEnd(input, exprStart, end)
+                val closeIdx = tagEnd?.let { findMatchingCloseCond(input, it.second + 1, end) } ?: -1
+                if (tagEnd == null || closeIdx < 0) {
+                    segments += TemplateSegment.Literal(COND_OPEN)
+                    pos = exprStart
+                } else {
+                    val (expr, gtIdx) = tagEnd
+                    segments += TemplateSegment.Conditional(
+                        condition = conditions.parse(expr),
+                        segments = parseSegments(input, gtIdx + 1, closeIdx),
+                    )
+                    pos = closeIdx + COND_CLOSE.length
+                }
+            }
         }
-        return text
+        return segments
+    }
+
+    private fun findCondTagEnd(input: String, exprStart: Int, limit: Int): Pair<String, Int>? {
+        if (exprStart >= limit) return null
+        val first = input[exprStart]
+        if (first == '\'' || first == '"') {
+            val endQuote = input.indexOf(first, exprStart + 1)
+            if (endQuote < 0 || endQuote >= limit) return null
+            var closeIdx = endQuote + 1
+            while (closeIdx < limit && input[closeIdx].isWhitespace()) closeIdx++
+            if (closeIdx >= limit || input[closeIdx] != '>') return null
+            return input.substring(exprStart + 1, endQuote) to closeIdx
+        }
+
+        var i = exprStart
+        var atomHasOp = false
+        while (i < limit) {
+            val c = input[i]
+            when {
+                c == '(' || c == '!' -> {
+                    atomHasOp = false
+                    i++
+                }
+                input.startsWith("&&", i) || input.startsWith("||", i) -> {
+                    atomHasOp = false
+                    i += 2
+                }
+                matchesKeyword(input, i, "and") -> {
+                    atomHasOp = false
+                    i += 3
+                }
+                matchesKeyword(input, i, "or") -> {
+                    atomHasOp = false
+                    i += 2
+                }
+                matchesKeyword(input, i, "not") -> {
+                    atomHasOp = false
+                    i += 3
+                }
+                input.startsWith(">=", i) || input.startsWith("<=", i) ||
+                    input.startsWith("==", i) || input.startsWith("!=", i) -> {
+                    atomHasOp = true
+                    i += 2
+                }
+                c == '<' -> {
+                    atomHasOp = true
+                    i++
+                }
+                c == '>' -> {
+                    if (!atomHasOp && isComparisonGreaterThan(input, i, limit)) {
+                        atomHasOp = true
+                        i++
+                    } else {
+                        return input.substring(exprStart, i) to i
+                    }
+                }
+                else -> i++
+            }
+        }
+        return null
+    }
+
+    private fun isComparisonGreaterThan(input: String, gtIndex: Int, limit: Int): Boolean {
+        var j = gtIndex + 1
+        while (j < limit && input[j].isWhitespace()) j++
+        val valStart = j
+        while (j < limit && !input[j].isWhitespace() && input[j] != '>' && input[j] != '<' && input[j] != ')') {
+            j++
+        }
+        if (j == valStart || j >= limit) return false
+        if (input[j] == '>' || input[j] == ')') return true
+        val value = input.substring(valStart, j)
+        if (value.toDoubleOrNull() == null) return false
+        while (j < limit && input[j].isWhitespace()) j++
+        if (j >= limit) return false
+        return input[j] == '>' ||
+            input[j] == ')' ||
+            input.startsWith("&&", j) ||
+            input.startsWith("||", j) ||
+            matchesKeyword(input, j, "and") ||
+            matchesKeyword(input, j, "or")
+    }
+
+    private fun matchesKeyword(input: String, pos: Int, kw: String): Boolean {
+        if (pos > 0 && !input[pos - 1].isWhitespace() && input[pos - 1] != '(') return false
+        if (!input.regionMatches(pos, kw, 0, kw.length, ignoreCase = true)) return false
+        val end = pos + kw.length
+        return end >= input.length || input[end].isWhitespace() || input[end] == '('
+    }
+
+    private fun findMatchingCloseCond(input: String, bodyStart: Int, end: Int): Int {
+        var depth = 1
+        var i = bodyStart
+        while (i < end) {
+            val nextOpen = input.indexOf(COND_OPEN, i).takeIf { it in i until end } ?: -1
+            val nextClose = input.indexOf(COND_CLOSE, i).takeIf { it in i until end } ?: -1
+            if (nextClose < 0) return -1
+            if (nextOpen >= 0 && nextOpen < nextClose) {
+                depth++
+                i = nextOpen + COND_OPEN.length
+            } else {
+                depth--
+                if (depth == 0) return nextClose
+                i = nextClose + COND_CLOSE.length
+            }
+        }
+        return -1
     }
 
     private fun expandInlinePlaceholders(source: String, subject: ViewerSession): String {
@@ -172,6 +350,12 @@ class TemplateEngine(
     private fun parseKeyOrNull(raw: String): Key? =
         runCatching { Key.key(raw) }.getOrNull()
 
+    internal sealed interface TemplateSegment {
+        data class Literal(val text: String) : TemplateSegment
+        data class Fallback(val segments: List<TemplateSegment>) : TemplateSegment
+        data class Conditional(val condition: Condition, val segments: List<TemplateSegment>) : TemplateSegment
+    }
+
     private class StaticTemplate(
         override val raw: String,
         private val cached: Component,
@@ -182,19 +366,21 @@ class TemplateEngine(
 
     private class DynamicTemplate(
         override val raw: String,
-        private val normalized: String,
+        private val segments: List<TemplateSegment>,
         private val engine: TemplateEngine,
     ) : Template {
         override val isStatic: Boolean = false
-        override fun render(context: RenderContext): Component = engine.renderDynamic(normalized, context)
+        override fun render(context: RenderContext): Component = engine.renderDynamic(segments, context)
     }
 
     private companion object {
+        const val COND_OPEN = "<cond:"
+        const val COND_CLOSE = "</cond>"
+        const val FALLBACK_OPEN = "<fallback>"
+        const val FALLBACK_CLOSE = "</fallback>"
         val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback)(:|>)")
         val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)")
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val INLINE_PH = Regex("^<ph:([^>]+)>$")
-        val FALLBACK_BLOCK = Regex("<fallback>(.*?)</fallback>", RegexOption.DOT_MATCHES_ALL)
-        val COND_BLOCK = Regex("<cond:([^>]+)>(.*?)</cond>", RegexOption.DOT_MATCHES_ALL)
     }
 }

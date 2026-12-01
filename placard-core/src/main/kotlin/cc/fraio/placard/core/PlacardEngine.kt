@@ -80,7 +80,7 @@ class PlacardEngine(
 
     val hologramStorage: HologramStorage = hologramStorageFactory(conditions)
     val skinResolver = SkinResolver(scheduler, skinLookupBackend)
-    val templates = TemplateEngine(icons, animations, placeholders, conditions, skinResolver, viewers::get)
+    val templates = TemplateEngine(icons, animations, placeholders, conditions, skinResolver, viewers::get, viewers::all)
 
     private val surfaces = ConcurrentHashMap<String, Surface>()
     private val surfaceConfigParsers = ConcurrentHashMap<String, (org.spongepowered.configurate.ConfigurationNode) -> SurfaceConfig?>()

@@ -42,10 +42,15 @@ class TemplateEngineTest {
             }
     }
 
-    private fun newEngine(): TemplateEngine {
+    private fun newEngine(
+        levelValue: String = "10",
+        skinBackend: SkinLookupBackend? = null,
+        allViewers: () -> Collection<ViewerSession> = { emptyList() },
+    ): TemplateEngine {
         val icons = IconRegistryImpl(Logger.getAnonymousLogger())
         icons.register(IconDefinition.Sprite("coin", "minecraft:items", "minecraft:item/gold_nugget", "[C]"))
         icons.register(IconDefinition.Head("steve", "Steve", true, "[H]"))
+        icons.register(IconDefinition.Head("async_head", "Notch", true, "[N]"))
 
         val anims = AnimationRegistryImpl()
         anims.register(FrameAnimation("spin", 5, listOf("A", "B")))
@@ -63,6 +68,12 @@ class TemplateEngineTest {
             override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue =
                 PlaceholderValue("<red>injected</red>")
         })
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "level"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue =
+                PlaceholderValue(levelValue)
+        })
 
         val conditions = ConditionRegistryImpl(
             placeholders = placeholders,
@@ -70,10 +81,17 @@ class TemplateEngineTest {
             worldResolver = { "world" },
         )
 
-        val skinResolver = SkinResolver(noopScheduler, null)
+        val skinResolver = SkinResolver(noopScheduler, skinBackend)
         skinResolver.putCached("Steve", SkinProfile("Steve", UUID.randomUUID(), null))
 
-        return TemplateEngine(icons, anims, placeholders, conditions, skinResolver)
+        return TemplateEngine(
+            icons = icons,
+            animations = anims,
+            placeholders = placeholders,
+            conditions = conditions,
+            skinResolver = skinResolver,
+            allViewers = allViewers,
+        )
     }
 
     private fun viewer(supportsObjects: Boolean): ViewerSessionImpl =
@@ -145,6 +163,41 @@ class TemplateEngineTest {
         val v = viewer(true)
         val rendered = engine.compile("&f&#C9B28AOyuncu: &7%player_name%").render(RenderContext(v, 0L))
         assertEquals("Oyuncu: Alex", flattenText(rendered))
+    }
+
+    @Test
+    fun `evaluates unquoted and quoted comparison operators in cond tags`() {
+        val v = viewer(true)
+
+        val high = newEngine(levelValue = "10")
+        assertEquals("Pro", flattenText(high.compile("<cond:placeholder:level>=10>Pro</cond>").render(RenderContext(v, 0L))))
+        assertEquals("Mid", flattenText(high.compile("<cond:placeholder:level>5>Mid</cond>").render(RenderContext(v, 0L))))
+        assertEquals("Pro", flattenText(high.compile("<cond:'placeholder:level>=10'>Pro</cond>").render(RenderContext(v, 0L))))
+        assertEquals("Mid", flattenText(high.compile("<cond:\"placeholder:level>5\">Mid</cond>").render(RenderContext(v, 0L))))
+        assertEquals(
+            "Range",
+            flattenText(high.compile("<cond:placeholder:level>5 and placeholder:level<=10><red>Range</red></cond>").render(RenderContext(v, 0L))),
+        )
+
+        val low = newEngine(levelValue = "5")
+        assertEquals("", flattenText(low.compile("<cond:placeholder:level>=10>Pro</cond>").render(RenderContext(v, 0L))))
+        assertEquals("", flattenText(low.compile("<cond:placeholder:level>5>Mid</cond>").render(RenderContext(v, 0L))))
+    }
+
+    @Test
+    fun `marks all viewers dirty when async head skin resolves`() {
+        val viewerA = viewer(true)
+        val viewerB = viewer(true)
+        val backend = object : SkinLookupBackend {
+            override fun lookupByName(name: String): SkinProfile = SkinProfile(name, UUID.randomUUID(), "tex")
+            override fun lookupByUuid(uuid: UUID): SkinProfile? = null
+        }
+        val engine = newEngine(skinBackend = backend, allViewers = { listOf(viewerA, viewerB) })
+
+        engine.compile("<icon:async_head>").render(RenderContext(viewerA, 0L))
+
+        assertTrue(viewerA.consumeDirty("tablist"))
+        assertTrue(viewerB.consumeDirty("tablist"))
     }
 
     private fun flattenText(component: Component): String {
