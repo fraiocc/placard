@@ -96,11 +96,11 @@ class ConfigLoader(private val dataDir: Path) {
         }
         if (schema == 1) {
             root.node("schema-version").set(2)
-            root.node("legacy-ampersand").set(true)
-            root.node("update-intervals", "nametag").set(1)
-            root.node("update-intervals", "hologram").set(2)
-            root.node("update-intervals", "sidebar").set(1)
-            root.node("update-intervals", "tablist").set(1)
+            if (root.node("legacy-ampersand").virtual()) root.node("legacy-ampersand").set(true)
+            if (root.node("update-intervals", "nametag").virtual()) root.node("update-intervals", "nametag").set(1)
+            if (root.node("update-intervals", "hologram").virtual()) root.node("update-intervals", "hologram").set(2)
+            if (root.node("update-intervals", "sidebar").virtual()) root.node("update-intervals", "sidebar").set(1)
+            if (root.node("update-intervals", "tablist").virtual()) root.node("update-intervals", "tablist").set(1)
             runCatching { yamlLoader(file).save(root) }
             schema = 2
         }

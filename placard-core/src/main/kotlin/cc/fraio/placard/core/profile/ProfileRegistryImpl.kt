@@ -35,6 +35,12 @@ class ProfileRegistryImpl : ProfileRegistry {
         profiles.clear()
     }
 
+    fun replaceAll(next: List<Profile>) {
+        val nextIds = next.mapTo(HashSet(next.size)) { it.id }
+        next.forEach(::register)
+        profiles.keys.removeIf { it !in nextIds }
+    }
+
     fun selectFor(viewer: ViewerSession, overrideId: String? = null): Profile? {
         if (overrideId != null) {
             profiles[overrideId]?.let { return it }

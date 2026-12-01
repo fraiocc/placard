@@ -31,4 +31,10 @@ class AnimationRegistryImpl : AnimationRegistry {
     fun clear() {
         animations.clear()
     }
+
+    fun replaceAll(next: List<Animation>) {
+        val nextIds = next.mapTo(HashSet(next.size)) { it.id }
+        next.forEach(::register)
+        animations.keys.removeIf { it !in nextIds }
+    }
 }

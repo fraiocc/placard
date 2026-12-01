@@ -30,6 +30,12 @@ class IconRegistryImpl(
         icons.clear()
     }
 
+    fun replaceAll(next: List<IconDefinition>) {
+        val nextAliases = next.mapTo(HashSet(next.size)) { it.alias }
+        next.forEach(::register)
+        icons.keys.removeIf { it !in nextAliases }
+    }
+
     private companion object {
         val KEY_PATTERN = Regex("^[a-z0-9_.-]+:[a-z0-9_/.-]+$|^[a-z0-9_/.-]+$")
     }

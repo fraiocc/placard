@@ -142,14 +142,10 @@ class PlacardEngine(
         templates.headLoadingFallback = loaded.main.headLoadingFallback
         templates.clearCache()
 
-        icons.clear()
-        loaded.icons.forEach(icons::register)
+        icons.replaceAll(loaded.icons)
+        animations.replaceAll(loaded.animations)
 
-        animations.clear()
-        loaded.animations.forEach(animations::register)
-
-        profiles.clear()
-        for (p in loaded.profiles) {
+        val nextProfiles = loaded.profiles.map { p ->
             val parsedSurfaces = mutableMapOf<String, SurfaceConfig>()
             for ((surfaceId, parser) in surfaceConfigParsers) {
                 val node = p.rawNode.node(surfaceId)
@@ -157,15 +153,14 @@ class PlacardEngine(
                     parser(node)?.let { parsedSurfaces[surfaceId] = it }
                 }
             }
-            profiles.register(
-                SimpleProfile(
-                    id = p.id,
-                    priority = p.priority,
-                    condition = conditions.parse(p.conditionExpression),
-                    surfaces = parsedSurfaces,
-                ),
+            SimpleProfile(
+                id = p.id,
+                priority = p.priority,
+                condition = conditions.parse(p.conditionExpression),
+                surfaces = parsedSurfaces,
             )
         }
+        profiles.replaceAll(nextProfiles)
 
         hologramStorage.loadAll()
             .thenAccept { loadedHolograms ->

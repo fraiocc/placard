@@ -45,6 +45,7 @@ class YamlHologramStorage(
                 val root = loader.createNode()
                 root.node("id").set(definition.id)
                 root.node("view-distance").set(definition.viewDistance)
+                definition.conditionExpression?.let { root.node("condition").set(it) }
                 definition.location?.let { loc ->
                     val locNode = root.node("location")
                     locNode.node("world").set(loc.world)
@@ -136,6 +137,7 @@ class YamlHologramStorage(
             lines = lines,
             viewDistance = viewDistance,
             condition = condition,
+            conditionExpression = condStr,
             style = style,
         )
     }

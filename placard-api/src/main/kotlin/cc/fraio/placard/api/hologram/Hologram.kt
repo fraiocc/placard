@@ -42,6 +42,7 @@ data class HologramDefinition(
     val lines: List<String>,
     val viewDistance: Double = 48.0,
     val condition: Condition? = null,
+    val conditionExpression: String? = null,
     val style: HologramStyle = HologramStyle(),
 )
 
