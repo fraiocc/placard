@@ -97,7 +97,7 @@ class TablistSurface(
 
             for ((index, target) in entries.withIndex()) {
                 activeUuids.add(target.uuid)
-                val displayName = getRenderedPlayerName(target, config.playerFormat, supportsObjects, tick)
+                val displayName = getRenderedPlayerName(viewer, target, config.playerFormat, supportsObjects, tick)
 
                 val nameChanged = state.lastNames[target.uuid] != displayName
                 if (nameChanged) {
@@ -155,6 +155,7 @@ class TablistSurface(
     }
 
     private fun getRenderedPlayerName(
+        viewer: ViewerSession,
         target: ViewerSession,
         format: String,
         supportsObjects: Boolean,
@@ -165,7 +166,7 @@ class TablistSurface(
         if (cached != null && cached.tick == tick) {
             return cached.component
         }
-        val rendered = engine.templates.compile(format).render(RenderContext(target, tick, target.uuid))
+        val rendered = engine.templates.compile(format).render(RenderContext(viewer, tick, target.uuid))
         renderedNameCache[key] = CachedName(tick, rendered)
         return rendered
     }

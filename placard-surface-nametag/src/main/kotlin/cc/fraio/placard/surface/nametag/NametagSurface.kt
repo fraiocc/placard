@@ -239,8 +239,7 @@ class NametagSurface(
     ) {
         val teamName = "plcd_t_${target.name}".take(16)
         val teams = hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
-        val subject = engine.viewers.get(target.uuid) ?: viewer
-        val ctx = RenderContext(subject, tick, target.uuid)
+        val ctx = RenderContext(viewer, tick, target.uuid)
         val prefix = engine.templates.compile(config.prefix).render(ctx)
         val suffix = engine.templates.compile(config.suffix).render(ctx)
         val nextState = TeamRenderState(prefix, suffix, config.collision)
@@ -267,8 +266,7 @@ class NametagSurface(
 
     private fun renderLines(lines: List<String>, viewer: ViewerSession, targetUuid: UUID, tick: Long): Component {
         if (lines.isEmpty()) return Component.empty()
-        val subject = engine.viewers.get(targetUuid) ?: viewer
-        val ctx = RenderContext(subject, tick, targetUuid)
+        val ctx = RenderContext(viewer, tick, targetUuid)
         return Component.join(
             JoinConfiguration.newlines(),
             lines.map { engine.templates.compile(it).render(ctx) },

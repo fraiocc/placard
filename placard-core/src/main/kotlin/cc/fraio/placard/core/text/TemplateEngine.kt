@@ -17,6 +17,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.`object`.ObjectContents
 import net.kyori.adventure.text.`object`.PlayerHeadObjectContents
 import java.util.Collections
+import java.util.UUID
 
 class TemplateEngine(
     private val icons: IconRegistryImpl,
@@ -24,6 +25,7 @@ class TemplateEngine(
     private val placeholders: PlaceholderRegistryImpl,
     private val conditions: ConditionRegistryImpl,
     private val skinResolver: SkinResolver,
+    private val viewerLookup: (UUID) -> ViewerSession? = { null },
     @Volatile var legacyAmpersandSupport: Boolean = true,
     @Volatile var headLoadingFallback: String = "<gray>[?]</gray>",
     @Volatile var audienceProvider: ((ViewerSession) -> Pointered?)? = null,
@@ -57,9 +59,10 @@ class TemplateEngine(
     }
 
     internal fun renderDynamic(normalized: String, context: RenderContext): Component {
-        val evaluated = evaluateBlocks(normalized, context)
-        val resolver = buildResolver(context)
-        val pointered = audienceProvider?.invoke(context.viewer)
+        val subject = resolveSubject(context)
+        val evaluated = evaluateBlocks(normalized, context, subject)
+        val resolver = buildResolver(context, subject)
+        val pointered = audienceProvider?.invoke(subject)
         return if (pointered != null) {
             miniMessage.deserialize(evaluated, pointered, resolver)
         } else {
@@ -67,20 +70,23 @@ class TemplateEngine(
         }
     }
 
-    private fun buildResolver(context: RenderContext): TagResolver {
+    private fun resolveSubject(context: RenderContext): ViewerSession =
+        context.targetUuid?.let(viewerLookup) ?: context.viewer
+
+    private fun buildResolver(context: RenderContext, subject: ViewerSession): TagResolver {
         val builder = TagResolver.builder()
-            .resolver(TagResolver.resolver("ph") { args, _ -> resolvePlaceholder(args, context, raw = false) })
-            .resolver(TagResolver.resolver("ph_raw") { args, _ -> resolvePlaceholder(args, context, raw = true) })
-            .resolver(TagResolver.resolver("icon") { args, _ -> resolveIcon(args, context) })
+            .resolver(TagResolver.resolver("ph") { args, _ -> resolvePlaceholder(args, subject, raw = false) })
+            .resolver(TagResolver.resolver("ph_raw") { args, _ -> resolvePlaceholder(args, subject, raw = true) })
+            .resolver(TagResolver.resolver("icon") { args, _ -> resolveIcon(args, context, subject) })
             .resolver(TagResolver.resolver("anim") { args, ctx -> resolveAnimation(args, ctx, context) })
-        extraTagResolver?.invoke(context.viewer)?.let(builder::resolver)
+        extraTagResolver?.invoke(subject)?.let(builder::resolver)
         return builder.build()
     }
 
-    private fun resolvePlaceholder(args: ArgumentQueue, context: RenderContext, raw: Boolean): Tag {
+    private fun resolvePlaceholder(args: ArgumentQueue, subject: ViewerSession, raw: Boolean): Tag {
         if (!args.hasNext()) return Tag.selfClosingInserting(Component.empty())
         val key = collectRemainingArgs(args)
-        val resolved = placeholders.resolve(context.viewer, key) ?: return Tag.selfClosingInserting(Component.empty())
+        val resolved = placeholders.resolve(subject, key) ?: return Tag.selfClosingInserting(Component.empty())
         if (raw || resolved.trustedMiniMessage) {
             val text = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(resolved.text) else resolved.text
             return Tag.selfClosingInserting(miniMessage.deserialize(text))
@@ -88,7 +94,7 @@ class TemplateEngine(
         return Tag.selfClosingInserting(Component.text(resolved.text))
     }
 
-    private fun resolveIcon(args: ArgumentQueue, context: RenderContext): Tag {
+    private fun resolveIcon(args: ArgumentQueue, context: RenderContext, subject: ViewerSession): Tag {
         if (!args.hasNext()) return Tag.selfClosingInserting(Component.empty())
         val alias = args.pop().value()
         val def = icons.get(alias) ?: return Tag.selfClosingInserting(Component.empty())
@@ -104,7 +110,7 @@ class TemplateEngine(
                 Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)))
             }
             is IconDefinition.Head -> {
-                val resolvedSource = expandInlinePlaceholders(def.source, context)
+                val resolvedSource = expandInlinePlaceholders(def.source, subject)
                 val cached = skinResolver.resolveOrSchedule(resolvedSource) {
                     context.viewer.markDirty("nametag")
                     context.viewer.markDirty("sidebar")
@@ -138,21 +144,21 @@ class TemplateEngine(
         return Tag.selfClosingInserting(ctx.deserialize(frame))
     }
 
-    private fun evaluateBlocks(input: String, context: RenderContext): String {
+    private fun evaluateBlocks(input: String, context: RenderContext, subject: ViewerSession): String {
         var text = FALLBACK_BLOCK.replace(input) { match ->
             if (!context.viewer.capabilities.supportsObjectComponents) match.groupValues[1] else ""
         }
         text = COND_BLOCK.replace(text) { match ->
             val expr = match.groupValues[1]
-            if (conditions.parse(expr).evaluate(context.viewer)) match.groupValues[2] else ""
+            if (conditions.parse(expr).evaluate(subject)) match.groupValues[2] else ""
         }
         return text
     }
 
-    private fun expandInlinePlaceholders(source: String, context: RenderContext): String {
+    private fun expandInlinePlaceholders(source: String, subject: ViewerSession): String {
         val phMatch = INLINE_PH.matchEntire(source.trim()) ?: return source
         val key = phMatch.groupValues[1]
-        return placeholders.resolve(context.viewer, key)?.text ?: source
+        return placeholders.resolve(subject, key)?.text ?: source
     }
 
     private fun collectRemainingArgs(args: ArgumentQueue): String {
