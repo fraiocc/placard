@@ -137,18 +137,23 @@ class PlacardPlugin : JavaPlugin(), Listener {
         updateChecker?.notifyIfOutdated(player)
         capturePlayerSnapshot(player)
         val caps = packetBackend.buildCapabilities(player.uniqueId)
-        val session = engine.handleViewerJoin(player.uniqueId, player.name, caps)
-        engine.placeholders.refreshEntitySnapshots(session)
         viewerTimers.remove(player.uniqueId)?.cancel()
-        viewerTimers[player.uniqueId] = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
+        engine.handleViewerJoin(player.uniqueId, player.name, caps) { session ->
+            if (!player.isOnline) return@handleViewerJoin
             capturePlayerSnapshot(player)
             engine.placeholders.refreshEntitySnapshots(session)
-            val tick = engine.currentTick()
-            for (surface in engine.registeredSurfaces()) {
-                val interval = engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1
-                if (tick % interval == 0L) {
-                    runCatching { surface.tick(session) }.onFailure { err ->
-                        logger.log(java.util.logging.Level.WARNING, "Surface '${surface.id}' tick error", err)
+            viewerTimers.remove(player.uniqueId)?.cancel()
+            viewerTimers[player.uniqueId] = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
+                capturePlayerSnapshot(player)
+                engine.placeholders.refreshEntitySnapshots(session)
+                val tick = engine.currentTick()
+                for (surface in engine.registeredSurfaces()) {
+                    val interval = engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1
+                    val dirty = session.consumeDirty(surface.id)
+                    if (dirty || tick % interval == 0L) {
+                        runCatching { surface.tick(session) }.onFailure { err ->
+                            logger.log(java.util.logging.Level.WARNING, "Surface '${surface.id}' tick error", err)
+                        }
                     }
                 }
             }

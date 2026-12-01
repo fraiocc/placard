@@ -189,7 +189,12 @@ class PlacardEngine(
         return ReloadResult.Success(elapsedMs)
     }
 
-    fun handleViewerJoin(uuid: UUID, name: String, capabilities: ViewerCapabilities): ViewerSessionImpl {
+    fun handleViewerJoin(
+        uuid: UUID,
+        name: String,
+        capabilities: ViewerCapabilities,
+        onReady: (ViewerSessionImpl) -> Unit = {},
+    ): ViewerSessionImpl {
         val session = ViewerSessionImpl(uuid, name, capabilities)
         viewers.add(session)
 
@@ -209,6 +214,7 @@ class PlacardEngine(
                     for (surface in surfaces.values) {
                         surface.onViewerJoin(session)
                     }
+                    onReady(session)
                 }
             }
         return session

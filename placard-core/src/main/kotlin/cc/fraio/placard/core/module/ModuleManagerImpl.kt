@@ -20,7 +20,7 @@ class ModuleManagerImpl(
     fun discoverAndEnable(classLoader: ClassLoader, disabledIds: Set<String> = emptySet()) {
         val loader = ServiceLoader.load(PlacardModule::class.java, classLoader)
         for (module in loader) {
-            register(module)
+            modules.putIfAbsent(module.id, module)
         }
         for ((id, module) in modules) {
             if (id !in disabledIds) {
