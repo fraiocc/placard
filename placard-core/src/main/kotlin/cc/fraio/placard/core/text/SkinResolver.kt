@@ -1,7 +1,6 @@
 package cc.fraio.placard.core.text
 
 import cc.fraio.placard.core.scheduler.Scheduler
-import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,12 +24,8 @@ class SkinResolver(
     private val negativeCacheTtlMillis: Long = 60_000L,
     private val clockMillis: () -> Long = System::currentTimeMillis,
 ) {
-    private val cache: MutableMap<String, SkinProfile> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, SkinProfile>(64, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SkinProfile>?): Boolean =
-                size > maxCacheSize
-        },
-    )
+    private val maxCacheSize: Int = maxCacheSize.coerceAtLeast(16)
+    private val cache = ConcurrentHashMap<String, SkinProfile>(64)
     private val failedAt = ConcurrentHashMap<String, Long>()
     private val inflight = ConcurrentHashMap.newKeySet<String>()
 
@@ -38,12 +33,15 @@ class SkinResolver(
         cache[key]?.let { return it }
         lookupBackend?.lookupImmediate(key)?.let { immediate ->
             failedAt.remove(key)
-            cache[key] = immediate
+            putBounded(key, immediate)
             return immediate
         }
         val lastFail = failedAt[key]
-        if (lastFail != null && clockMillis() - lastFail < negativeCacheTtlMillis) {
-            return null
+        if (lastFail != null) {
+            if (clockMillis() - lastFail < negativeCacheTtlMillis) {
+                return null
+            }
+            failedAt.remove(key, lastFail)
         }
         val backend = lookupBackend ?: return null
         if (!inflight.add(key)) return null
@@ -56,10 +54,10 @@ class SkinResolver(
                 }.getOrNull()
                 if (resolved != null) {
                     failedAt.remove(key)
-                    cache[key] = resolved
+                    putBounded(key, resolved)
                     onResolved?.invoke()
                 } else {
-                    failedAt[key] = clockMillis()
+                    recordFailure(key)
                 }
             } finally {
                 inflight.remove(key)
@@ -70,7 +68,25 @@ class SkinResolver(
 
     fun putCached(key: String, profile: SkinProfile) {
         failedAt.remove(key)
+        putBounded(key, profile)
+    }
+
+    private fun putBounded(key: String, profile: SkinProfile) {
+        if (cache.size >= maxCacheSize) {
+            cache.clear()
+        }
         cache[key] = profile
+    }
+
+    private fun recordFailure(key: String) {
+        val now = clockMillis()
+        if (failedAt.size >= maxCacheSize) {
+            failedAt.entries.removeIf { now - it.value >= negativeCacheTtlMillis }
+            if (failedAt.size >= maxCacheSize) {
+                failedAt.clear()
+            }
+        }
+        failedAt[key] = now
     }
 
     private fun parseUuid(raw: String): UUID? =

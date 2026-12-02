@@ -56,7 +56,7 @@ class ConditionRegistryImpl(
     private fun compareValues(actual: String, expected: String, op: String): Boolean {
         val actualNum = actual.toDoubleOrNull()
         val expectedNum = expected.toDoubleOrNull()
-        if (actualNum != null && expectedNum != null) {
+        if (actualNum != null && expectedNum != null && actualNum.isFinite() && expectedNum.isFinite()) {
             return when (op) {
                 "==" -> actualNum == expectedNum
                 "!=" -> actualNum != expectedNum

@@ -18,7 +18,8 @@ class PlaceholderApiHook {
             return cache[viewer.uuid]?.get(rawKey)
         }
         val token = "%$rawKey%"
-        val result = PlaceholderAPI.setPlaceholders(player, token)
+        val result = runCatching { PlaceholderAPI.setPlaceholders(player, token) }.getOrNull()
+            ?: return cache[viewer.uuid]?.get(rawKey)
         if (result == token) return null
 
         val hasLegacy = result.indexOf('§') >= 0 || result.indexOf('&') >= 0
