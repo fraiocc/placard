@@ -19,34 +19,44 @@ data class SimpleProfile(
 class ProfileRegistryImpl : ProfileRegistry {
     private val profiles = ConcurrentHashMap<String, Profile>()
 
+    @Volatile
+    private var sortedSnapshot: List<Profile> = emptyList()
+
     override fun get(id: String): Profile? = profiles[id]
 
-    override fun all(): Collection<Profile> = profiles.values.toList()
+    override fun all(): Collection<Profile> = sortedSnapshot
 
     override fun register(profile: Profile) {
         profiles[profile.id] = profile
+        refreshSnapshot()
     }
 
     override fun unregister(id: String) {
-        profiles.remove(id)
+        if (profiles.remove(id) != null) {
+            refreshSnapshot()
+        }
     }
 
     fun clear() {
         profiles.clear()
+        sortedSnapshot = emptyList()
     }
 
     fun replaceAll(next: List<Profile>) {
         val nextIds = next.mapTo(HashSet(next.size)) { it.id }
-        next.forEach(::register)
+        next.forEach { profiles[it.id] = it }
         profiles.keys.removeIf { it !in nextIds }
+        refreshSnapshot()
     }
 
     fun selectFor(viewer: ViewerSession, overrideId: String? = null): Profile? {
         if (overrideId != null) {
             profiles[overrideId]?.let { return it }
         }
-        return profiles.values
-            .sortedByDescending { it.priority }
-            .firstOrNull { it.condition.evaluate(viewer) }
+        return sortedSnapshot.firstOrNull { it.condition.evaluate(viewer) }
+    }
+
+    private fun refreshSnapshot() {
+        sortedSnapshot = profiles.values.sortedByDescending { it.priority }
     }
 }

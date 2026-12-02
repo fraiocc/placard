@@ -202,11 +202,14 @@ class TablistSurface(
             )
             TabSortMode.PLACEHOLDER -> {
                 val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
-                all.sortedWith(
-                    compareByDescending<ViewerSession> { session ->
-                        engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull() ?: 0.0
-                    }.thenBy { it.name.lowercase() },
-                )
+                val scored = all.map { session ->
+                    val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+                    session to score
+                }
+                scored.sortedWith(
+                    compareByDescending<Pair<ViewerSession, Double>> { it.second }
+                        .thenBy { it.first.name.lowercase() },
+                ).map { it.first }
             }
         }
 
