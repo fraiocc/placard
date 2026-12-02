@@ -82,6 +82,10 @@ class NametagSurface(
             val target = targetLookup(targetUuid)
             if (target == null || target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
                 attached.remove(targetEntityId)?.let { destroyTag(viewer, targetEntityId, it) }
+                removeTeamIfPresent(viewer.uuid, hiddenTeams[viewer.uuid], teamStates[viewer.uuid], displayTeamName(targetEntityId))
+                if (target == null) {
+                    removeTeamIfPresent(viewer.uuid, hiddenTeams[viewer.uuid], teamStates[viewer.uuid], hideTeamName(targetEntityId))
+                }
                 continue
             }
 
@@ -291,9 +295,9 @@ class NametagSurface(
         )
     }
 
-    private fun hideTeamName(entityId: Int): String = "plcd_h_$entityId".take(16)
+    private fun hideTeamName(entityId: Int): String = "plcd_h_${entityId.toUInt().toString(16)}"
 
-    private fun displayTeamName(entityId: Int): String = "plcd_t_$entityId".take(16)
+    private fun displayTeamName(entityId: Int): String = "plcd_t_${entityId.toUInt().toString(16)}"
 
     private fun removeTeamIfPresent(
         viewer: UUID,

@@ -106,7 +106,7 @@ class NametagSurfaceTest {
 
         surface.onEntitiesDestroy(viewer.uuid, intArrayOf(42))
         verify(exactly = 1) { entities.destroy(viewer.uuid, match { it.contentEquals(intArrayOf(5001)) }) }
-        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_h_42" && it.action == TeamAction.REMOVE }) }
+        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_h_2a" && it.action == TeamAction.REMOVE }) }
     }
 
     @Test
@@ -134,9 +134,9 @@ class NametagSurfaceTest {
         )
         surface.tick(viewer)
 
-        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_h_42" && it.action == TeamAction.REMOVE }) }
+        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_h_2a" && it.action == TeamAction.REMOVE }) }
         verify(exactly = 1) { attributes.sendEntityAttribute(viewer.uuid, 42, "minecraft:name_tag_distance", 64.0) }
-        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_t_42" && it.action == TeamAction.CREATE }) }
+        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_t_2a" && it.action == TeamAction.CREATE }) }
 
         viewer.activeProfile = SimpleProfile(
             "display",
@@ -146,6 +146,6 @@ class NametagSurfaceTest {
         )
         surface.tick(viewer)
 
-        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_t_42" && it.action == TeamAction.REMOVE }) }
+        verify(exactly = 1) { scoreboard.sendTeam(viewer.uuid, match { it.name == "plcd_t_2a" && it.action == TeamAction.REMOVE }) }
     }
 }
