@@ -48,9 +48,12 @@ class HologramRegistryImpl : HologramRegistry {
     private fun rebuildSnapshots() {
         val all = holograms.values.toList()
         snapshot = all
-        byWorldSnapshot = all
-            .filter { it.location != null }
-            .groupBy { it.location!!.world.lowercase() }
+        val grouped = HashMap<String, MutableList<HologramDefinition>>()
+        for (def in all) {
+            val world = def.location?.world?.lowercase() ?: continue
+            grouped.computeIfAbsent(world) { mutableListOf() }.add(def)
+        }
+        byWorldSnapshot = grouped
         versionCounter.incrementAndGet()
     }
 }

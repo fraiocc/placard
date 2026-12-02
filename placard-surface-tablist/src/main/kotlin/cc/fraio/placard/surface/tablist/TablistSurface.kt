@@ -272,7 +272,7 @@ class TablistSurface(
         if (!changed) return null
         val list = ArrayList<Component>(templates.size)
         for (i in templates.indices) {
-            list.add(lastLines[i]!!)
+            list.add(lastLines[i] ?: Component.empty())
         }
         return Component.join(JoinConfiguration.newlines(), list)
     }

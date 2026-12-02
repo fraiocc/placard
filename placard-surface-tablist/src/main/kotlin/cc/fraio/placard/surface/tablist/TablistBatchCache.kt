@@ -82,12 +82,14 @@ internal class TablistBatchCache(
         if (renderedBatchCache.size >= 64) {
             renderedBatchCache.clear()
         }
-        val created = renderedBatchCache.compute(key) { _, existing ->
-            if (existing != null && existing.tick == tick) {
-                return@compute existing
-            }
-            buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
-        }!!
+        val created = checkNotNull(
+            renderedBatchCache.compute(key) { _, existing ->
+                if (existing != null && existing.tick == tick) {
+                    return@compute existing
+                }
+                buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
+            },
+        )
         hotBatch = created
         return created
     }

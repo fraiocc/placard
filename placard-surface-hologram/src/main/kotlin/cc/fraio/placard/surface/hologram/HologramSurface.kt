@@ -31,8 +31,12 @@ class HologramSurface(
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
-        destroyAllFor(viewer)
-        viewerStates.remove(viewer.uuid)
+        val state = viewerStates.remove(viewer.uuid)
+        if (state != null) {
+            synchronized(state) {
+                destroyAllFor(viewer, state.spawned)
+            }
+        }
         interactionTargets.remove(viewer.uuid)
     }
 
@@ -43,9 +47,15 @@ class HologramSurface(
     override fun tick(viewer: ViewerSession) {
         if (!viewer.capabilities.supportsDisplayEntities) return
         val viewerState = viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
+        synchronized(viewerState) {
+            tickLocked(viewer, viewerState)
+        }
+    }
+
+    private fun tickLocked(viewer: ViewerSession, viewerState: HologramViewerState) {
         val viewerMap = viewerState.spawned
         if (!viewer.isSurfaceEnabled(id)) {
-            if (viewerMap.isNotEmpty()) destroyAllFor(viewer)
+            if (viewerMap.isNotEmpty()) destroyAllFor(viewer, viewerMap)
             return
         }
 
@@ -233,8 +243,7 @@ class HologramSurface(
         engine.packetBackend.entities.destroy(viewer.uuid, ids)
     }
 
-    private fun destroyAllFor(viewer: ViewerSession) {
-        val map = viewerStates[viewer.uuid]?.spawned ?: return
+    private fun destroyAllFor(viewer: ViewerSession, map: MutableMap<String, SpawnedHologram>) {
         val ids = mutableListOf<Int>()
         for (entry in map.values) {
             ids.add(entry.displayEntityId)

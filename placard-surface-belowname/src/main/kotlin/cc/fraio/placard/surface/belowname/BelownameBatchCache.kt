@@ -79,15 +79,17 @@ internal class BelownameBatchCache(
         if (batchCache.size >= 64) {
             batchCache.clear()
         }
-        val created = batchCache.compute(key) { _, existing ->
-            if (existing != null && existing.tick == tick) {
-                return@compute existing
-            }
-            buildBatch(
-                viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
-                supportsObjects, supportsNumberFormat, tick, existing,
-            )
-        }!!
+        val created = checkNotNull(
+            batchCache.compute(key) { _, existing ->
+                if (existing != null && existing.tick == tick) {
+                    return@compute existing
+                }
+                buildBatch(
+                    viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
+                    supportsObjects, supportsNumberFormat, tick, existing,
+                )
+            },
+        )
         hotBatch = created
         return created
     }

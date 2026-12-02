@@ -95,9 +95,11 @@ class BelownameSurface(
                 }
             }
 
+            val compiledText = state.compiledText ?: return
+            val compiledNumber = state.compiledNumber ?: return
             val tick = engine.currentTick()
             val ctx = RenderContext(viewer, tick)
-            val renderedTitle = state.compiledText!!.render(ctx)
+            val renderedTitle = compiledText.render(ctx)
             val supportsNumberFormat = viewer.capabilities.supportsNumberFormat
             val objectiveFormat = if (!supportsNumberFormat) {
                 ScoreNumberFormat.Default
@@ -134,7 +136,7 @@ class BelownameSurface(
             val batch = batchCache.getBatch(
                 viewer = viewer,
                 config = config,
-                compiledNumber = state.compiledNumber!!,
+                compiledNumber = compiledNumber,
                 staticFormat = state.staticNumberFormat,
                 fixedFormatTemplate = state.fixedFormatTemplate,
                 supportsObjects = viewer.capabilities.supportsObjectComponents,

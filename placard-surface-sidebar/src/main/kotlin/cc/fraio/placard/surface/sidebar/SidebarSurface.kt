@@ -93,14 +93,18 @@ class SidebarSurface(
                 }
             }
 
+            val compiledTitle = state.compiledTitle ?: return
             val ctx = RenderContext(viewer, engine.currentTick())
-            val renderedTitle = state.compiledTitle!!.render(ctx)
+            val renderedTitle = compiledTitle.render(ctx)
             val compiledLines = state.compiledLines
             val lineCount = compiledLines.size
+            val fixedTemplate = state.fixedFormatTemplate
             val numberFormat = if (!viewer.capabilities.supportsNumberFormat) {
                 ScoreNumberFormat.Default
             } else {
-                state.staticNumberFormat ?: ScoreNumberFormat.Fixed(state.fixedFormatTemplate!!.render(ctx))
+                state.staticNumberFormat
+                    ?: fixedTemplate?.let { ScoreNumberFormat.Fixed(it.render(ctx)) }
+                    ?: ScoreNumberFormat.Blank
             }
 
             if (!state.created) {

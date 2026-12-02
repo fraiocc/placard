@@ -62,7 +62,7 @@ internal class HologramRenderer(
         if (!changed) return existing.lastText
         val list = ArrayList<Component>(compiled.size)
         for (i in compiled.indices) {
-            list.add(lastParts[i]!!)
+            list.add(lastParts[i] ?: Component.empty())
         }
         return Component.join(JoinConfiguration.newlines(), list)
     }

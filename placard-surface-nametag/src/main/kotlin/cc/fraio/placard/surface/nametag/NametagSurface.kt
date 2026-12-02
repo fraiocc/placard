@@ -70,6 +70,10 @@ class NametagSurface(
         viewer.markDirty(id)
     }
 
+    fun clearCaches() {
+        renderedTagCache.clear()
+    }
+
     override fun tick(viewer: ViewerSession) {
         val lock = viewerLocks[viewer.uuid] ?: return
         synchronized(lock) {

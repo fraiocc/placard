@@ -70,9 +70,15 @@ class BossbarSurface(
                 state.scratchVisibleIds.add(bar.id)
 
                 val title = compiled.titleTemplate.render(ctx)
-                val progress = compiled.staticProgress ?: parseProgress(renderPlainTemplate(compiled.progressTemplate!!, ctx))
-                val color = compiled.staticColor ?: (COLOR_MAP[renderPlainTemplate(compiled.colorTemplate!!, ctx).uppercase()] ?: BossBarColor.PURPLE)
-                val overlay = compiled.staticOverlay ?: (OVERLAY_MAP[renderPlainTemplate(compiled.overlayTemplate!!, ctx).uppercase()] ?: BossBarOverlay.PROGRESS)
+                val progress = compiled.staticProgress
+                    ?: compiled.progressTemplate?.let { parseProgress(renderPlainTemplate(it, ctx)) }
+                    ?: 1f
+                val color = compiled.staticColor
+                    ?: compiled.colorTemplate?.let { COLOR_MAP[renderPlainTemplate(it, ctx).uppercase()] }
+                    ?: BossBarColor.PURPLE
+                val overlay = compiled.staticOverlay
+                    ?: compiled.overlayTemplate?.let { OVERLAY_MAP[renderPlainTemplate(it, ctx).uppercase()] }
+                    ?: BossBarOverlay.PROGRESS
                 val flags = bar.flags
 
                 val existing = state.activeBars[bar.id]
