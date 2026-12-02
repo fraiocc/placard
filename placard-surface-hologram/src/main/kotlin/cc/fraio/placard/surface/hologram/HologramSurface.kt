@@ -132,9 +132,12 @@ class HologramSurface(
                 if (def.clickActions.isNotEmpty()) {
                     val targetWidth = interactionWidth(def)
                     val targetHeight = interactionHeight(def)
+                    val translationChanged = current.lastInteractionTx != def.style.translationX ||
+                        current.lastInteractionTy != def.style.translationY ||
+                        current.lastInteractionTz != def.style.translationZ
                     if (current.interactionEntityId == null) {
                         attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
-                    } else if (current.lastInteractionWidth != targetWidth || current.lastInteractionHeight != targetHeight) {
+                    } else if (current.lastInteractionWidth != targetWidth || current.lastInteractionHeight != targetHeight || translationChanged) {
                         detachClickInteraction(viewer, current)
                         attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
                     }
@@ -163,9 +166,9 @@ class HologramSurface(
             InteractionSpec(
                 entityId = interId,
                 uuid = UUID.randomUUID(),
-                x = loc.x,
-                y = loc.y,
-                z = loc.z,
+                x = loc.x + def.style.translationX,
+                y = loc.y + def.style.translationY,
+                z = loc.z + def.style.translationZ,
                 width = width,
                 height = height,
             ),
@@ -173,6 +176,9 @@ class HologramSurface(
         spawned.interactionEntityId = interId
         spawned.lastInteractionWidth = width
         spawned.lastInteractionHeight = height
+        spawned.lastInteractionTx = def.style.translationX
+        spawned.lastInteractionTy = def.style.translationY
+        spawned.lastInteractionTz = def.style.translationZ
         interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[interId] = hologramId
     }
 
@@ -283,6 +289,9 @@ class HologramSurface(
         var lastStyle: HologramStyle,
         var lastInteractionWidth: Float = 0f,
         var lastInteractionHeight: Float = 0f,
+        var lastInteractionTx: Float = 0f,
+        var lastInteractionTy: Float = 0f,
+        var lastInteractionTz: Float = 0f,
     )
 
     private companion object {
