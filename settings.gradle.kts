@@ -15,5 +15,6 @@ include(
     "placard-surface-hologram",
     "placard-surface-sidebar",
     "placard-surface-tablist",
+    "placard-surface-bossbar",
     "placard-paper",
 )

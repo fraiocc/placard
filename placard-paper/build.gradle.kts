@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":placard-surface-hologram"))
     implementation(project(":placard-surface-sidebar"))
     implementation(project(":placard-surface-tablist"))
+    implementation(project(":placard-surface-bossbar"))
 
     compileOnly(libs.paper.api)
     compileOnly(libs.sqlite.jdbc)

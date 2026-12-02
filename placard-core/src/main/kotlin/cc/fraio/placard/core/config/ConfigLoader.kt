@@ -28,6 +28,7 @@ data class MainConfig(
         "hologram" to 2,
         "sidebar" to 1,
         "tablist" to 1,
+        "bossbar" to 1,
     ),
     val colors: MessageColors = MessageColors(),
 )
@@ -117,6 +118,7 @@ class ConfigLoader(private val dataDir: Path) {
             "hologram" to 2,
             "sidebar" to 1,
             "tablist" to 1,
+            "bossbar" to 1,
         )
         val intervalsNode = root.node("update-intervals")
         for ((key, child) in intervalsNode.childrenMap()) {
@@ -301,6 +303,7 @@ class ConfigLoader(private val dataDir: Path) {
               hologram: 2
               sidebar: 1
               tablist: 1
+              bossbar: 1
             colors:
               primary: "#ffd23f"
               secondary: "#3ee0d0"
