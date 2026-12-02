@@ -39,6 +39,7 @@ class NametagSurface(
 ) : Surface, PacketListener {
     override val id: String = "nametag"
 
+    private val viewerLocks = ConcurrentHashMap<UUID, Any>()
     private val trackedTargets = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, UUID>>()
     private val attachedTags = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, AttachedNametag>>()
     private val realPassengers = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, IntArray>>()
@@ -46,21 +47,28 @@ class NametagSurface(
     private val teamStates = ConcurrentHashMap<UUID, ConcurrentHashMap<String, TeamRenderState>>()
     private val renderedTagCache = ConcurrentHashMap<NametagRenderKey, CachedNametag>()
 
+    private fun viewerLock(uuid: UUID): Any = viewerLocks.computeIfAbsent(uuid) { Any() }
+
     override fun onViewerJoin(viewer: ViewerSession) {
-        trackedTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
-        attachedTags.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
-        realPassengers.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
-        hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
-        teamStates.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        synchronized(viewerLock(viewer.uuid)) {
+            trackedTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+            attachedTags.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+            realPassengers.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+            hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
+            teamStates.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        }
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
-        cleanupViewer(viewer)
-        trackedTargets.remove(viewer.uuid)
-        attachedTags.remove(viewer.uuid)
-        realPassengers.remove(viewer.uuid)
-        hiddenTeams.remove(viewer.uuid)
-        teamStates.remove(viewer.uuid)
+        val lock = viewerLocks.remove(viewer.uuid) ?: Any()
+        synchronized(lock) {
+            cleanupViewer(viewer)
+            trackedTargets.remove(viewer.uuid)
+            attachedTags.remove(viewer.uuid)
+            realPassengers.remove(viewer.uuid)
+            hiddenTeams.remove(viewer.uuid)
+            teamStates.remove(viewer.uuid)
+        }
         renderedTagCache.keys.removeIf { it.targetUuid == viewer.uuid }
     }
 
@@ -69,6 +77,13 @@ class NametagSurface(
     }
 
     override fun tick(viewer: ViewerSession) {
+        val lock = viewerLocks[viewer.uuid] ?: return
+        synchronized(lock) {
+            tickLocked(viewer)
+        }
+    }
+
+    private fun tickLocked(viewer: ViewerSession) {
         if (!viewer.isSurfaceEnabled(id)) {
             cleanupViewer(viewer)
             return
@@ -150,9 +165,12 @@ class NametagSurface(
     override fun onEntitySpawn(viewer: UUID, entityId: Int, entityUuid: UUID) {
         if (entityUuid == viewer) return
         engine.scheduler.runPlayer(viewer) {
-            if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) return@runPlayer
-            trackedTargets.computeIfAbsent(viewer) { ConcurrentHashMap() }[entityId] = entityUuid
             val session = engine.viewers.get(viewer) ?: return@runPlayer
+            val lock = viewerLocks[viewer] ?: return@runPlayer
+            if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) return@runPlayer
+            synchronized(lock) {
+                trackedTargets[viewer]?.put(entityId, entityUuid)
+            }
             session.markDirty(id)
         }
     }
@@ -162,25 +180,28 @@ class NametagSurface(
         if (entityIds.none { tracked.containsKey(it) }) return
         val copy = entityIds.copyOf()
         engine.scheduler.runPlayer(viewer) {
-            val currentTracked = trackedTargets[viewer] ?: return@runPlayer
-            val attached = attachedTags[viewer]
-            val passengers = realPassengers[viewer]
-            val teams = hiddenTeams[viewer]
-            val states = teamStates[viewer]
-            val toDestroy = mutableListOf<Int>()
+            val lock = viewerLocks[viewer] ?: return@runPlayer
+            synchronized(lock) {
+                val currentTracked = trackedTargets[viewer] ?: return@runPlayer
+                val attached = attachedTags[viewer]
+                val passengers = realPassengers[viewer]
+                val teams = hiddenTeams[viewer]
+                val states = teamStates[viewer]
+                val toDestroy = mutableListOf<Int>()
 
-            for (eid in copy) {
-                currentTracked.remove(eid)
-                passengers?.remove(eid)
-                attached?.remove(eid)?.let { tag ->
-                    toDestroy.add(tag.displayEntityId)
-                    engine.viewers.get(viewer)?.untrackEntity(tag.displayEntityId)
+                for (eid in copy) {
+                    currentTracked.remove(eid)
+                    passengers?.remove(eid)
+                    attached?.remove(eid)?.let { tag ->
+                        toDestroy.add(tag.displayEntityId)
+                        engine.viewers.get(viewer)?.untrackEntity(tag.displayEntityId)
+                    }
+                    removeTeamIfPresent(viewer, teams, states, hideTeamName(eid))
+                    removeTeamIfPresent(viewer, teams, states, displayTeamName(eid))
                 }
-                removeTeamIfPresent(viewer, teams, states, hideTeamName(eid))
-                removeTeamIfPresent(viewer, teams, states, displayTeamName(eid))
-            }
-            if (toDestroy.isNotEmpty()) {
-                engine.packetBackend.entities.destroy(viewer, toDestroy.toIntArray())
+                if (toDestroy.isNotEmpty()) {
+                    engine.packetBackend.entities.destroy(viewer, toDestroy.toIntArray())
+                }
             }
         }
     }
@@ -188,16 +209,20 @@ class NametagSurface(
     override fun onPassengersSet(viewer: UUID, vehicleId: Int, passengerIds: IntArray) {
         val copy = passengerIds.copyOf()
         engine.scheduler.runPlayer(viewer) {
-            val attached = attachedTags[viewer]?.get(vehicleId)
-            val filtered = if (attached != null) {
-                copy.filter { it != attached.displayEntityId }.toIntArray()
-            } else {
-                copy
-            }
-            realPassengers.computeIfAbsent(viewer) { ConcurrentHashMap() }[vehicleId] = filtered
+            if (engine.viewers.get(viewer) == null) return@runPlayer
+            val lock = viewerLocks[viewer] ?: return@runPlayer
+            synchronized(lock) {
+                val attached = attachedTags[viewer]?.get(vehicleId)
+                val filtered = if (attached != null) {
+                    copy.filter { it != attached.displayEntityId }.toIntArray()
+                } else {
+                    copy
+                }
+                realPassengers[viewer]?.put(vehicleId, filtered)
 
-            if (attached != null && !copy.contains(attached.displayEntityId)) {
-                engine.packetBackend.entities.setPassengers(viewer, vehicleId, filtered + attached.displayEntityId)
+                if (attached != null && !copy.contains(attached.displayEntityId)) {
+                    engine.packetBackend.entities.setPassengers(viewer, vehicleId, filtered + attached.displayEntityId)
+                }
             }
         }
     }
