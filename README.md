@@ -10,6 +10,7 @@ Supports Paper, Purpur and **Folia** (`1.21.11` & `26.x`).
 
 <p align="center">
   <a href="https://modrinth.com/plugin/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/modrinth_vector.svg" alt="Available on Modrinth" height="48"></a>&nbsp;&nbsp;&nbsp;
+  <a href="https://hangar.papermc.io/fraio/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/hangar_vector.svg" alt="Available on Hangar" height="48"></a>&nbsp;&nbsp;&nbsp;
   <a href="https://discord.gg/N9Jr94Wvcf"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/social/discord-plural_vector.svg" alt="Join our Discord" height="48"></a>
 </p>
 
@@ -53,6 +54,7 @@ Root command: `/placard` (alias: `/plcd`, base permission: `placard.command`).
 | `/placard preview <template>` | Preview a MiniMessage / icon template in chat | `placard.command.preview` |
 | `/placard icon list` | List all configured sprite and head icons | `placard.command.icon` |
 | `/placard icon preview <alias>` | Preview a configured icon in chat | `placard.command.icon` |
+| `/placard import <source>` | Import configs from `tab`, `featherboard`, `decentholograms`, or `fancyholograms` | `placard.command.import` |
 | `/placard hologram list` | List all loaded holograms | `placard.command.hologram` |
 | `/placard hologram create <id> <text>` | Create a hologram at your location | `placard.command.hologram` |
 | `/placard hologram edit <id> <action>` | Edit lines, style, view distance, or position | `placard.command.hologram` |

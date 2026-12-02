@@ -173,6 +173,10 @@ Root command: `/placard` (alias `/plcd`, permission `placard.command`).
 | `/placard toggle <surface>` | `placard.command.toggle` | Toggle a surface (`nametag`, `hologram`, `sidebar`, `tablist`) |
 | `/placard preview <template>` | `placard.command.preview` | Preview a MiniMessage template in chat |
 | `/placard icon list\|preview <alias>` | `placard.command.icon` | List or preview configured icons |
+| `/placard import <source>` | `placard.command.import` | Import configs from `tab`, `featherboard`, `decentholograms`, or `fancyholograms` |
 | `/placard hologram list\|create\|edit\|remove` | `placard.command.hologram` | Create, edit lines/style, move, teleport, or remove holograms |
 | `/placard dump` | `placard.command.dump` | Print runtime version, modules, and counts |
 | `/placard debug` | `placard.command.debug` | Toggle runtime debug mode |
+
+## Importing From Other Plugins
+Run `/placard import <tab|featherboard|decentholograms|fancyholograms>` to convert existing configs into `profiles/imported_<source>.yml`, `holograms/*.yml`, and `animations.yml` without overwriting `default.yml`. Unsupported features (such as TAB bossbars, belowname/playerlist objectives, custom tab grids, DecentHolograms multi-page/icon lines, or FancyHolograms `ITEM`/`BLOCK` types) are skipped and reported as warnings.
