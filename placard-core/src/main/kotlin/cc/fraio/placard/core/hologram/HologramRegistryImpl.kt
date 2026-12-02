@@ -11,18 +11,24 @@ class HologramRegistryImpl : HologramRegistry {
     @Volatile
     private var snapshot: List<HologramDefinition> = emptyList()
 
+    @Volatile
+    private var byWorldSnapshot: Map<String, List<HologramDefinition>> = emptyMap()
+
     override fun get(id: String): HologramDefinition? = holograms[id]
 
     override fun all(): Collection<HologramDefinition> = snapshot
 
+    fun inWorld(world: String): List<HologramDefinition> =
+        byWorldSnapshot[world.lowercase()] ?: emptyList()
+
     override fun register(definition: HologramDefinition) {
         holograms[definition.id] = definition
-        snapshot = holograms.values.toList()
+        rebuildSnapshots()
     }
 
     override fun unregister(id: String): Boolean {
         val removed = holograms.remove(id) != null
-        if (removed) snapshot = holograms.values.toList()
+        if (removed) rebuildSnapshots()
         return removed
     }
 
@@ -32,6 +38,14 @@ class HologramRegistryImpl : HologramRegistry {
             holograms[def.id] = def
         }
         holograms.entries.removeIf { it.value.source == HologramSource.CONFIG && it.key !in nextIds }
-        snapshot = holograms.values.toList()
+        rebuildSnapshots()
+    }
+
+    private fun rebuildSnapshots() {
+        val all = holograms.values.toList()
+        snapshot = all
+        byWorldSnapshot = all
+            .filter { it.location != null }
+            .groupBy { it.location!!.world.lowercase() }
     }
 }

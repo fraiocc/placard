@@ -13,6 +13,7 @@ import cc.fraio.placard.core.storage.YamlHologramStorage
 import cc.fraio.placard.packets.packetevents.PacketEventsBackend
 import cc.fraio.placard.surface.bossbar.BossbarModule
 import cc.fraio.placard.surface.hologram.HologramModule
+import cc.fraio.placard.surface.hologram.HologramSurface
 import cc.fraio.placard.surface.nametag.NametagModule
 import cc.fraio.placard.surface.nametag.TargetPlayerState
 import cc.fraio.placard.surface.sidebar.SidebarModule
@@ -99,7 +100,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
         val initialMain = engine.loadMainConfig()
         engine.modules.register(NametagModule(playerSnapshots::get))
-        engine.modules.register(HologramModule())
+        engine.modules.register(HologramModule { uuid ->
+            playerSnapshots[uuid]?.let { HologramSurface.ViewerPosition(it.world, it.x, it.y, it.z) }
+        })
         engine.modules.register(SidebarModule())
         engine.modules.register(TablistModule())
         engine.modules.register(BossbarModule())
@@ -160,12 +163,17 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val caps = packetBackend.buildCapabilities(player.uniqueId)
         viewerTimers.remove(player.uniqueId)?.cancel()
         engine.handleViewerJoin(player.uniqueId, player.name, caps) { session ->
-            if (!player.isOnline) return@handleViewerJoin
+            if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) return@handleViewerJoin
             capturePlayerSnapshot(player)
             engine.placeholders.refreshEntitySnapshots(session)
             viewerTimers.remove(player.uniqueId)?.cancel()
-            viewerTimers[player.uniqueId] = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
-                if (!player.isOnline) return@runPlayerTimer
+            lateinit var timerHandle: ScheduledTask
+            timerHandle = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
+                if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) {
+                    timerHandle.cancel()
+                    viewerTimers.remove(player.uniqueId, timerHandle)
+                    return@runPlayerTimer
+                }
                 capturePlayerSnapshot(player)
                 engine.placeholders.refreshEntitySnapshots(session)
                 val tick = engine.currentTick()
@@ -179,6 +187,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
                     }
                 }
             }
+            viewerTimers[player.uniqueId] = timerHandle
         }
     }
 

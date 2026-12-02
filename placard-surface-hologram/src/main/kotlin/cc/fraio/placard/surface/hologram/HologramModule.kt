@@ -4,7 +4,11 @@ import cc.fraio.placard.api.module.ModuleContext
 import cc.fraio.placard.api.module.PlacardModule
 import cc.fraio.placard.core.PlacardEngine
 
-class HologramModule : PlacardModule {
+import java.util.UUID
+
+class HologramModule(
+    private val locationProvider: (UUID) -> HologramSurface.ViewerPosition? = HologramSurface.defaultLocationProvider(),
+) : PlacardModule {
     override val id: String = "hologram"
 
     private var engine: PlacardEngine? = null
@@ -12,7 +16,7 @@ class HologramModule : PlacardModule {
 
     override fun enable(context: ModuleContext) {
         val placardEngine = context.placard as? PlacardEngine ?: return
-        val holo = HologramSurface(placardEngine)
+        val holo = HologramSurface(placardEngine, locationProvider)
         engine = placardEngine
         surface = holo
         placardEngine.packetBackend.registerListener(holo)

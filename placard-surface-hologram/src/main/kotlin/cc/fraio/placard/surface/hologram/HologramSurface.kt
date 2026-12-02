@@ -55,25 +55,20 @@ class HologramSurface(
         }
 
         val pos = locationProvider(viewer.uuid) ?: return
-        val allHolograms = engine.holograms.all()
+        val worldHolograms = engine.holograms.inWorld(pos.world)
         val tick = engine.currentTick()
 
-        for (def in allHolograms) {
+        for (def in worldHolograms) {
             val loc = def.location ?: continue
             val existing = viewerMap[def.id]
 
-            val sameWorld = loc.world.equals(pos.world, ignoreCase = true)
-            val distSq = if (sameWorld) {
-                val dx = loc.x - pos.x
-                val dy = loc.y - pos.y
-                val dz = loc.z - pos.z
-                dx * dx + dy * dy + dz * dz
-            } else {
-                Double.MAX_VALUE
-            }
+            val dx = loc.x - pos.x
+            val dy = loc.y - pos.y
+            val dz = loc.z - pos.z
+            val distSq = dx * dx + dy * dy + dz * dz
 
             val maxDist = if (existing == null) def.viewDistance else def.viewDistance + HYSTERESIS_BLOCKS
-            val inRange = sameWorld && distSq <= maxDist * maxDist
+            val inRange = distSq <= maxDist * maxDist
             val conditionPassed = def.condition?.evaluate(viewer) != false
 
             if (!inRange || !conditionPassed) {
@@ -150,7 +145,9 @@ class HologramSurface(
             val iterator = viewerMap.entries.iterator()
             while (iterator.hasNext()) {
                 val (holoId, spawned) = iterator.next()
-                if (engine.holograms.get(holoId) == null) {
+                if (engine.holograms.get(holoId) == null ||
+                    !spawned.lastLocation.world.equals(pos.world, ignoreCase = true)
+                ) {
                     iterator.remove()
                     destroySingle(viewer, spawned)
                 }
@@ -299,8 +296,8 @@ class HologramSurface(
         var lastInteractionTz: Float = 0f,
     )
 
-    private companion object {
-        const val HYSTERESIS_BLOCKS = 4.0
+    companion object {
+        private const val HYSTERESIS_BLOCKS = 4.0
 
         fun defaultLocationProvider(): (UUID) -> ViewerPosition? = { uuid ->
             val player = Bukkit.getPlayer(uuid)
