@@ -89,6 +89,16 @@ class TablistSurface(
                 engine.packetBackend.tab.sendHeaderFooter(viewer.uuid, header, footer)
             }
 
+            if (config.sortMode == TabSortMode.NONE && state.lastSortTeams.isNotEmpty()) {
+                for (oldTeam in state.lastSortTeams.values) {
+                    engine.packetBackend.scoreboard.sendTeam(
+                        viewer.uuid,
+                        TeamSpec(name = oldTeam, action = TeamAction.REMOVE),
+                    )
+                }
+                state.lastSortTeams.clear()
+            }
+
             val entries = getSortedEntries(config, tick)
             val activeUuids = HashSet<UUID>(entries.size * 2)
             val batchUpdates = mutableListOf<TabPlayerUpdate>()

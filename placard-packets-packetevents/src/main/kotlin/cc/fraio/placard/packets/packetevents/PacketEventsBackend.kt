@@ -17,6 +17,7 @@ import com.github.retrooper.packetevents.event.PacketSendEvent
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
 import com.github.retrooper.packetevents.protocol.packettype.PacketType
 import com.github.retrooper.packetevents.protocol.player.ClientVersion
+import com.github.retrooper.packetevents.protocol.player.InteractionHand
 import com.github.retrooper.packetevents.protocol.player.User
 import com.github.retrooper.packetevents.wrapper.PacketWrapper
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity
@@ -90,7 +91,14 @@ class PacketEventsBackend : PacketBackend {
                     val uuid = event.user.uuid ?: return
                     if (event.packetType == PacketType.Play.Client.INTERACT_ENTITY) {
                         val packet = WrapperPlayClientInteractEntity(event)
-                        listeners.forEach { it.onInteractEntity(uuid, packet.entityId) }
+                        val shouldTrigger = when (packet.action) {
+                            WrapperPlayClientInteractEntity.InteractAction.ATTACK -> true
+                            WrapperPlayClientInteractEntity.InteractAction.INTERACT -> packet.hand == InteractionHand.MAIN_HAND
+                            else -> false
+                        }
+                        if (shouldTrigger) {
+                            listeners.forEach { it.onInteractEntity(uuid, packet.entityId) }
+                        }
                     }
                 }
             },

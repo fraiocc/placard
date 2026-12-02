@@ -129,16 +129,17 @@ class HologramSurface(
                         DisplayMetadata.textOnly(rendered),
                     )
                 }
-                if (def.clickActions.isNotEmpty() && current.interactionEntityId == null) {
-                    attachClickInteraction(viewer, def.id, interactionWidth(def), interactionHeight(def))
-                } else if (def.clickActions.isEmpty()) {
-                    val interId = current.interactionEntityId
-                    if (interId != null) {
-                        current.interactionEntityId = null
-                        interactionTargets[viewer.uuid]?.remove(interId)
-                        viewer.untrackEntity(interId)
-                        engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(interId))
+                if (def.clickActions.isNotEmpty()) {
+                    val targetWidth = interactionWidth(def)
+                    val targetHeight = interactionHeight(def)
+                    if (current.interactionEntityId == null) {
+                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
+                    } else if (current.lastInteractionWidth != targetWidth || current.lastInteractionHeight != targetHeight) {
+                        detachClickInteraction(viewer, current)
+                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
                     }
+                } else if (current.interactionEntityId != null) {
+                    detachClickInteraction(viewer, current)
                 }
             }
         }
@@ -170,7 +171,19 @@ class HologramSurface(
             ),
         )
         spawned.interactionEntityId = interId
+        spawned.lastInteractionWidth = width
+        spawned.lastInteractionHeight = height
         interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[interId] = hologramId
+    }
+
+    private fun detachClickInteraction(viewer: ViewerSession, spawned: SpawnedHologram) {
+        val interId = spawned.interactionEntityId ?: return
+        spawned.interactionEntityId = null
+        spawned.lastInteractionWidth = 0f
+        spawned.lastInteractionHeight = 0f
+        interactionTargets[viewer.uuid]?.remove(interId)
+        viewer.untrackEntity(interId)
+        engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(interId))
     }
 
     override fun onInteractEntity(viewer: UUID, entityId: Int) {
@@ -268,6 +281,8 @@ class HologramSurface(
         var lastText: Component,
         var lastLocation: HologramLocation,
         var lastStyle: HologramStyle,
+        var lastInteractionWidth: Float = 0f,
+        var lastInteractionHeight: Float = 0f,
     )
 
     private companion object {
