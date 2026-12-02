@@ -31,6 +31,12 @@ class ProfileDsl(private val id: String, private val placard: Placard) {
     fun permission(node: String): Condition =
         placard.conditions.create("permission", node) ?: Condition { false }
 
+    fun world(name: String): Condition =
+        placard.conditions.create("world", name) ?: Condition { false }
+
+    fun placeholder(expression: String): Condition =
+        placard.conditions.create("placeholder", expression) ?: Condition { false }
+
     fun build(): Profile = DslProfile(id, priority, condition, surfaces.toMap())
 
     private class DslProfile(
