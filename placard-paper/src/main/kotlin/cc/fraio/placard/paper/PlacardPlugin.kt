@@ -227,7 +227,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             override fun execute(viewer: ViewerSession, context: ActionContext) {
                 val payload = context.arguments.trim().removePrefix("/")
                 if (payload.isBlank()) return
-                val cmd = payload.replace("%player%", viewer.name)
+                val cmd = replacePlayerPlaceholders(payload, viewer.name)
                 scheduler.runGlobal {
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd)
                 }
@@ -238,7 +238,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             override fun execute(viewer: ViewerSession, context: ActionContext) {
                 val payload = context.arguments.trim().removePrefix("/")
                 if (payload.isBlank()) return
-                val cmd = payload.replace("%player%", viewer.name)
+                val cmd = replacePlayerPlaceholders(payload, viewer.name)
                 val player = Bukkit.getPlayer(viewer.uuid) ?: return
                 if (Bukkit.isOwnedByCurrentRegion(player)) {
                     player.performCommand(cmd)
@@ -250,6 +250,11 @@ class PlacardPlugin : JavaPlugin(), Listener {
             }
         })
     }
+
+    private fun replacePlayerPlaceholders(input: String, playerName: String): String =
+        input.replace("%player%", playerName)
+            .replace("%player_name%", playerName)
+            .replace("<ph:player_name>", playerName)
 
     private fun detectConflictingPlugins() {
         val suspects = listOf("TAB", "FancyHolograms", "DecentHolograms", "AnimatedScoreboard", "FeatherBoard")

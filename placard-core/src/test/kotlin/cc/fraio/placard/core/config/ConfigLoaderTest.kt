@@ -71,5 +71,6 @@ class ConfigLoaderTest {
         assertEquals(false, loaded.main.legacyAmpersandSupport)
         assertEquals(7, loaded.main.surfaceIntervalsTicks["sidebar"])
         assertEquals(1, loaded.main.surfaceIntervalsTicks["nametag"])
+        assertEquals(1, loaded.main.surfaceIntervalsTicks["bossbar"])
     }
 }

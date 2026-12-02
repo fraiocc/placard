@@ -102,6 +102,7 @@ class ConfigLoader(private val dataDir: Path) {
             if (root.node("update-intervals", "hologram").virtual()) root.node("update-intervals", "hologram").set(2)
             if (root.node("update-intervals", "sidebar").virtual()) root.node("update-intervals", "sidebar").set(1)
             if (root.node("update-intervals", "tablist").virtual()) root.node("update-intervals", "tablist").set(1)
+            if (root.node("update-intervals", "bossbar").virtual()) root.node("update-intervals", "bossbar").set(1)
             runCatching { yamlLoader(file).save(root) }
             schema = 2
         }
