@@ -122,7 +122,8 @@ class BossbarSurface(
 
     private fun resolveProgress(raw: String, ctx: RenderContext): Float {
         val rendered = renderPlain(raw, ctx)
-        val parsed = rendered.replace(',', '.').toFloatOrNull() ?: return 1f
+        val parsed = rendered.replace(',', '.').toFloatOrNull()
+        if (parsed == null || !parsed.isFinite()) return 1f
         val normalized = if (parsed > 1f) parsed / 100f else parsed
         return normalized.coerceIn(0f, 1f)
     }

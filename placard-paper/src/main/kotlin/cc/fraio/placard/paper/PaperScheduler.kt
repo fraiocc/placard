@@ -13,24 +13,29 @@ class PaperScheduler(
 ) : Scheduler {
 
     override fun runPlayer(uuid: UUID, task: () -> Unit) {
+        if (!plugin.isEnabled) return
         val player = Bukkit.getPlayer(uuid) ?: return
         player.scheduler.run(plugin, { _ -> task() }, null)
     }
 
     override fun runGlobal(task: () -> Unit) {
+        if (!plugin.isEnabled) return
         Bukkit.getGlobalRegionScheduler().run(plugin) { _ -> task() }
     }
 
     override fun runAt(world: String, x: Double, y: Double, z: Double, task: () -> Unit) {
+        if (!plugin.isEnabled) return
         val bukkitWorld = Bukkit.getWorld(world) ?: return
         Bukkit.getRegionScheduler().run(plugin, Location(bukkitWorld, x, y, z)) { _ -> task() }
     }
 
     override fun runAsync(task: () -> Unit) {
+        if (!plugin.isEnabled) return
         Bukkit.getAsyncScheduler().runNow(plugin) { _ -> task() }
     }
 
     override fun runPlayerTimer(uuid: UUID, delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask {
+        if (!plugin.isEnabled) return CancelledTask
         val player = Bukkit.getPlayer(uuid) ?: return CancelledTask
         val handle = player.scheduler.runAtFixedRate(
             plugin,
@@ -43,6 +48,7 @@ class PaperScheduler(
     }
 
     override fun runGlobalTimer(delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask {
+        if (!plugin.isEnabled) return CancelledTask
         val handle = Bukkit.getGlobalRegionScheduler().runAtFixedRate(
             plugin,
             { _ -> task() },

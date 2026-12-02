@@ -165,11 +165,12 @@ class PlacardPlugin : JavaPlugin(), Listener {
             engine.placeholders.refreshEntitySnapshots(session)
             viewerTimers.remove(player.uniqueId)?.cancel()
             viewerTimers[player.uniqueId] = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
+                if (!player.isOnline) return@runPlayerTimer
                 capturePlayerSnapshot(player)
                 engine.placeholders.refreshEntitySnapshots(session)
                 val tick = engine.currentTick()
                 for (surface in engine.registeredSurfaces()) {
-                    val interval = engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1
+                    val interval = (engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1).coerceAtLeast(1)
                     val dirty = session.consumeDirty(surface.id)
                     if (dirty || tick % interval == 0L) {
                         runCatching { surface.tick(session) }.onFailure { err ->

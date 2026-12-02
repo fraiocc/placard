@@ -18,7 +18,7 @@ internal class PacketEventsBossBarPackets(
     override fun add(viewer: UUID, spec: BossBarSpec) {
         val packet = WrapperPlayServerBossBar(spec.uuid, WrapperPlayServerBossBar.Action.ADD)
         packet.title = spec.title
-        packet.health = spec.progress.coerceIn(0f, 1f)
+        packet.health = safeProgress(spec.progress)
         packet.color = mapColor(spec.color)
         packet.overlay = mapOverlay(spec.overlay)
         packet.flags = mapFlags(spec.flags)
@@ -37,9 +37,12 @@ internal class PacketEventsBossBarPackets(
 
     override fun updateProgress(viewer: UUID, uuid: UUID, progress: Float) {
         val packet = WrapperPlayServerBossBar(uuid, WrapperPlayServerBossBar.Action.UPDATE_HEALTH)
-        packet.health = progress.coerceIn(0f, 1f)
+        packet.health = safeProgress(progress)
         send(viewer, packet)
     }
+
+    private fun safeProgress(value: Float): Float =
+        if (value.isFinite()) value.coerceIn(0f, 1f) else 1f
 
     override fun updateStyle(viewer: UUID, uuid: UUID, color: BossBarColor, overlay: BossBarOverlay) {
         val packet = WrapperPlayServerBossBar(uuid, WrapperPlayServerBossBar.Action.UPDATE_STYLE)
