@@ -29,6 +29,7 @@ data class MainConfig(
         "sidebar" to 1,
         "tablist" to 1,
         "bossbar" to 1,
+        "belowname" to 1,
     ),
     val colors: MessageColors = MessageColors(),
 )
@@ -103,6 +104,7 @@ class ConfigLoader(private val dataDir: Path) {
             if (root.node("update-intervals", "sidebar").virtual()) root.node("update-intervals", "sidebar").set(1)
             if (root.node("update-intervals", "tablist").virtual()) root.node("update-intervals", "tablist").set(1)
             if (root.node("update-intervals", "bossbar").virtual()) root.node("update-intervals", "bossbar").set(1)
+            if (root.node("update-intervals", "belowname").virtual()) root.node("update-intervals", "belowname").set(1)
             runCatching { yamlLoader(file).save(root) }
             schema = 2
         }
@@ -120,6 +122,7 @@ class ConfigLoader(private val dataDir: Path) {
             "sidebar" to 1,
             "tablist" to 1,
             "bossbar" to 1,
+            "belowname" to 1,
         )
         val intervalsNode = root.node("update-intervals")
         for ((key, child) in intervalsNode.childrenMap()) {
@@ -305,6 +308,7 @@ class ConfigLoader(private val dataDir: Path) {
               sidebar: 1
               tablist: 1
               bossbar: 1
+              belowname: 1
             colors:
               primary: "#ffd23f"
               secondary: "#3ee0d0"

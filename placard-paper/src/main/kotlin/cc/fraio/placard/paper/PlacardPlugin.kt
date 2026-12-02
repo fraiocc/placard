@@ -11,6 +11,7 @@ import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.storage.SqlitePlayerStorage
 import cc.fraio.placard.core.storage.YamlHologramStorage
 import cc.fraio.placard.packets.packetevents.PacketEventsBackend
+import cc.fraio.placard.surface.belowname.BelownameModule
 import cc.fraio.placard.surface.bossbar.BossbarModule
 import cc.fraio.placard.surface.hologram.HologramModule
 import cc.fraio.placard.surface.hologram.HologramSurface
@@ -106,6 +107,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         engine.modules.register(SidebarModule())
         engine.modules.register(TablistModule())
         engine.modules.register(BossbarModule())
+        engine.modules.register(BelownameModule())
         engine.modules.discoverAndEnable(classLoader, initialMain.disabledModules)
 
         when (val res = engine.reload()) {

@@ -248,6 +248,7 @@ class TemplateEngine(
         viewer.markDirty("tablist")
         viewer.markDirty("hologram")
         viewer.markDirty("bossbar")
+        viewer.markDirty("belowname")
     }
 
     private fun appendSegments(

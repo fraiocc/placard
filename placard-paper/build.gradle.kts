@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":placard-surface-sidebar"))
     implementation(project(":placard-surface-tablist"))
     implementation(project(":placard-surface-bossbar"))
+    implementation(project(":placard-surface-belowname"))
 
     compileOnly(libs.paper.api)
     compileOnly(libs.sqlite.jdbc)
