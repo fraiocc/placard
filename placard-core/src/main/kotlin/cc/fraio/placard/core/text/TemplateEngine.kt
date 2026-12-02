@@ -62,8 +62,12 @@ class TemplateEngine(
 
     internal fun renderDynamic(segments: List<TemplateSegment>, context: RenderContext): Component {
         val subject = resolveSubject(context)
-        val evaluated = buildString {
-            appendSegments(segments, context, subject, this)
+        val evaluated = if (segments.size == 1 && segments[0] is TemplateSegment.Literal) {
+            (segments[0] as TemplateSegment.Literal).text
+        } else {
+            buildString {
+                appendSegments(segments, context, subject, this)
+            }
         }
         val resolver = buildResolver(context, subject)
         val pointered = audienceProvider?.invoke(subject)
@@ -144,7 +148,13 @@ class TemplateEngine(
         if (!args.hasNext()) return Tag.selfClosingInserting(Component.empty())
         val id = args.pop().value()
         val anim = animations.get(id) ?: return Tag.selfClosingInserting(Component.empty())
-        val frame = anim.frameAt(context.tick)
+        var frame = anim.frameAt(context.tick)
+        if (legacyAmpersandSupport) {
+            frame = LegacyToMiniMessage.convert(frame)
+        }
+        if (frame.indexOf('%') >= 0) {
+            frame = PERCENT_PLACEHOLDER.replace(frame) { "<ph:${it.groupValues[1]}>" }
+        }
         return Tag.selfClosingInserting(ctx.deserialize(frame))
     }
 
@@ -153,6 +163,7 @@ class TemplateEngine(
         viewer.markDirty("sidebar")
         viewer.markDirty("tablist")
         viewer.markDirty("hologram")
+        viewer.markDirty("bossbar")
     }
 
     private fun appendSegments(
