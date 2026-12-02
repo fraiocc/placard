@@ -16,6 +16,8 @@ update-intervals:
   hologram: 2
   sidebar: 1
   tablist: 1
+  bossbar: 1
+  belowname: 1
 colors:
   primary: "#ffd23f"
   secondary: "#3ee0d0"
@@ -23,7 +25,7 @@ colors:
 ```
 - `schema-version`: Automatically migrated from `1` to `2` on startup.
 - `legacy-ampersand`: Converts legacy `&a` / `&#RRGGBB` codes to MiniMessage before parsing.
-- `disabled-modules`: Module IDs to skip at startup (`nametag`, `hologram`, `sidebar`, `tablist`, or third-party module IDs).
+- `disabled-modules`: Module IDs to skip at startup (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`, or third-party module IDs).
 - `update-intervals`: Tick intervals (`>= 1`) per surface.
 - `colors`: `#RRGGBB` values behind the `<primary>`, `<secondary>` and `<error>` tags used in `lang/*.yml`.
 
@@ -54,7 +56,7 @@ animations:
 Use `<anim:sparkle>` inside any template.
 
 ## `profiles/*.yml`
-Each profile defines `id`, `priority` (higher wins), `condition`, and optional `nametag`, `sidebar`, and `tablist` sections.
+Each profile defines `id`, `priority` (higher wins), `condition`, and optional `nametag`, `belowname`, `sidebar`, `tablist`, and `bossbar` sections.
 
 ### Conditions
 Supported expressions:
@@ -136,6 +138,18 @@ bossbar:
       flags: [] # DARKEN_SCREEN, PLAY_BOSS_MUSIC, CREATE_WORLD_FOG
 ```
 
+### `belowname`
+Displays a per-target score and label below player nametags (`BELOW_NAME` scoreboard slot `2`):
+```yaml
+belowname:
+  enabled: true
+  condition: "true"
+  number: "<ph:health>"
+  text: "<red>HP</red>"
+  fancy-display: "<red><ph:health> ❤</red>" # optional 1.20.3+ ScoreNumberFormat.Fixed
+  # number-format: default # default, blank, or fixed:<template>
+```
+
 ## `holograms/*.yml`
 ```yaml
 id: spawn
@@ -185,7 +199,7 @@ Root command: `/placard` (alias `/plcd`, permission `placard.command`).
 | --- | --- | --- |
 | `/placard reload` | `placard.command.reload` | Validate and reload all configs |
 | `/placard profile <id\|reset>` | `placard.command.profile` | Override or reset your active profile |
-| `/placard toggle <surface>` | `placard.command.toggle` | Toggle a surface (`nametag`, `hologram`, `sidebar`, `tablist`) |
+| `/placard toggle <surface>` | `placard.command.toggle` | Toggle a surface (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`) |
 | `/placard preview <template>` | `placard.command.preview` | Preview a MiniMessage template in chat |
 | `/placard icon list\|preview <alias>` | `placard.command.icon` | List or preview configured icons |
 | `/placard import <source>` | `placard.command.import` | Import configs from `tab`, `featherboard`, `decentholograms`, or `fancyholograms` |
@@ -194,4 +208,4 @@ Root command: `/placard` (alias `/plcd`, permission `placard.command`).
 | `/placard debug` | `placard.command.debug` | Toggle runtime debug mode |
 
 ## Importing From Other Plugins
-Run `/placard import <tab|featherboard|decentholograms|fancyholograms>` to convert existing configs into `profiles/imported_<source>.yml`, `holograms/*.yml`, and `animations.yml` without overwriting `default.yml`. Unsupported features (such as TAB bossbars, belowname/playerlist objectives, custom tab grids, DecentHolograms multi-page/icon lines, or FancyHolograms `ITEM`/`BLOCK` types) are skipped and reported as warnings.
+Run `/placard import <tab|featherboard|decentholograms|fancyholograms>` to convert existing configs into `profiles/imported_<source>.yml`, `holograms/*.yml`, and `animations.yml` without overwriting `default.yml`. Unsupported features (such as TAB playerlist objectives, custom tab grids, DecentHolograms multi-page/icon lines, or FancyHolograms `ITEM`/`BLOCK` types) are skipped and reported as warnings.

@@ -4,7 +4,7 @@ Add `placard-api` as `compileOnly` in your plugin:
 
 ```kotlin
 dependencies {
-    compileOnly("cc.fraio:placard-api:0.3.1")
+    compileOnly("cc.fraio:placard-api:0.6.0")
 }
 ```
 
