@@ -14,6 +14,7 @@ class PaperSkinLookupBackend : SkinLookupBackend {
     }
 
     override fun lookupByName(name: String): SkinProfile? {
+        if (name.isEmpty() || name.length > 16) return null
         val online = Bukkit.getPlayerExact(name)
         if (online != null) {
             return fromProfile(online.playerProfile)

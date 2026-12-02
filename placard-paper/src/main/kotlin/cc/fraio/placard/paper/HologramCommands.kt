@@ -539,7 +539,7 @@ class HologramCommands(
             messages.send(
                 sender,
                 "hologram.info.colors",
-                "background" to "#${Integer.toHexString(s.backgroundColor).uppercase()}",
+                "background" to if (s.backgroundColor == 0) "transparent" else String.format("#%08X", s.backgroundColor),
                 "opacity" to s.textOpacity,
                 "shadow" to s.shadow,
                 "see-through" to s.seeThrough,

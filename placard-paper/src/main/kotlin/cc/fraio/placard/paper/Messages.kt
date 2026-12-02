@@ -43,5 +43,5 @@ class Messages(private val engine: PlacardEngine) {
     }
 
     private fun colorTag(name: String, hex: String): TagResolver =
-        TagResolver.resolver(name, Tag.styling(requireNotNull(TextColor.fromHexString(hex))))
+        TagResolver.resolver(name, Tag.styling(TextColor.fromHexString(hex) ?: TextColor.color(0xFFFFFF)))
 }

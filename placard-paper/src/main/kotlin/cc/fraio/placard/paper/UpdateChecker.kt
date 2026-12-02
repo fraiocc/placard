@@ -44,6 +44,7 @@ class UpdateChecker(
         val latest = latestVersion ?: return
         if (!player.isOp && !player.hasPermission("placard.command.reload")) return
         scheduler.runPlayer(player.uniqueId) {
+            if (!player.isOnline) return@runPlayer
             val download = messages.get("update.download").clickEvent(ClickEvent.openUrl(DOWNLOAD_URL))
             player.sendMessage(
                 messages.get("update.available", "latest" to latest, "current" to currentVersion).append(download),
@@ -64,7 +65,9 @@ class UpdateChecker(
             .use { client -> client.send(request, HttpResponse.BodyHandlers.ofString()) }
         if (response.statusCode() != 200) return null
 
-        val array = JsonParser.parseString(response.body()).asJsonArray
+        val parsed = JsonParser.parseString(response.body())
+        if (!parsed.isJsonArray) return null
+        val array = parsed.asJsonArray
         for (element in array) {
             val obj = element.asJsonObject
             val type = obj.get("version_type")?.asString ?: continue
@@ -93,7 +96,7 @@ class UpdateChecker(
 
         private fun parseSemver(raw: String): List<Int> =
             raw.trim()
-                .removePrefix("v")
+                .trimStart('v', 'V')
                 .substringBefore('-')
                 .substringBefore('+')
                 .split('.')
