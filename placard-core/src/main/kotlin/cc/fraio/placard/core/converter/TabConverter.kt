@@ -22,8 +22,6 @@ class TabConverter : PluginConverter {
         val importedAnimations = importAnimations(sourceDir.resolve("animations.yml"), targetDataDir, warnings)
 
         val unsupportedSections = listOf(
-            "belowname-number" to "TAB belowname-number is not supported in Placard (skipped).",
-            "belowname-objective" to "TAB belowname-objective is not supported in Placard (skipped).",
             "playerlist-objective" to "TAB playerlist-objective is not supported in Placard (skipped).",
             "layout" to "TAB layout is not supported in Placard (skipped).",
             "global-playerlist" to "TAB global-playerlist is not supported in Placard (skipped).",
@@ -53,6 +51,7 @@ class TabConverter : PluginConverter {
         convertSidebar(configRoot, out, warnings)
         convertTablist(configRoot, groupsRoot, out, warnings)
         convertBossbar(configRoot, out, warnings)
+        convertBelowname(configRoot, out, warnings)
 
         ConverterYaml.save(profilePath, out)
         return ConversionResult(
@@ -222,6 +221,32 @@ class TabConverter : PluginConverter {
             target.node("progress").set(convertTabText(bar.node("progress").getString("100") ?: "100", warnings))
             target.node("color").set(convertTabText(bar.node("color").getString("PURPLE") ?: "PURPLE", warnings))
             target.node("overlay").set(convertTabText(bar.node("style").getString("PROGRESS") ?: "PROGRESS", warnings))
+        }
+    }
+
+    private fun convertBelowname(
+        configRoot: ConfigurationNode,
+        out: ConfigurationNode,
+        warnings: MutableList<String>,
+    ) {
+        val bnNode = configRoot.node("belowname-objective").takeIf { !it.virtual() }
+            ?: configRoot.node("belowname-number").takeIf { !it.virtual() }
+            ?: return
+        if (!bnNode.node("enabled").getBoolean(false)) return
+
+        val target = out.node("belowname")
+        target.node("enabled").set(true)
+        val condRaw = bnNode.node("display-condition").getString("") ?: ""
+        target.node("condition").set(convertTabCondition(condRaw, warnings))
+        val number = convertTabText(bnNode.node("number").getString("<ph:health>") ?: "<ph:health>", warnings)
+        val text = convertTabText(bnNode.node("text").getString("<red>HP</red>") ?: "<red>HP</red>", warnings)
+        target.node("number").set(number)
+        target.node("text").set(text)
+        val fancy = bnNode.node("fancy-display-players").string
+            ?: bnNode.node("fancy-display-default").string
+            ?: ""
+        if (fancy.isNotBlank()) {
+            target.node("fancy-display").set(convertTabText(fancy, warnings))
         }
     }
 

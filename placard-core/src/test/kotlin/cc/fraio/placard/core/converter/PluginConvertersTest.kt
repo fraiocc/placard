@@ -76,6 +76,11 @@ class PluginConvertersTest {
                   color: "BLUE"
                   progress: "100"
                   text: "&fWebsite: &bfraio.cc"
+            belowname-objective:
+              enabled: true
+              number: "%health%"
+              text: "&c❤"
+              fancy-display-players: "&c%health% ❤"
             layout:
               enabled: true
             """.trimIndent(),
@@ -113,6 +118,10 @@ class PluginConvertersTest {
         assertEquals("NOTCHED_10", profileNode.node("bossbar", "bars", "ServerInfo", "overlay").string)
         assertEquals("BLUE", profileNode.node("bossbar", "bars", "ServerInfo", "color").string)
         assertEquals("100", profileNode.node("bossbar", "bars", "ServerInfo", "progress").string)
+        assertEquals(true, profileNode.node("belowname", "enabled").getBoolean(false))
+        assertEquals("<ph:health>", profileNode.node("belowname", "number").string)
+        assertEquals("&c❤", profileNode.node("belowname", "text").string)
+        assertEquals("&c<ph:health> ❤", profileNode.node("belowname", "fancy-display").string)
         assertEquals("DISPLAY", profileNode.node("nametag", "mode").string)
         assertEquals("NEVER", profileNode.node("nametag", "collision").string)
         assertEquals("world:world", profileNode.node("sidebar", "boards", "main", "condition").string)
