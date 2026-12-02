@@ -100,8 +100,10 @@ class TablistSurface(
             }
 
             val entries = getSortedEntries(config, tick)
-            val activeUuids = HashSet<UUID>(entries.size * 2)
-            val batchUpdates = mutableListOf<TabPlayerUpdate>()
+            val activeUuids = state.scratchActiveUuids
+            activeUuids.clear()
+            val batchUpdates = state.scratchBatchUpdates
+            batchUpdates.clear()
             val total = entries.size
             val supportsObjects = viewer.capabilities.supportsObjectComponents
 
@@ -157,7 +159,7 @@ class TablistSurface(
             }
 
             if (batchUpdates.isNotEmpty()) {
-                engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, batchUpdates)
+                engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, batchUpdates.toList())
             }
 
             pruneOfflineTargets(viewer, state, activeUuids)
@@ -177,6 +179,9 @@ class TablistSurface(
             return cached.component
         }
         val rendered = engine.templates.compile(format).render(RenderContext(viewer, tick, target.uuid))
+        if (renderedNameCache.size >= MAX_NAME_CACHE_SIZE) {
+            renderedNameCache.clear()
+        }
         renderedNameCache[key] = CachedName(tick, rendered)
         return rendered
     }
@@ -278,5 +283,11 @@ class TablistSurface(
         val lastNames: MutableMap<UUID, Component> = HashMap(),
         val lastOrders: MutableMap<UUID, Int> = HashMap(),
         val lastSortTeams: MutableMap<UUID, String> = HashMap(),
+        val scratchActiveUuids: MutableSet<UUID> = HashSet(),
+        val scratchBatchUpdates: MutableList<TabPlayerUpdate> = ArrayList(),
     )
+
+    private companion object {
+        const val MAX_NAME_CACHE_SIZE = 4096
+    }
 }

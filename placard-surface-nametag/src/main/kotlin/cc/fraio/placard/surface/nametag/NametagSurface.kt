@@ -111,29 +111,36 @@ class NametagSurface(
             val existing = attached[targetEntityId]
             if (existing == null) {
                 spawnAndAttach(viewer, target, config, rendered)
-            } else if (
-                existing.lastText != rendered ||
-                existing.wasSneaking != target.sneaking ||
-                existing.offsetX != config.offsetX ||
-                existing.offsetY != config.offsetY ||
-                existing.offsetZ != config.offsetZ
-            ) {
-                existing.lastText = rendered
-                existing.wasSneaking = target.sneaking
-                existing.offsetX = config.offsetX
-                existing.offsetY = config.offsetY
-                existing.offsetZ = config.offsetZ
-                val opacity: Byte = if (target.sneaking) 100 else -1
-                val meta = DisplayMetadata.textDisplay(
-                    text = rendered,
-                    billboard = BillboardMode.CENTER,
-                    translationX = config.offsetX,
-                    translationY = config.offsetY,
-                    translationZ = config.offsetZ,
-                    textOpacity = opacity,
-                    seeThrough = !target.sneaking,
-                )
-                engine.packetBackend.entities.updateMetadata(viewer.uuid, existing.displayEntityId, meta)
+            } else {
+                val styleChanged = existing.wasSneaking != target.sneaking ||
+                    existing.offsetX != config.offsetX ||
+                    existing.offsetY != config.offsetY ||
+                    existing.offsetZ != config.offsetZ
+                if (styleChanged) {
+                    existing.lastText = rendered
+                    existing.wasSneaking = target.sneaking
+                    existing.offsetX = config.offsetX
+                    existing.offsetY = config.offsetY
+                    existing.offsetZ = config.offsetZ
+                    val opacity: Byte = if (target.sneaking) 100 else -1
+                    val meta = DisplayMetadata.textDisplay(
+                        text = rendered,
+                        billboard = BillboardMode.CENTER,
+                        translationX = config.offsetX,
+                        translationY = config.offsetY,
+                        translationZ = config.offsetZ,
+                        textOpacity = opacity,
+                        seeThrough = !target.sneaking,
+                    )
+                    engine.packetBackend.entities.updateMetadata(viewer.uuid, existing.displayEntityId, meta)
+                } else if (existing.lastText != rendered) {
+                    existing.lastText = rendered
+                    engine.packetBackend.entities.updateMetadata(
+                        viewer.uuid,
+                        existing.displayEntityId,
+                        DisplayMetadata.textOnly(rendered),
+                    )
+                }
             }
         }
     }
