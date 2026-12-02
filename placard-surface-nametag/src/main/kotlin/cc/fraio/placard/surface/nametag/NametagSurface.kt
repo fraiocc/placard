@@ -308,7 +308,8 @@ class NametagSurface(
             lines.map { engine.templates.compile(it).render(ctx) },
         )
         val stable = if (cached != null && cached.component == rendered) cached.component else rendered
-        if (renderedTagCache.size >= MAX_TAG_CACHE_SIZE) {
+        val cap = maxOf(MAX_TAG_CACHE_SIZE, engine.viewers.all().size * 2)
+        if (renderedTagCache.size >= cap) {
             renderedTagCache.clear()
         }
         renderedTagCache[key] = CachedNametag(tick, stable)

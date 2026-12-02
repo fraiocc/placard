@@ -115,7 +115,8 @@ class TemplateEngine(
 
         val rendered = renderDynamic(segments, context)
         val stable = if (prev != null && prev.component == rendered) prev.component else rendered
-        if (cache.size >= MAX_MEMO_VIEWERS) {
+        val cap = maxOf(MAX_MEMO_VIEWERS, allViewers().size * 2)
+        if (cache.size >= cap) {
             cache.clear()
         }
         cache[subject.uuid] = MemoEntry(currentValues, stable)
