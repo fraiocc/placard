@@ -62,13 +62,21 @@ class TemplateEngine(
         templateCache.clear()
     }
 
+    fun evictViewer(uuid: UUID) {
+        for (template in templateCache.values) {
+            if (template is DynamicTemplate) {
+                template.evictViewer(uuid)
+            }
+        }
+    }
+
     internal fun renderMemoized(
         segments: List<TemplateSegment>,
         context: RenderContext,
         plan: MemoPlan,
         cache: ConcurrentHashMap<UUID, MemoEntry>,
     ): Component {
-        if (extraTagResolver != null) {
+        if (extraTagResolver != null && plan.hasExternalTags) {
             return renderDynamic(segments, context)
         }
         val subject = resolveSubject(context)
@@ -129,7 +137,11 @@ class TemplateEngine(
         val phKeys = PH_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         val animIds = ANIM_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         if (phKeys.isEmpty() && animIds.isEmpty()) return null
-        return MemoPlan(phKeys.toTypedArray(), animIds.toTypedArray())
+        return MemoPlan(
+            phKeys = phKeys.toTypedArray(),
+            animIds = animIds.toTypedArray(),
+            hasExternalTags = EXTERNAL_TAG_HINT.containsMatchIn(normalized),
+        )
     }
 
     internal fun renderDynamic(segments: List<TemplateSegment>, context: RenderContext): Component {
@@ -450,6 +462,7 @@ class TemplateEngine(
     internal class MemoPlan(
         val phKeys: Array<String>,
         val animIds: Array<String>,
+        val hasExternalTags: Boolean,
     )
 
     internal class MemoEntry(
@@ -475,6 +488,10 @@ class TemplateEngine(
             } else {
                 engine.renderDynamic(segments, context)
             }
+        }
+
+        fun evictViewer(uuid: UUID) {
+            memoCache?.remove(uuid)
         }
     }
 

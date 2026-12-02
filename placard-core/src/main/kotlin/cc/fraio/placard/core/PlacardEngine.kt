@@ -229,6 +229,7 @@ class PlacardEngine(
             packetBackend.entities.destroy(uuid, tracked)
         }
         placeholders.clearViewer(uuid)
+        templates.evictViewer(uuid)
         return playerStorage.save(
             PlayerSettings(
                 uuid = uuid,
@@ -259,6 +260,7 @@ class PlacardEngine(
                 packetBackend.entities.destroy(viewer.uuid, tracked)
             }
             placeholders.clearViewer(viewer.uuid)
+            templates.evictViewer(viewer.uuid)
             runCatching {
                 playerStorage.saveSync(
                     PlayerSettings(
