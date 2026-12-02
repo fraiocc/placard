@@ -12,6 +12,7 @@ class ViewerSessionImpl(
     override val name: String,
     override val capabilities: ViewerCapabilities,
 ) : ViewerSession {
+    val nameLower: String = name.lowercase()
     @Volatile
     override var activeProfile: Profile? = null
 

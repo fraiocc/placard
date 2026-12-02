@@ -4,15 +4,19 @@ import cc.fraio.placard.api.hologram.HologramDefinition
 import cc.fraio.placard.api.hologram.HologramRegistry
 import cc.fraio.placard.api.hologram.HologramSource
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 class HologramRegistryImpl : HologramRegistry {
     private val holograms = ConcurrentHashMap<String, HologramDefinition>()
+    private val versionCounter = AtomicLong(0L)
 
     @Volatile
     private var snapshot: List<HologramDefinition> = emptyList()
 
     @Volatile
     private var byWorldSnapshot: Map<String, List<HologramDefinition>> = emptyMap()
+
+    fun version(): Long = versionCounter.get()
 
     override fun get(id: String): HologramDefinition? = holograms[id]
 
@@ -47,5 +51,6 @@ class HologramRegistryImpl : HologramRegistry {
         byWorldSnapshot = all
             .filter { it.location != null }
             .groupBy { it.location!!.world.lowercase() }
+        versionCounter.incrementAndGet()
     }
 }

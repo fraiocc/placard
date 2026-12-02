@@ -29,17 +29,17 @@ class HologramSurface(
 ) : Surface, PacketListener {
     override val id: String = "hologram"
 
-    private val spawnedByViewer = ConcurrentHashMap<UUID, ConcurrentHashMap<String, SpawnedHologram>>()
+    private val viewerStates = ConcurrentHashMap<UUID, HologramViewerState>()
     private val interactionTargets = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, String>>()
 
     override fun onViewerJoin(viewer: ViewerSession) {
-        spawnedByViewer.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
         interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
         destroyAllFor(viewer)
-        spawnedByViewer.remove(viewer.uuid)
+        viewerStates.remove(viewer.uuid)
         interactionTargets.remove(viewer.uuid)
     }
 
@@ -49,7 +49,8 @@ class HologramSurface(
 
     override fun tick(viewer: ViewerSession) {
         if (!viewer.capabilities.supportsDisplayEntities) return
-        val viewerMap = spawnedByViewer.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        val viewerState = viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
+        val viewerMap = viewerState.spawned
         if (!viewer.isSurfaceEnabled(id)) {
             if (viewerMap.isNotEmpty()) destroyAllFor(viewer)
             return
@@ -57,7 +58,9 @@ class HologramSurface(
 
         val pos = locationProvider(viewer.uuid) ?: return
         val worldHolograms = engine.holograms.inWorld(pos.world)
+        val registryVersion = engine.holograms.version()
         val tick = engine.currentTick()
+        val ctx = RenderContext(viewer, tick)
 
         for (def in worldHolograms) {
             val loc = def.location ?: continue
@@ -85,7 +88,7 @@ class HologramSurface(
                 viewerMap.remove(def.id)
             }
             val current = viewerMap[def.id]
-            val rendered = renderLines(def, viewer, tick, current)
+            val rendered = renderLines(def, ctx, current)
             if (current == null) {
                 val entityId = engine.packetBackend.nextEntityId()
                 viewer.trackEntity(entityId)
@@ -113,6 +116,7 @@ class HologramSurface(
                     lastRawLines = def.lines,
                     compiledLines = compiled,
                     lastLineComponents = arrayOfNulls(def.lines.size),
+                    allStatic = compiled.all { it.isStatic },
                 )
                 if (def.clickActions.isNotEmpty()) {
                     attachClickInteraction(viewer, def.id, interactionWidth(def), interactionHeight(def))
@@ -152,7 +156,9 @@ class HologramSurface(
             }
         }
 
-        if (viewerMap.size > 0) {
+        if (viewerMap.isNotEmpty() &&
+            (viewerState.lastRegistryVersion != registryVersion || viewerState.lastWorld != pos.world)
+        ) {
             val iterator = viewerMap.entries.iterator()
             while (iterator.hasNext()) {
                 val (holoId, spawned) = iterator.next()
@@ -164,10 +170,12 @@ class HologramSurface(
                 }
             }
         }
+        viewerState.lastRegistryVersion = registryVersion
+        viewerState.lastWorld = pos.world
     }
 
     fun attachClickInteraction(viewer: ViewerSession, hologramId: String, width: Float, height: Float) {
-        val spawned = spawnedByViewer[viewer.uuid]?.get(hologramId) ?: return
+        val spawned = viewerStates[viewer.uuid]?.spawned?.get(hologramId) ?: return
         val def = engine.holograms.get(hologramId) ?: return
         val loc = def.location ?: return
         if (spawned.interactionEntityId != null) return
@@ -237,13 +245,11 @@ class HologramSurface(
 
     private fun renderLines(
         def: HologramDefinition,
-        viewer: ViewerSession,
-        tick: Long,
+        ctx: RenderContext,
         existing: SpawnedHologram?,
     ): Component {
         val rawLines = def.lines
         if (rawLines.isEmpty()) return Component.empty()
-        val ctx = RenderContext(viewer, tick)
         if (existing == null) {
             if (rawLines.size == 1) return engine.templates.compile(rawLines[0]).render(ctx)
             val components = ArrayList<Component>(rawLines.size)
@@ -252,10 +258,15 @@ class HologramSurface(
             }
             return Component.join(JoinConfiguration.newlines(), components)
         }
+        if (existing.lastRawLines === rawLines && existing.allStatic) {
+            return existing.lastText
+        }
         if (existing.lastRawLines !== rawLines && existing.lastRawLines != rawLines) {
             existing.lastRawLines = rawLines
-            existing.compiledLines = Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
+            val compiled = Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
+            existing.compiledLines = compiled
             existing.lastLineComponents = arrayOfNulls(rawLines.size)
+            existing.allStatic = compiled.all { it.isStatic }
         }
         val compiled = existing.compiledLines
         val lastParts = existing.lastLineComponents
@@ -296,7 +307,7 @@ class HologramSurface(
     }
 
     private fun destroyAllFor(viewer: ViewerSession) {
-        val map = spawnedByViewer[viewer.uuid] ?: return
+        val map = viewerStates[viewer.uuid]?.spawned ?: return
         val ids = mutableListOf<Int>()
         for (entry in map.values) {
             ids.add(entry.displayEntityId)
@@ -333,6 +344,12 @@ class HologramSurface(
         alignment = runCatching { TextAlignment.valueOf(style.alignment.uppercase()) }.getOrDefault(TextAlignment.CENTER),
     )
 
+    private class HologramViewerState(
+        val spawned: ConcurrentHashMap<String, SpawnedHologram> = ConcurrentHashMap(),
+        var lastRegistryVersion: Long = -1L,
+        var lastWorld: String = "",
+    )
+
     private class SpawnedHologram(
         val displayEntityId: Int,
         var interactionEntityId: Int?,
@@ -342,6 +359,7 @@ class HologramSurface(
         var lastRawLines: List<String> = emptyList(),
         var compiledLines: Array<Template> = emptyArray(),
         var lastLineComponents: Array<Component?> = emptyArray(),
+        var allStatic: Boolean = false,
         var lastInteractionWidth: Float = 0f,
         var lastInteractionHeight: Float = 0f,
         var lastInteractionTx: Float = 0f,

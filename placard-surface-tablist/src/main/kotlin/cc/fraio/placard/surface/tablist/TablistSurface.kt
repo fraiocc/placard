@@ -6,6 +6,7 @@ import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.viewer.ViewerSessionImpl
 import cc.fraio.placard.core.packet.PacketListener
 import cc.fraio.placard.core.packet.TabPlayerUpdate
 import cc.fraio.placard.core.packet.TeamAction
@@ -14,6 +15,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 class TablistSurface(
     private val engine: PlacardEngine,
@@ -24,18 +26,20 @@ class TablistSurface(
     private val renderedNameCache = ConcurrentHashMap<UUID, CachedName>()
     private val sortedListCache = ConcurrentHashMap<SortCacheKey, CachedOrder>()
     private val renderedBatchCache = ConcurrentHashMap<RenderedBatchKey, CachedRenderedBatch>()
+    private val buildingBatch = AtomicBoolean(false)
+
+    @Volatile
+    private var hotBatch: CachedRenderedBatch? = null
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { TabState() }
-        sortedListCache.clear()
-        renderedBatchCache.clear()
+        invalidateBatchCaches()
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
         val state = states.remove(viewer.uuid)
         renderedNameCache.remove(viewer.uuid)
-        sortedListCache.clear()
-        renderedBatchCache.clear()
+        invalidateBatchCaches()
         if (state != null) {
             synchronized(state) {
                 clearViewerState(viewer, state)
@@ -53,13 +57,17 @@ class TablistSurface(
                 state.lastFooterLines = emptyArray()
             }
         }
-        sortedListCache.clear()
-        renderedBatchCache.clear()
+        invalidateBatchCaches()
         viewer.markDirty(id)
     }
 
     fun clearCaches() {
         renderedNameCache.clear()
+        invalidateBatchCaches()
+    }
+
+    private fun invalidateBatchCaches() {
+        hotBatch = null
         sortedListCache.clear()
         renderedBatchCache.clear()
     }
@@ -234,36 +242,87 @@ class TablistSurface(
         supportsObjects: Boolean,
         tick: Long,
     ): CachedRenderedBatch {
+        val hot = hotBatch
+        if (hot != null && hot.matches(config, supportsObjects)) {
+            if (hot.tick == tick) return hot
+            if (!buildingBatch.compareAndSet(false, true)) {
+                return hot
+            }
+            return try {
+                val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, hot)
+                hotBatch = rebuilt
+                renderedBatchCache[RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)] = rebuilt
+                rebuilt
+            } finally {
+                buildingBatch.set(false)
+            }
+        }
+
         val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
         val fast = renderedBatchCache[key]
         if (fast != null && fast.tick == tick) {
+            hotBatch = fast
             return fast
+        }
+        if (fast != null && !buildingBatch.compareAndSet(false, true)) {
+            return fast
+        }
+        if (fast != null) {
+            return try {
+                val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, fast)
+                renderedBatchCache[key] = rebuilt
+                hotBatch = rebuilt
+                rebuilt
+            } finally {
+                buildingBatch.set(false)
+            }
         }
         if (renderedBatchCache.size >= 64) {
             renderedBatchCache.clear()
         }
-        return renderedBatchCache.compute(key) { _, existing ->
+        val created = renderedBatchCache.compute(key) { _, existing ->
             if (existing != null && existing.tick == tick) {
                 return@compute existing
             }
-            val entries = getSortedEntries(config, tick)
-            val compiledFormat = engine.templates.compile(config.playerFormat)
-            val cacheCap = maxOf(MIN_NAME_CACHE_SIZE, entries.size * 2)
-            val names = ArrayList<Component>(entries.size)
-            for (target in entries) {
-                names.add(getRenderedPlayerName(viewer, target, config.playerFormat, compiledFormat, supportsObjects, tick, cacheCap))
-            }
-            if (existing != null && existing.sortMode == config.sortMode && sameBatchContent(existing, entries, names)) {
-                existing.tick = tick
-                existing
-            } else {
-                val indexByUuid = HashMap<UUID, Int>(entries.size * 2)
-                for (i in entries.indices) {
-                    indexByUuid[entries[i].uuid] = i
-                }
-                CachedRenderedBatch(tick, config.sortMode, entries, names, indexByUuid)
-            }
+            buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
         }!!
+        hotBatch = created
+        return created
+    }
+
+    private fun buildRenderedBatch(
+        viewer: ViewerSession,
+        config: TablistConfig,
+        supportsObjects: Boolean,
+        tick: Long,
+        existing: CachedRenderedBatch?,
+    ): CachedRenderedBatch {
+        val entries = getSortedEntries(config, tick)
+        val compiledFormat = engine.templates.compile(config.playerFormat)
+        val cacheCap = maxOf(MIN_NAME_CACHE_SIZE, entries.size * 2)
+        val names = ArrayList<Component>(entries.size)
+        for (target in entries) {
+            names.add(getRenderedPlayerName(viewer, target, config.playerFormat, compiledFormat, supportsObjects, tick, cacheCap))
+        }
+        return if (existing != null && existing.sortMode == config.sortMode && sameBatchContent(existing, entries, names)) {
+            existing.tick = tick
+            existing
+        } else {
+            val indexByUuid = HashMap<UUID, Int>(entries.size * 2)
+            for (i in entries.indices) {
+                indexByUuid[entries[i].uuid] = i
+            }
+            CachedRenderedBatch(
+                tick = tick,
+                sortMode = config.sortMode,
+                sortPlaceholder = config.sortPlaceholder,
+                format = config.playerFormat,
+                supportsObjects = supportsObjects,
+                entries = entries,
+                names = names,
+                indexByUuid = indexByUuid,
+            )
+        }
     }
 
     private fun sameBatchContent(
@@ -317,19 +376,22 @@ class TablistSurface(
         return sorted
     }
 
+    private fun lowerNameOf(session: ViewerSession): String =
+        (session as? ViewerSessionImpl)?.nameLower ?: session.name.lowercase()
+
     private fun sortEntries(all: Collection<ViewerSession>, config: TablistConfig): List<ViewerSession> =
         when (config.sortMode) {
             TabSortMode.NONE -> all.toList()
             TabSortMode.ALPHABETICAL -> {
                 val indexed = ArrayList<Pair<ViewerSession, String>>(all.size)
-                for (session in all) indexed.add(session to session.name.lowercase())
+                for (session in all) indexed.add(session to lowerNameOf(session))
                 indexed.sortBy { it.second }
                 indexed.map { it.first }
             }
             TabSortMode.PROFILE_PRIORITY -> {
                 val indexed = ArrayList<Triple<ViewerSession, Int, String>>(all.size)
                 for (session in all) {
-                    indexed.add(Triple(session, session.activeProfile?.priority ?: 0, session.name.lowercase()))
+                    indexed.add(Triple(session, session.activeProfile?.priority ?: 0, lowerNameOf(session)))
                 }
                 indexed.sortWith(compareByDescending<Triple<ViewerSession, Int, String>> { it.second }.thenBy { it.third })
                 indexed.map { it.first }
@@ -339,7 +401,7 @@ class TablistSurface(
                 val scored = ArrayList<ScoredEntry>(all.size)
                 for (session in all) {
                     val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-                    scored.add(ScoredEntry(session, score, session.name.lowercase()))
+                    scored.add(ScoredEntry(session, score, lowerNameOf(session)))
                 }
                 scored.sortWith(
                     compareByDescending<ScoredEntry> { it.score }
@@ -460,10 +522,18 @@ class TablistSurface(
     private class CachedRenderedBatch(
         @Volatile var tick: Long,
         val sortMode: TabSortMode,
+        val sortPlaceholder: String,
+        val format: String,
+        val supportsObjects: Boolean,
         val entries: List<ViewerSession>,
         val names: List<Component>,
         val indexByUuid: Map<UUID, Int>,
     ) {
+        fun matches(config: TablistConfig, supportsObjects: Boolean): Boolean =
+            this.supportsObjects == supportsObjects &&
+                this.sortMode == config.sortMode &&
+                (this.format === config.playerFormat || this.format == config.playerFormat) &&
+                (this.sortPlaceholder === config.sortPlaceholder || this.sortPlaceholder == config.sortPlaceholder)
         @Volatile
         private var cachedFullWithOrder: List<TabPlayerUpdate>? = null
 
