@@ -17,8 +17,8 @@ import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.`object`.ObjectContents
 import net.kyori.adventure.text.`object`.PlayerHeadObjectContents
-import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class TemplateEngine(
     private val icons: IconRegistryImpl,
@@ -36,25 +36,25 @@ class TemplateEngine(
 ) {
     private val miniMessage: MiniMessage = MiniMessage.miniMessage()
 
-    private val templateCache: MutableMap<String, Template> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, Template>(128, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Template>?): Boolean =
-                size > maxCacheSize
-        },
-    )
+    private val maxCacheSize: Int = maxCacheSize.coerceAtLeast(16)
+    private val templateCache = ConcurrentHashMap<String, Template>(128)
 
-    fun compile(raw: String): Template =
-        templateCache.getOrPut(raw) {
-            var normalized = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
-            normalized = PERCENT_PLACEHOLDER.replace(normalized) { "<ph:${it.groupValues[1]}>" }
-            val hasDynamic = DYNAMIC_HINT.containsMatchIn(normalized) ||
-                (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(normalized))
-            if (!hasDynamic) {
-                StaticTemplate(raw, miniMessage.deserialize(normalized))
-            } else {
-                DynamicTemplate(raw, parseSegments(normalized), this)
-            }
+    fun compile(raw: String): Template {
+        templateCache[raw]?.let { return it }
+        var normalized = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
+        normalized = PERCENT_PLACEHOLDER.replace(normalized) { "<ph:${it.groupValues[1]}>" }
+        val hasDynamic = DYNAMIC_HINT.containsMatchIn(normalized) ||
+            (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(normalized))
+        val compiled = if (!hasDynamic) {
+            StaticTemplate(raw, miniMessage.deserialize(normalized))
+        } else {
+            DynamicTemplate(raw, parseSegments(normalized), this)
         }
+        if (templateCache.size >= maxCacheSize) {
+            templateCache.clear()
+        }
+        return templateCache.putIfAbsent(raw, compiled) ?: compiled
+    }
 
     fun clearCache() {
         templateCache.clear()

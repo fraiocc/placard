@@ -213,11 +213,21 @@ class PlacardCommands(
                             messages.send(sender, "import.unknown", "source" to sourceId, "available" to ConverterRegistry.ids().joinToString(", "))
                             return@executes Command.SINGLE_SUCCESS
                         }
-                        val pluginsDir = plugin.dataFolder.toPath().parent
+                        val pluginsDir = plugin.dataFolder.toPath().toAbsolutePath().parent
+                        if (pluginsDir == null) {
+                            messages.send(sender, "import.failed", "source" to converter.pluginFolderName)
+                            return@executes Command.SINGLE_SUCCESS
+                        }
                         val sourceDir = pluginsDir.resolve(converter.pluginFolderName)
                         messages.send(sender, "import.started", "source" to converter.pluginFolderName)
                         engine.scheduler.runAsync {
-                            val result = converter.convert(sourceDir, engine.dataDir)
+                            val result = runCatching { converter.convert(sourceDir, engine.dataDir) }.getOrElse { err ->
+                                engine.logger.log(Level.WARNING, "Failed to import from ${converter.pluginFolderName}", err)
+                                cc.fraio.placard.core.converter.ConversionResult(
+                                    source = converter.id,
+                                    errors = listOf(err.message ?: err::class.simpleName.orEmpty()),
+                                )
+                            }
                             val deliver: () -> Unit = {
                                 if (result.errors.isNotEmpty()) {
                                     messages.send(sender, "import.failed", "source" to converter.pluginFolderName)

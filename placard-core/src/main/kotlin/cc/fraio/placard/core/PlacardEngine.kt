@@ -210,7 +210,7 @@ class PlacardEngine(
                         session.setSurfaceEnabled(surfaceId, false)
                     }
                     reevaluateProfile(session)
-                    for (surface in surfaces.values) {
+                    for (surface in surfaceSnapshot) {
                         surface.onViewerJoin(session)
                     }
                     onReady(session)
@@ -221,7 +221,7 @@ class PlacardEngine(
 
     fun handleViewerQuit(uuid: UUID): CompletableFuture<Void> {
         val session = viewers.remove(uuid) ?: return CompletableFuture.completedFuture(null)
-        for (surface in surfaces.values) {
+        for (surface in surfaceSnapshot) {
             surface.onViewerQuit(session)
         }
         val tracked = session.drainTrackedEntities()
@@ -242,7 +242,7 @@ class PlacardEngine(
         val next: Profile? = profiles.selectFor(viewer, viewer.profileOverride)
         if (force || viewer.activeProfile !== next) {
             viewer.activeProfile = next
-            for (surface in surfaces.values) {
+            for (surface in surfaceSnapshot) {
                 surface.onProfileChange(viewer, next)
             }
         }
@@ -251,7 +251,7 @@ class PlacardEngine(
     fun shutdown() {
         for (viewer in viewers.all()) {
             val session = viewers.remove(viewer.uuid) ?: continue
-            for (surface in surfaces.values) {
+            for (surface in surfaceSnapshot) {
                 surface.onViewerQuit(session)
             }
             val tracked = session.drainTrackedEntities()

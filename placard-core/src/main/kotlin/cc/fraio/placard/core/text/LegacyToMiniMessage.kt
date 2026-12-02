@@ -33,20 +33,25 @@ object LegacyToMiniMessage {
     fun convert(input: String): String {
         if (input.indexOf('&') < 0 && input.indexOf('§') < 0) return input
 
-        var result = HEX_AMPERSAND.replace(input) { "<#${it.groupValues[1]}>" }
-        result = HEX_SPIGOT.replace(result) { match ->
-            val raw = match.value
-            val hex = buildString(6) {
-                for (i in 3 until raw.length step 2) {
-                    append(raw[i])
-                }
-            }
-            "<#$hex>"
+        var result = if (input.contains("&#")) {
+            HEX_AMPERSAND.replace(input) { "<#${it.groupValues[1]}>" }
+        } else {
+            input
         }
-        result = LEGACY_CODE.replace(result) { match ->
+        if (result.contains("&x", ignoreCase = true) || result.contains("§x", ignoreCase = true)) {
+            result = HEX_SPIGOT.replace(result) { match ->
+                val raw = match.value
+                val hex = buildString(6) {
+                    for (i in 3 until raw.length step 2) {
+                        append(raw[i])
+                    }
+                }
+                "<#$hex>"
+            }
+        }
+        return LEGACY_CODE.replace(result) { match ->
             val code = match.groupValues[1][0].lowercaseChar()
             CODE_MAP[code] ?: match.value
         }
-        return result
     }
 }

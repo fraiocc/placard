@@ -51,20 +51,12 @@ class BossbarSurface(
                 return
             }
 
-            val visibleBars = config.bars.filter { it.condition.evaluate(viewer) }
-            val visibleIds = visibleBars.mapTo(HashSet(visibleBars.size)) { it.id }
-
-            val iterator = state.activeBars.entries.iterator()
-            while (iterator.hasNext()) {
-                val (barId, active) = iterator.next()
-                if (barId !in visibleIds) {
-                    engine.packetBackend.bossbars.remove(viewer.uuid, active.uuid)
-                    iterator.remove()
-                }
-            }
-
+            state.scratchVisibleIds.clear()
             val ctx = RenderContext(viewer, engine.currentTick())
-            for (bar in visibleBars) {
+            for (bar in config.bars) {
+                if (!bar.condition.evaluate(viewer)) continue
+                state.scratchVisibleIds.add(bar.id)
+
                 val title = engine.templates.compile(bar.text).render(ctx)
                 val progress = resolveProgress(bar.progress, ctx)
                 val color = resolveColor(bar.color, ctx)
@@ -103,6 +95,17 @@ class BossbarSurface(
                     if (existing.lastFlags != flags) {
                         existing.lastFlags = flags
                         engine.packetBackend.bossbars.updateFlags(viewer.uuid, existing.uuid, flags)
+                    }
+                }
+            }
+
+            if (state.activeBars.size > state.scratchVisibleIds.size) {
+                val iterator = state.activeBars.entries.iterator()
+                while (iterator.hasNext()) {
+                    val (barId, active) = iterator.next()
+                    if (barId !in state.scratchVisibleIds) {
+                        engine.packetBackend.bossbars.remove(viewer.uuid, active.uuid)
+                        iterator.remove()
                     }
                 }
             }
@@ -155,6 +158,7 @@ class BossbarSurface(
 
     private class BossbarState {
         val activeBars: MutableMap<String, ActiveBarState> = LinkedHashMap()
+        val scratchVisibleIds: MutableSet<String> = HashSet()
     }
 
     private class ActiveBarState(
