@@ -147,5 +147,6 @@ interface PacketListener {
     fun onPassengersSet(viewer: UUID, vehicleId: Int, passengerIds: IntArray) {}
     fun onInteractEntity(viewer: UUID, entityId: Int) {}
     fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {}
+    fun onExternalBelowNameConflict(viewer: UUID, pluginHint: String?) {}
     fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {}
 }

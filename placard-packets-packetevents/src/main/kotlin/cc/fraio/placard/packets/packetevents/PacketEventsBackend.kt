@@ -70,8 +70,9 @@ class PacketEventsBackend : PacketBackend {
                             }
                             PacketType.Play.Server.DISPLAY_SCOREBOARD -> {
                                 val packet = WrapperPlayServerDisplayScoreboard(event)
-                                if (packet.position == 1) {
-                                    listeners.forEach { it.onExternalScoreboardConflict(uuid, packet.scoreName) }
+                                when (packet.position) {
+                                    1 -> listeners.forEach { it.onExternalScoreboardConflict(uuid, packet.scoreName) }
+                                    2 -> listeners.forEach { it.onExternalBelowNameConflict(uuid, packet.scoreName) }
                                 }
                             }
                             PacketType.Play.Server.PLAYER_INFO_UPDATE -> {
