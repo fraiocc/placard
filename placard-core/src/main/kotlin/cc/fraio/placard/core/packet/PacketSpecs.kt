@@ -108,6 +108,39 @@ data class TabPlayerUpdate(
     val updateListOrder: Boolean = false,
 )
 
+enum class BossBarColor {
+    PINK,
+    BLUE,
+    RED,
+    GREEN,
+    YELLOW,
+    PURPLE,
+    WHITE,
+}
+
+enum class BossBarOverlay {
+    PROGRESS,
+    NOTCHED_6,
+    NOTCHED_10,
+    NOTCHED_12,
+    NOTCHED_20,
+}
+
+enum class BossBarFlag {
+    DARKEN_SCREEN,
+    PLAY_BOSS_MUSIC,
+    CREATE_WORLD_FOG,
+}
+
+data class BossBarSpec(
+    val uuid: UUID,
+    val title: Component,
+    val progress: Float,
+    val color: BossBarColor,
+    val overlay: BossBarOverlay,
+    val flags: Set<BossBarFlag> = emptySet(),
+)
+
 interface PacketListener {
     fun onEntitySpawn(viewer: UUID, entityId: Int, entityUuid: UUID) {}
     fun onEntitiesDestroy(viewer: UUID, entityIds: IntArray) {}

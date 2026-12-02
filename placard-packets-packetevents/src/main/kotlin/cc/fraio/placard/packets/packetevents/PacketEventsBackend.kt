@@ -2,6 +2,7 @@ package cc.fraio.placard.packets.packetevents
 
 import cc.fraio.placard.api.viewer.ViewerCapabilities
 import cc.fraio.placard.core.packet.AttributePackets
+import cc.fraio.placard.core.packet.BossBarPackets
 import cc.fraio.placard.core.packet.EntityPackets
 import cc.fraio.placard.core.packet.PacketBackend
 import cc.fraio.placard.core.packet.PacketListener
@@ -39,6 +40,7 @@ class PacketEventsBackend : PacketBackend {
     override val scoreboard: ScoreboardPackets = PacketEventsScoreboardPackets(::send)
     override val tab: TabPackets = PacketEventsTabPackets(::send)
     override val attributes: AttributePackets = PacketEventsAttributePackets(::send)
+    override val bossbars: BossBarPackets = PacketEventsBossBarPackets(::send)
 
     fun isAvailable(): Boolean =
         runCatching { PacketEvents.getAPI() != null }.getOrDefault(false)

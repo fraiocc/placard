@@ -8,6 +8,7 @@ interface PacketBackend {
     val scoreboard: ScoreboardPackets
     val tab: TabPackets
     val attributes: AttributePackets
+    val bossbars: BossBarPackets
 
     fun nextEntityId(): Int
     fun registerListener(listener: PacketListener)
@@ -37,4 +38,13 @@ interface TabPackets {
 
 interface AttributePackets {
     fun sendEntityAttribute(viewer: UUID, entityId: Int, attributeKey: String, value: Double)
+}
+
+interface BossBarPackets {
+    fun add(viewer: UUID, spec: BossBarSpec)
+    fun remove(viewer: UUID, uuid: UUID)
+    fun updateTitle(viewer: UUID, uuid: UUID, title: Component)
+    fun updateProgress(viewer: UUID, uuid: UUID, progress: Float)
+    fun updateStyle(viewer: UUID, uuid: UUID, color: BossBarColor, overlay: BossBarOverlay)
+    fun updateFlags(viewer: UUID, uuid: UUID, flags: Set<BossBarFlag>)
 }
