@@ -48,7 +48,9 @@ class TemplateEngine(
         val compiled = if (!hasDynamic) {
             StaticTemplate(raw, miniMessage.deserialize(normalized))
         } else {
-            DynamicTemplate(raw, parseSegments(normalized), this)
+            val segments = parseSegments(normalized)
+            val memoPlan = buildMemoPlan(normalized, segments)
+            DynamicTemplate(raw, segments, this, memoPlan)
         }
         if (templateCache.size >= maxCacheSize) {
             templateCache.clear()
@@ -58,6 +60,75 @@ class TemplateEngine(
 
     fun clearCache() {
         templateCache.clear()
+    }
+
+    internal fun renderMemoized(
+        segments: List<TemplateSegment>,
+        context: RenderContext,
+        plan: MemoPlan,
+        cache: ConcurrentHashMap<UUID, MemoEntry>,
+    ): Component {
+        if (extraTagResolver != null) {
+            return renderDynamic(segments, context)
+        }
+        val subject = resolveSubject(context)
+        val total = plan.phKeys.size + plan.animIds.size
+        val prev = cache[subject.uuid]
+        if (prev != null && prev.values.size == total) {
+            var unchanged = true
+            var idx = 0
+            for (phKey in plan.phKeys) {
+                val resolved = placeholders.resolve(subject, phKey)?.text
+                if (prev.values[idx] != resolved) {
+                    unchanged = false
+                    break
+                }
+                idx++
+            }
+            if (unchanged) {
+                for (animId in plan.animIds) {
+                    val frame = animations.get(animId)?.frameAt(context.tick)
+                    if (frame != null && (frame.contains("<ph") || frame.contains('%'))) {
+                        unchanged = false
+                        break
+                    }
+                    if (prev.values[idx] != frame) {
+                        unchanged = false
+                        break
+                    }
+                    idx++
+                }
+            }
+            if (unchanged) {
+                return prev.component
+            }
+        }
+
+        val currentValues = arrayOfNulls<String>(total)
+        var idx = 0
+        for (phKey in plan.phKeys) {
+            currentValues[idx++] = placeholders.resolve(subject, phKey)?.text
+        }
+        for (animId in plan.animIds) {
+            currentValues[idx++] = animations.get(animId)?.frameAt(context.tick)
+        }
+
+        val rendered = renderDynamic(segments, context)
+        val stable = if (prev != null && prev.component == rendered) prev.component else rendered
+        if (cache.size >= MAX_MEMO_VIEWERS) {
+            cache.clear()
+        }
+        cache[subject.uuid] = MemoEntry(currentValues, stable)
+        return stable
+    }
+
+    private fun buildMemoPlan(normalized: String, segments: List<TemplateSegment>): MemoPlan? {
+        if (segments.size != 1 || segments[0] !is TemplateSegment.Literal) return null
+        if (normalized.contains("<icon:")) return null
+        val phKeys = PH_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
+        val animIds = ANIM_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
+        if (phKeys.isEmpty() && animIds.isEmpty()) return null
+        return MemoPlan(phKeys.toTypedArray(), animIds.toTypedArray())
     }
 
     internal fun renderDynamic(segments: List<TemplateSegment>, context: RenderContext): Component {
@@ -375,16 +446,39 @@ class TemplateEngine(
         override fun render(context: RenderContext): Component = cached
     }
 
+    internal class MemoPlan(
+        val phKeys: Array<String>,
+        val animIds: Array<String>,
+    )
+
+    internal class MemoEntry(
+        val values: Array<String?>,
+        val component: Component,
+    )
+
     private class DynamicTemplate(
         override val raw: String,
         private val segments: List<TemplateSegment>,
         private val engine: TemplateEngine,
+        private val memoPlan: MemoPlan?,
     ) : Template {
+        private val memoCache: ConcurrentHashMap<UUID, MemoEntry>? =
+            if (memoPlan != null) ConcurrentHashMap(32) else null
+
         override val isStatic: Boolean = false
-        override fun render(context: RenderContext): Component = engine.renderDynamic(segments, context)
+        override fun render(context: RenderContext): Component {
+            val plan = memoPlan
+            val cache = memoCache
+            return if (plan != null && cache != null) {
+                engine.renderMemoized(segments, context, plan, cache)
+            } else {
+                engine.renderDynamic(segments, context)
+            }
+        }
     }
 
     private companion object {
+        const val MAX_MEMO_VIEWERS = 2048
         const val COND_OPEN = "<cond:"
         const val COND_CLOSE = "</cond>"
         const val FALLBACK_OPEN = "<fallback>"
@@ -393,5 +487,7 @@ class TemplateEngine(
         val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)")
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val INLINE_PH = Regex("^<ph:([^>]+)>$")
+        val PH_TAG_REGEX = Regex("<ph(?:_raw)?:([^>]+)>")
+        val ANIM_TAG_REGEX = Regex("<anim:([^>]+)>")
     }
 }
