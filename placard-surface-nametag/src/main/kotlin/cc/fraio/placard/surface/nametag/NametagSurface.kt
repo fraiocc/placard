@@ -9,10 +9,7 @@ import cc.fraio.placard.core.packet.BillboardMode
 import cc.fraio.placard.core.packet.DisplayEntitySpec
 import cc.fraio.placard.core.packet.DisplayKind
 import cc.fraio.placard.core.packet.DisplayMetadata
-import cc.fraio.placard.core.packet.NameTagVisibility
 import cc.fraio.placard.core.packet.PacketListener
-import cc.fraio.placard.core.packet.TeamAction
-import cc.fraio.placard.core.packet.TeamSpec
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import org.bukkit.Bukkit
@@ -43,9 +40,8 @@ class NametagSurface(
     private val trackedTargets = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, UUID>>()
     private val attachedTags = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, AttachedNametag>>()
     private val realPassengers = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, IntArray>>()
-    private val hiddenTeams = ConcurrentHashMap<UUID, MutableSet<String>>()
-    private val teamStates = ConcurrentHashMap<UUID, ConcurrentHashMap<String, TeamRenderState>>()
     private val renderedTagCache = ConcurrentHashMap<UUID, CachedNametag>()
+    private val teams = NametagTeams(engine)
 
     private fun viewerLock(uuid: UUID): Any = viewerLocks.computeIfAbsent(uuid) { Any() }
 
@@ -54,8 +50,7 @@ class NametagSurface(
             trackedTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
             attachedTags.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
             realPassengers.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
-            hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
-            teamStates.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+            teams.initViewer(viewer.uuid)
         }
     }
 
@@ -66,8 +61,7 @@ class NametagSurface(
             trackedTargets.remove(viewer.uuid)
             attachedTags.remove(viewer.uuid)
             realPassengers.remove(viewer.uuid)
-            hiddenTeams.remove(viewer.uuid)
-            teamStates.remove(viewer.uuid)
+            teams.removeViewer(viewer.uuid)
         }
         renderedTagCache.remove(viewer.uuid)
     }
@@ -92,8 +86,8 @@ class NametagSurface(
         val config = viewer.activeProfile?.surfaceConfig(id) as? NametagConfig ?: NametagConfig()
         val tracked = trackedTargets[viewer.uuid] ?: return
         val attached = attachedTags[viewer.uuid] ?: return
-        val viewerTeams = hiddenTeams[viewer.uuid]
-        val viewerTeamStates = teamStates[viewer.uuid]
+        val hasDisplayTeams = teams.hasActiveDisplayTeams(viewer.uuid)
+        val hasAnyTeams = teams.hasAnyTeams(viewer.uuid)
         val tick = engine.currentTick()
         val isDisplayMode = config.mode != NametagMode.TEAM && viewer.capabilities.supportsDisplayEntities
 
@@ -102,20 +96,18 @@ class NametagSurface(
             val target = targetLookup(targetUuid)
             if (target == null || target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
                 attached.remove(targetEntityId)?.let { destroyTag(viewer, targetEntityId, it) }
-                if (!viewerTeamStates.isNullOrEmpty()) {
-                    removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, displayTeamName(targetEntityId))
+                if (hasDisplayTeams) {
+                    teams.removeDisplayTeam(viewer.uuid, targetEntityId)
                 }
-                if (target == null && !viewerTeams.isNullOrEmpty()) {
-                    removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, hideTeamName(targetEntityId))
+                if (target == null && hasAnyTeams) {
+                    teams.removeHideTeam(viewer.uuid, targetEntityId)
                 }
                 continue
             }
 
             if (!isDisplayMode) {
                 attached.remove(targetEntityId)?.let { destroyTag(viewer, targetEntityId, it) }
-                if (!viewerTeams.isNullOrEmpty() &&
-                    removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, hideTeamName(target.entityId))
-                ) {
+                if (hasAnyTeams && teams.removeHideTeam(viewer.uuid, target.entityId)) {
                     if (viewer.capabilities.supportsNameTagDistanceAttribute) {
                         engine.packetBackend.attributes.sendEntityAttribute(
                             viewer.uuid,
@@ -125,17 +117,17 @@ class NametagSurface(
                         )
                     }
                 }
-                updateTeamMode(viewer, target, config, tick)
+                teams.updateTeamMode(viewer, target, config, tick)
                 continue
             }
 
-            if (!viewerTeamStates.isNullOrEmpty()) {
-                removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, displayTeamName(target.entityId))
+            if (hasDisplayTeams) {
+                teams.removeDisplayTeam(viewer.uuid, target.entityId)
             }
             val existing = attached[targetEntityId]
             val rendered = renderLines(config.lines, viewer, targetUuid, tick)
             if (existing == null) {
-                ensureVanillaTagHidden(viewer, target)
+                teams.ensureVanillaTagHidden(viewer, target)
                 spawnAndAttach(viewer, target, config, rendered)
             } else {
                 val styleChanged = existing.wasSneaking != target.sneaking ||
@@ -194,8 +186,6 @@ class NametagSurface(
                 val currentTracked = trackedTargets[viewer] ?: return@runPlayer
                 val attached = attachedTags[viewer]
                 val passengers = realPassengers[viewer]
-                val teams = hiddenTeams[viewer]
-                val states = teamStates[viewer]
                 val toDestroy = mutableListOf<Int>()
 
                 for (eid in copy) {
@@ -205,8 +195,7 @@ class NametagSurface(
                         toDestroy.add(tag.displayEntityId)
                         engine.viewers.get(viewer)?.untrackEntity(tag.displayEntityId)
                     }
-                    removeTeamIfPresent(viewer, teams, states, hideTeamName(eid))
-                    removeTeamIfPresent(viewer, teams, states, displayTeamName(eid))
+                    teams.removeAllForEntity(viewer, eid)
                 }
                 if (toDestroy.isNotEmpty()) {
                     engine.packetBackend.entities.destroy(viewer, toDestroy.toIntArray())
@@ -272,63 +261,6 @@ class NametagSurface(
         engine.packetBackend.entities.setPassengers(viewer.uuid, target.entityId, currentReal + displayId)
     }
 
-    private fun ensureVanillaTagHidden(viewer: ViewerSession, target: TargetPlayerState) {
-        val teamName = hideTeamName(target.entityId)
-        val teams = hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
-        if (teams.add(teamName)) {
-            engine.packetBackend.scoreboard.sendTeam(
-                viewer.uuid,
-                TeamSpec(
-                    name = teamName,
-                    action = TeamAction.CREATE,
-                    visibility = NameTagVisibility.NEVER,
-                    entries = listOf(target.name),
-                ),
-            )
-            if (viewer.capabilities.supportsNameTagDistanceAttribute) {
-                engine.packetBackend.attributes.sendEntityAttribute(
-                    viewer.uuid,
-                    target.entityId,
-                    "minecraft:name_tag_distance",
-                    0.0,
-                )
-            }
-        }
-    }
-
-    private fun updateTeamMode(
-        viewer: ViewerSession,
-        target: TargetPlayerState,
-        config: NametagConfig,
-        tick: Long,
-    ) {
-        val teamName = displayTeamName(target.entityId)
-        val teams = hiddenTeams.computeIfAbsent(viewer.uuid) { ConcurrentHashMap.newKeySet() }
-        val ctx = RenderContext(viewer, tick, target.uuid)
-        val prefix = engine.templates.compile(config.prefix).render(ctx)
-        val suffix = engine.templates.compile(config.suffix).render(ctx)
-        val nextState = TeamRenderState(prefix, suffix, config.collision)
-        val statesForViewer = teamStates.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
-
-        val created = teams.add(teamName)
-        if (!created && statesForViewer[teamName] == nextState) return
-        statesForViewer[teamName] = nextState
-
-        val action = if (created) TeamAction.CREATE else TeamAction.UPDATE
-        engine.packetBackend.scoreboard.sendTeam(
-            viewer.uuid,
-            TeamSpec(
-                name = teamName,
-                action = action,
-                prefix = prefix,
-                suffix = suffix,
-                visibility = NameTagVisibility.ALWAYS,
-                collision = config.collision,
-                entries = if (action == TeamAction.CREATE) listOf(target.name) else emptyList(),
-            ),
-        )
-    }
-
     private fun renderLines(lines: List<String>, viewer: ViewerSession, targetUuid: UUID, tick: Long): Component {
         if (lines.isEmpty()) return Component.empty()
         val supportsObjects = viewer.capabilities.supportsObjectComponents
@@ -360,27 +292,6 @@ class NametagSurface(
         return stable
     }
 
-    private fun hideTeamName(entityId: Int): String = "plcd_h_${entityId.toUInt().toString(16)}"
-
-    private fun displayTeamName(entityId: Int): String = "plcd_t_${entityId.toUInt().toString(16)}"
-
-    private fun removeTeamIfPresent(
-        viewer: UUID,
-        teams: MutableSet<String>?,
-        states: MutableMap<String, TeamRenderState>?,
-        teamName: String,
-    ): Boolean {
-        states?.remove(teamName)
-        if (teams?.remove(teamName) == true) {
-            engine.packetBackend.scoreboard.sendTeam(
-                viewer,
-                TeamSpec(name = teamName, action = TeamAction.REMOVE),
-            )
-            return true
-        }
-        return false
-    }
-
     private fun destroyTag(viewer: ViewerSession, targetEntityId: Int, tag: AttachedNametag) {
         viewer.untrackEntity(tag.displayEntityId)
         engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(tag.displayEntityId))
@@ -398,34 +309,8 @@ class NametagSurface(
             attached.clear()
             engine.packetBackend.entities.destroy(viewer.uuid, ids)
         }
-        val teams = hiddenTeams[viewer.uuid]
-        if (teams != null) {
-            for (teamName in teams) {
-                engine.packetBackend.scoreboard.sendTeam(
-                    viewer.uuid,
-                    TeamSpec(name = teamName, action = TeamAction.REMOVE),
-                )
-            }
-            teams.clear()
-        }
-        if (viewer.capabilities.supportsNameTagDistanceAttribute) {
-            trackedTargets[viewer.uuid]?.keys?.forEach { targetEntityId ->
-                engine.packetBackend.attributes.sendEntityAttribute(
-                    viewer.uuid,
-                    targetEntityId,
-                    "minecraft:name_tag_distance",
-                    64.0,
-                )
-            }
-        }
-        teamStates[viewer.uuid]?.clear()
+        teams.cleanupViewer(viewer, trackedTargets[viewer.uuid]?.keys)
     }
-
-    private data class TeamRenderState(
-        val prefix: Component,
-        val suffix: Component,
-        val collision: cc.fraio.placard.core.packet.CollisionRule,
-    )
 
     private class AttachedNametag(
         val displayEntityId: Int,
