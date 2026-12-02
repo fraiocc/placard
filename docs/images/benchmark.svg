@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="860" viewBox="0 0 880 860" aria-label="Placard benchmark: 6.6x faster at 500 viewers and 232 MB heap at 5,000 viewers" style="--bg:#0e1118;--card:#151a24;--line:#222836;--ink:#edeff5;--mute:#8a92a5;--before:#3b4254;--after:#7f9eff;--over:#e86f68">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="860" viewBox="0 0 880 860" aria-label="Placard benchmark: 12.6x faster at 500 viewers (8.63 ms) and 36.03 ms / 123 MB heap at 5,000 viewers" style="--bg:#0e1118;--card:#151a24;--line:#222836;--ink:#edeff5;--mute:#8a92a5;--before:#3b4254;--after:#7f9eff;--over:#e86f68">
   <title>Placard Folia Performance Benchmark</title>
   <style>
     text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;fill:var(--ink);font-variant-numeric:tabular-nums}
@@ -19,7 +19,7 @@
   <rect x="646" y="44" width="10" height="10" rx="3" fill="var(--before)"/>
   <text x="662" y="53" font-size="12" class="m">v0.5.2 (before)</text>
   <rect x="768" y="44" width="10" height="10" rx="3" fill="var(--after)"/>
-  <text x="784" y="53" font-size="12" class="s">v0.5.3 (after)</text>
+  <text x="784" y="53" font-size="12" class="s">v0.5.4 (after)</text>
 
   <path stroke="var(--line)" d="M40 106h800"/>
 
@@ -34,12 +34,12 @@
     <path fill="var(--before)" d="M150 184h200v16H150z"/>
     <path fill="var(--over)" d="M350 184h233.8v16H350z"/>
   </g>
-  <rect x="150" y="208" width="66.2" height="16" rx="8" fill="var(--after)"/>
+  <rect x="150" y="208" width="34.5" height="16" rx="8" fill="var(--after)"/>
   <path stroke="var(--ink)" stroke-opacity=".45" stroke-dasharray="3 3" d="M350 172v60"/>
   <text x="356" y="178" font-size="11" class="m halo">50 ms tick budget</text>
   <text x="593.8" y="197" font-size="12" class="m">108.46 ms <tspan class="o s">over budget</tspan></text>
-  <text x="226.2" y="221" font-size="12" class="s halo">16.54 ms · 33.1% of budget</text>
-  <text x="840" y="220" font-size="38" font-weight="800" letter-spacing="-1" text-anchor="end" class="a">6.6×</text>
+  <text x="194.5" y="221" font-size="12" class="s halo">8.63 ms · 17.3% of budget</text>
+  <text x="840" y="220" font-size="38" font-weight="800" letter-spacing="-1" text-anchor="end" class="a">12.6×</text>
   <text x="840" y="238" font-size="11.5" class="m" text-anchor="end">faster</text>
 
   <text x="40" y="288" font-size="14" class="s">Packets</text>
@@ -70,37 +70,37 @@
   <text x="40" y="443" font-size="14" class="s">Tablist</text>
   <rect x="150" y="422" width="498.4" height="13" rx="6.5" fill="var(--before)"/>
   <text x="656.4" y="433" font-size="12" class="m">293.2 ms</text>
-  <rect x="150" y="440" width="41.8" height="13" rx="6.5" fill="var(--after)"/>
-  <text x="199.8" y="451" font-size="12" class="s">24.6 ms</text>
-  <text x="840" y="445" font-size="17" font-weight="700" text-anchor="end" class="a">11.9×</text>
+  <rect x="150" y="440" width="13.6" height="13" rx="6.5" fill="var(--after)"/>
+  <text x="171.6" y="451" font-size="12" class="s">8.0 ms</text>
+  <text x="840" y="445" font-size="17" font-weight="700" text-anchor="end" class="a">36.5×</text>
 
   <text x="40" y="491" font-size="14" class="s">Nametag</text>
   <rect x="150" y="470" width="346.1" height="13" rx="6.5" fill="var(--before)"/>
   <text x="504.1" y="481" font-size="12" class="m">203.6 ms</text>
-  <rect x="150" y="488" width="49.1" height="13" rx="6.5" fill="var(--after)"/>
-  <text x="207.1" y="499" font-size="12" class="s">28.9 ms</text>
-  <text x="840" y="493" font-size="17" font-weight="700" text-anchor="end" class="a">7.1×</text>
+  <rect x="150" y="488" width="21.9" height="13" rx="6.5" fill="var(--after)"/>
+  <text x="179.9" y="499" font-size="12" class="s">12.9 ms</text>
+  <text x="840" y="493" font-size="17" font-weight="700" text-anchor="end" class="a">15.8×</text>
 
   <text x="40" y="539" font-size="14" class="s">Sidebar</text>
   <rect x="150" y="518" width="181.7" height="13" rx="6.5" fill="var(--before)"/>
   <text x="339.7" y="529" font-size="12" class="m">106.9 ms</text>
-  <rect x="150" y="536" width="48.4" height="13" rx="6.5" fill="var(--after)"/>
-  <text x="206.4" y="547" font-size="12" class="s">28.5 ms</text>
-  <text x="840" y="541" font-size="17" font-weight="700" text-anchor="end" class="a">3.8×</text>
+  <rect x="150" y="536" width="33.3" height="13" rx="6.5" fill="var(--after)"/>
+  <text x="191.3" y="547" font-size="12" class="s">19.6 ms</text>
+  <text x="840" y="541" font-size="17" font-weight="700" text-anchor="end" class="a">5.5×</text>
 
   <text x="40" y="587" font-size="14" class="s">Hologram</text>
   <rect x="150" y="566" width="152.2" height="13" rx="6.5" fill="var(--before)"/>
   <text x="310.1" y="577" font-size="12" class="m">89.5 ms</text>
-  <rect x="150" y="584" width="22.6" height="13" rx="6.5" fill="var(--after)"/>
-  <text x="180.6" y="595" font-size="12" class="s">13.3 ms</text>
-  <text x="840" y="589" font-size="17" font-weight="700" text-anchor="end" class="a">6.7×</text>
+  <rect x="150" y="584" width="18.0" height="13" rx="6.5" fill="var(--after)"/>
+  <text x="176.0" y="595" font-size="12" class="s">10.6 ms</text>
+  <text x="840" y="589" font-size="17" font-weight="700" text-anchor="end" class="a">8.5×</text>
 
   <text x="40" y="635" font-size="14" class="s">Bossbar</text>
   <rect x="150" y="614" width="52.4" height="13" rx="6.5" fill="var(--before)"/>
   <text x="210.4" y="625" font-size="12" class="m">30.8 ms</text>
-  <rect x="150" y="632" width="15.6" height="13" rx="6.5" fill="var(--after)"/>
-  <text x="173.6" y="643" font-size="12" class="s">9.2 ms</text>
-  <text x="840" y="637" font-size="17" font-weight="700" text-anchor="end" class="a">3.3×</text>
+  <rect x="150" y="632" width="8.0" height="13" rx="4" fill="var(--after)"/>
+  <text x="166.0" y="643" font-size="12" class="s">3.1 ms</text>
+  <text x="840" y="637" font-size="17" font-weight="700" text-anchor="end" class="a">10.0×</text>
 
   <path stroke="var(--line)" d="M40 698h800"/>
 
@@ -109,14 +109,14 @@
   <text x="40" y="746" font-size="12" class="m">16 Folia region threads · 50,000 tracked nametags · 5,000-player placeholder-sorted tablist</text>
 
   <rect x="40" y="764" width="254" height="68" rx="10" fill="var(--card)"/>
-  <text x="56" y="793" font-size="22" font-weight="800" class="a">232 MB</text>
-  <text x="152" y="792" font-size="12" class="o s">v0.5.2: OOM</text>
-  <text x="56" y="816" font-size="12" class="m">O(N) shared tablist batching</text>
+  <text x="56" y="793" font-size="22" font-weight="800" class="a">123 MB</text>
+  <text x="150" y="792" font-size="12" class="o s">v0.5.2: OOM</text>
+  <text x="56" y="816" font-size="12" class="m">24.6 KB/player · O(N) batching</text>
 
   <rect x="313" y="764" width="254" height="68" rx="10" fill="var(--card)"/>
-  <text x="329" y="793" font-size="22" font-weight="800" class="a">74.50 ms</text>
-  <text x="444" y="792" font-size="12" class="m">14.9 µs/player</text>
-  <text x="329" y="816" font-size="12" class="m">Avg 5,000-viewer wall tick (20 Hz)</text>
+  <text x="329" y="793" font-size="22" font-weight="800" class="a">36.03 ms</text>
+  <text x="444" y="792" font-size="12" class="m">7.2 µs/player</text>
+  <text x="329" y="816" font-size="12" class="m">72.1% of 50 ms budget (20 Hz)</text>
 
   <rect x="586" y="764" width="254" height="68" rx="10" fill="var(--card)"/>
   <text x="602" y="793" font-size="22" font-weight="800" class="a">0 errors</text>
