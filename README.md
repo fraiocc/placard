@@ -37,6 +37,14 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
 - **Zero NMS / Reflection.** All packets go through a clean `PacketBackend` SPI backed by external PacketEvents `2.14.0+`. A single Java 21 bytecode jar runs on both `1.21.11` (Java 21) and `26.x` (Java 25+).
 - **Lightweight jar.** `PlacardPluginLoader` downloads runtime libraries (`kotlin-stdlib`, `configurate-yaml`, `sqlite-jdbc`) automatically via Paper's library loader.
 
+## Performance
+
+Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-viewer** stress test (16 region threads) with all 5 surfaces ticking at `interval = 1` (20 Hz):
+
+<p align="center">
+  <img src="docs/images/benchmark.svg" alt="Placard Folia Benchmark" width="880">
+</p>
+
 ## Installation
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
