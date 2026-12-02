@@ -79,7 +79,7 @@ class BossbarSurface(
                     )
                     state.activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags)
                 } else {
-                    if (existing.lastTitle != title) {
+                    if (existing.lastTitle !== title && existing.lastTitle != title) {
                         existing.lastTitle = title
                         engine.packetBackend.bossbars.updateTitle(viewer.uuid, existing.uuid, title)
                     }

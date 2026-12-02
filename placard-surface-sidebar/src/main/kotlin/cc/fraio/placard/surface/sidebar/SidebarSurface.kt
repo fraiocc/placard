@@ -75,7 +75,11 @@ class SidebarSurface(
 
             val ctx = RenderContext(viewer, engine.currentTick())
             val renderedTitle = engine.templates.compile(board.title).render(ctx)
-            val renderedLines = board.lines.take(MAX_LINES).map { engine.templates.compile(it).render(ctx) }
+            val lineCount = minOf(board.lines.size, MAX_LINES)
+            val renderedLines = ArrayList<Component>(lineCount)
+            for (i in 0 until lineCount) {
+                renderedLines.add(engine.templates.compile(board.lines[i]).render(ctx))
+            }
             val numberFormat = resolveNumberFormat(board.numberFormat, viewer, ctx)
 
             if (!state.created) {
@@ -89,7 +93,8 @@ class SidebarSurface(
                 state.lastTitle = renderedTitle
                 state.lastNumberFormat = numberFormat
             } else {
-                if (state.lastTitle != renderedTitle || state.lastNumberFormat != numberFormat) {
+                val titleChanged = state.lastTitle !== renderedTitle && state.lastTitle != renderedTitle
+                if (titleChanged || state.lastNumberFormat != numberFormat) {
                     state.lastTitle = renderedTitle
                     state.lastNumberFormat = numberFormat
                     engine.packetBackend.scoreboard.sendObjective(
@@ -109,7 +114,7 @@ class SidebarSurface(
             for (i in renderedLines.indices) {
                 val lineComp = renderedLines[i]
                 val prev = state.lastLines.getOrNull(i)
-                if (formatChanged || prev != lineComp) {
+                if (formatChanged || (prev !== lineComp && prev != lineComp)) {
                     engine.packetBackend.scoreboard.sendScore(
                         viewer.uuid,
                         ScoreSpec(

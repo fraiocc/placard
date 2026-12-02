@@ -55,11 +55,10 @@ class HologramSurface(
         }
 
         val pos = locationProvider(viewer.uuid) ?: return
-        val activeIds = mutableSetOf<String>()
+        val allHolograms = engine.holograms.all()
         val tick = engine.currentTick()
 
-        for (def in engine.holograms.all()) {
-            activeIds.add(def.id)
+        for (def in allHolograms) {
             val loc = def.location ?: continue
             val existing = viewerMap[def.id]
 
@@ -121,7 +120,7 @@ class HologramSurface(
                         current.displayEntityId,
                         buildMetadata(rendered, def.style),
                     )
-                } else if (current.lastText != rendered) {
+                } else if (current.lastText !== rendered && current.lastText != rendered) {
                     current.lastText = rendered
                     engine.packetBackend.entities.updateMetadata(
                         viewer.uuid,
@@ -147,9 +146,15 @@ class HologramSurface(
             }
         }
 
-        val staleKeys = viewerMap.keys.filter { it !in activeIds }
-        for (stale in staleKeys) {
-            viewerMap.remove(stale)?.let { destroySingle(viewer, it) }
+        if (viewerMap.size > 0) {
+            val iterator = viewerMap.entries.iterator()
+            while (iterator.hasNext()) {
+                val (holoId, spawned) = iterator.next()
+                if (engine.holograms.get(holoId) == null) {
+                    iterator.remove()
+                    destroySingle(viewer, spawned)
+                }
+            }
         }
     }
 

@@ -22,16 +22,19 @@ class TablistSurface(
     private val states = ConcurrentHashMap<UUID, TabState>()
     private val renderedNameCache = ConcurrentHashMap<FormatCacheKey, CachedName>()
     private val sortedListCache = ConcurrentHashMap<SortCacheKey, CachedOrder>()
+    private val renderedBatchCache = ConcurrentHashMap<RenderedBatchKey, CachedRenderedBatch>()
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { TabState() }
         sortedListCache.clear()
+        renderedBatchCache.clear()
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
         val state = states.remove(viewer.uuid)
         renderedNameCache.keys.removeIf { it.targetUuid == viewer.uuid }
         sortedListCache.clear()
+        renderedBatchCache.clear()
         if (state != null) {
             synchronized(state) {
                 clearViewerState(viewer, state)
@@ -47,17 +50,20 @@ class TablistSurface(
             }
         }
         sortedListCache.clear()
+        renderedBatchCache.clear()
         viewer.markDirty(id)
     }
 
     fun clearCaches() {
         renderedNameCache.clear()
         sortedListCache.clear()
+        renderedBatchCache.clear()
     }
 
     override fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {
         val state = states[viewer] ?: return
         synchronized(state) {
+            state.lastBatch = null
             for (target in targets) {
                 state.lastNames.remove(target)
                 state.lastOrders.remove(target)
@@ -99,19 +105,26 @@ class TablistSurface(
                 state.lastSortTeams.clear()
             }
 
-            val entries = getSortedEntries(config, tick)
+            val supportsObjects = viewer.capabilities.supportsObjectComponents
+            val batch = getRenderedBatch(viewer, config, supportsObjects, tick)
+            if (state.lastBatch === batch) {
+                return
+            }
+            val entries = batch.entries
+            val names = batch.names
             val activeUuids = state.scratchActiveUuids
             activeUuids.clear()
             val batchUpdates = state.scratchBatchUpdates
             batchUpdates.clear()
             val total = entries.size
-            val supportsObjects = viewer.capabilities.supportsObjectComponents
 
-            for ((index, target) in entries.withIndex()) {
+            for (index in entries.indices) {
+                val target = entries[index]
                 activeUuids.add(target.uuid)
-                val displayName = getRenderedPlayerName(viewer, target, config.playerFormat, supportsObjects, tick)
+                val displayName = names[index]
 
-                val nameChanged = state.lastNames[target.uuid] != displayName
+                val prevName = state.lastNames[target.uuid]
+                val nameChanged = prevName !== displayName && prevName != displayName
                 if (nameChanged) {
                     state.lastNames[target.uuid] = displayName
                 }
@@ -163,7 +176,53 @@ class TablistSurface(
             }
 
             pruneOfflineTargets(viewer, state, activeUuids)
+            state.lastBatch = batch
         }
+    }
+
+    private fun getRenderedBatch(
+        viewer: ViewerSession,
+        config: TablistConfig,
+        supportsObjects: Boolean,
+        tick: Long,
+    ): CachedRenderedBatch {
+        val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
+        val fast = renderedBatchCache[key]
+        if (fast != null && fast.tick == tick) {
+            return fast
+        }
+        if (renderedBatchCache.size >= 64) {
+            renderedBatchCache.clear()
+        }
+        return renderedBatchCache.compute(key) { _, existing ->
+            if (existing != null && existing.tick == tick) {
+                return@compute existing
+            }
+            val entries = getSortedEntries(config, tick)
+            val names = ArrayList<Component>(entries.size)
+            for (target in entries) {
+                names.add(getRenderedPlayerName(viewer, target, config.playerFormat, supportsObjects, tick))
+            }
+            if (existing != null && sameBatchContent(existing, entries, names)) {
+                existing.tick = tick
+                existing
+            } else {
+                CachedRenderedBatch(tick, entries, names)
+            }
+        }!!
+    }
+
+    private fun sameBatchContent(
+        existing: CachedRenderedBatch,
+        entries: List<ViewerSession>,
+        names: List<Component>,
+    ): Boolean {
+        if (existing.entries.size != entries.size) return false
+        for (i in entries.indices) {
+            if (existing.entries[i].uuid != entries[i].uuid) return false
+            if (existing.names[i] !== names[i] && existing.names[i] != names[i]) return false
+        }
+        return true
     }
 
     private fun getRenderedPlayerName(
@@ -179,11 +238,12 @@ class TablistSurface(
             return cached.component
         }
         val rendered = engine.templates.compile(format).render(RenderContext(viewer, tick, target.uuid))
+        val stableComponent = if (cached != null && cached.component == rendered) cached.component else rendered
         if (renderedNameCache.size >= MAX_NAME_CACHE_SIZE) {
             renderedNameCache.clear()
         }
-        renderedNameCache[key] = CachedName(tick, rendered)
-        return rendered
+        renderedNameCache[key] = CachedName(tick, stableComponent)
+        return stableComponent
     }
 
     private fun getSortedEntries(config: TablistConfig, tick: Long): List<ViewerSession> {
@@ -219,6 +279,9 @@ class TablistSurface(
         }
 
     private fun pruneOfflineTargets(viewer: ViewerSession, state: TabState, activeUuids: Set<UUID>) {
+        if (state.lastNames.size == activeUuids.size && state.lastOrders.size <= activeUuids.size && state.lastSortTeams.isEmpty()) {
+            return
+        }
         state.lastNames.keys.removeIf { it !in activeUuids }
         state.lastOrders.keys.removeIf { it !in activeUuids }
         val staleTeams = state.lastSortTeams.entries.filter { it.key !in activeUuids }
@@ -240,6 +303,7 @@ class TablistSurface(
     }
 
     private fun clearViewerState(viewer: ViewerSession, state: TabState) {
+        state.lastBatch = null
         if (state.lastHeader != null || state.lastFooter != null) {
             state.lastHeader = null
             state.lastFooter = null
@@ -277,9 +341,23 @@ class TablistSurface(
 
     private class CachedOrder(val tick: Long, val entries: List<ViewerSession>)
 
+    private data class RenderedBatchKey(
+        val sortMode: TabSortMode,
+        val sortPlaceholder: String,
+        val format: String,
+        val supportsObjects: Boolean,
+    )
+
+    private class CachedRenderedBatch(
+        @Volatile var tick: Long,
+        val entries: List<ViewerSession>,
+        val names: List<Component>,
+    )
+
     private class TabState(
         var lastHeader: Component? = null,
         var lastFooter: Component? = null,
+        var lastBatch: CachedRenderedBatch? = null,
         val lastNames: MutableMap<UUID, Component> = HashMap(),
         val lastOrders: MutableMap<UUID, Int> = HashMap(),
         val lastSortTeams: MutableMap<UUID, String> = HashMap(),
