@@ -77,7 +77,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             },
         )
 
-        BuiltinPlaceholders.registerAll(engine.placeholders)
+        BuiltinPlaceholders.registerAll(engine.placeholders, playerSnapshots::get)
         engine.placeholders.isSameRegion = { viewer ->
             Bukkit.getPlayer(viewer.uuid)?.let(Bukkit::isOwnedByCurrentRegion) ?: false
         }

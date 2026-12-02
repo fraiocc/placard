@@ -5,12 +5,18 @@ import cc.fraio.placard.api.placeholder.PlaceholderValue
 import cc.fraio.placard.api.placeholder.ThreadAffinity
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
+import cc.fraio.placard.surface.nametag.TargetPlayerState
 import org.bukkit.Bukkit
 import org.bukkit.attribute.Attribute
+import java.util.UUID
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 object BuiltinPlaceholders {
-    fun registerAll(registry: PlaceholderRegistryImpl) {
+    fun registerAll(
+        registry: PlaceholderRegistryImpl,
+        snapshotLookup: (UUID) -> TargetPlayerState? = { null },
+    ) {
         registry.register(provider("player_name", ThreadAffinity.ANY) { viewer, _ ->
             PlaceholderValue(viewer.name)
         })
@@ -27,8 +33,10 @@ object BuiltinPlaceholders {
             val ping = Bukkit.getPlayer(viewer.uuid)?.ping ?: 0
             PlaceholderValue(ping.toString())
         })
-        registry.register(provider("world", ThreadAffinity.ENTITY) { viewer, _ ->
-            val world = Bukkit.getPlayer(viewer.uuid)?.world?.name ?: ""
+        registry.register(provider("world", ThreadAffinity.ANY) { viewer, _ ->
+            val world = snapshotLookup(viewer.uuid)?.world
+                ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.world?.name
+                ?: ""
             PlaceholderValue(world)
         })
         registry.register(provider("health", ThreadAffinity.ENTITY) { viewer, _ ->
@@ -44,16 +52,22 @@ object BuiltinPlaceholders {
             val lvl = Bukkit.getPlayer(viewer.uuid)?.level ?: 0
             PlaceholderValue(lvl.toString())
         })
-        registry.register(provider("x", ThreadAffinity.ENTITY) { viewer, _ ->
-            val x = Bukkit.getPlayer(viewer.uuid)?.location?.blockX ?: 0
+        registry.register(provider("x", ThreadAffinity.ANY) { viewer, _ ->
+            val x = snapshotLookup(viewer.uuid)?.let { floor(it.x).toInt() }
+                ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location?.blockX
+                ?: 0
             PlaceholderValue(x.toString())
         })
-        registry.register(provider("y", ThreadAffinity.ENTITY) { viewer, _ ->
-            val y = Bukkit.getPlayer(viewer.uuid)?.location?.blockY ?: 0
+        registry.register(provider("y", ThreadAffinity.ANY) { viewer, _ ->
+            val y = snapshotLookup(viewer.uuid)?.let { floor(it.y).toInt() }
+                ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location?.blockY
+                ?: 0
             PlaceholderValue(y.toString())
         })
-        registry.register(provider("z", ThreadAffinity.ENTITY) { viewer, _ ->
-            val z = Bukkit.getPlayer(viewer.uuid)?.location?.blockZ ?: 0
+        registry.register(provider("z", ThreadAffinity.ANY) { viewer, _ ->
+            val z = snapshotLookup(viewer.uuid)?.let { floor(it.z).toInt() }
+                ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location?.blockZ
+                ?: 0
             PlaceholderValue(z.toString())
         })
     }
