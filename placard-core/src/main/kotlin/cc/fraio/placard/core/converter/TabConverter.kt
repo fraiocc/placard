@@ -22,7 +22,6 @@ class TabConverter : PluginConverter {
         val importedAnimations = importAnimations(sourceDir.resolve("animations.yml"), targetDataDir, warnings)
 
         val unsupportedSections = listOf(
-            "bossbar" to "TAB bossbar is not supported in Placard (skipped).",
             "belowname-number" to "TAB belowname-number is not supported in Placard (skipped).",
             "belowname-objective" to "TAB belowname-objective is not supported in Placard (skipped).",
             "playerlist-objective" to "TAB playerlist-objective is not supported in Placard (skipped).",
@@ -53,6 +52,7 @@ class TabConverter : PluginConverter {
         convertNametag(configRoot, groupsRoot, out, warnings)
         convertSidebar(configRoot, out, warnings)
         convertTablist(configRoot, groupsRoot, out, warnings)
+        convertBossbar(configRoot, out, warnings)
 
         ConverterYaml.save(profilePath, out)
         return ConversionResult(
@@ -192,6 +192,36 @@ class TabConverter : PluginConverter {
             }
             firstUpper.isNotEmpty() -> tablist.node("sort-mode").set("ALPHABETICAL")
             else -> tablist.node("sort-mode").set("NONE")
+        }
+    }
+
+    private fun convertBossbar(
+        configRoot: ConfigurationNode,
+        out: ConfigurationNode,
+        warnings: MutableList<String>,
+    ) {
+        val bbNode = configRoot.node("bossbar")
+        if (!bbNode.node("enabled").getBoolean(false)) return
+
+        val barsNode = bbNode.node("bars")
+        if (barsNode.virtual() || !barsNode.isMap) return
+
+        val outBars = out.node("bossbar", "bars")
+        var priority = barsNode.childrenMap().size
+        for ((key, bar) in barsNode.childrenMap()) {
+            val barId = ConverterYaml.sanitizeId(key.toString())
+            if (bar.node("announcement-bar").getBoolean(false)) {
+                warnings += "TAB bossbar '$barId' is an announcement-bar; timed announcements are not supported in Placard (skipped)."
+                continue
+            }
+            val target = outBars.node(barId)
+            target.node("priority").set(priority--)
+            val condRaw = bar.node("display-condition").getString("") ?: ""
+            target.node("condition").set(convertTabCondition(condRaw, warnings))
+            target.node("text").set(convertTabText(bar.node("text").getString("") ?: "", warnings))
+            target.node("progress").set(convertTabText(bar.node("progress").getString("100") ?: "100", warnings))
+            target.node("color").set(convertTabText(bar.node("color").getString("PURPLE") ?: "PURPLE", warnings))
+            target.node("overlay").set(convertTabText(bar.node("style").getString("PROGRESS") ?: "PROGRESS", warnings))
         }
     }
 

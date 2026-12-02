@@ -36,7 +36,7 @@ class PluginConvertersTest {
         Logger.getAnonymousLogger(),
     ).loadAll().join()
     @Test
-    fun `converts TAB config, groups, and animations and warns on bossbar`(@TempDir tempDir: Path) {
+    fun `converts TAB config, groups, animations, and bossbars`(@TempDir tempDir: Path) {
         val tabDir = tempDir.resolve("TAB")
         val targetDir = tempDir.resolve("Placard")
         Files.createDirectories(tabDir)
@@ -70,6 +70,12 @@ class PluginConvertersTest {
                     - "&7Ping: %ping%ms | TPS: %tps% | RAM: %memory-used-gb%"
             bossbar:
               enabled: true
+              bars:
+                ServerInfo:
+                  style: "NOTCHED_10"
+                  color: "BLUE"
+                  progress: "100"
+                  text: "&fWebsite: &bfraio.cc"
             layout:
               enabled: true
             """.trimIndent(),
@@ -98,12 +104,15 @@ class PluginConvertersTest {
         assertTrue(result.errors.isEmpty())
         assertEquals(listOf("imported_tab"), result.importedProfiles)
         assertEquals(1, result.importedAnimations)
-        assertTrue(result.warnings.any { it.contains("bossbar", ignoreCase = true) })
         assertTrue(result.warnings.any { it.contains("layout", ignoreCase = true) })
         assertTrue(result.warnings.any { it.contains("%tps%", ignoreCase = true) })
         assertTrue(result.warnings.any { it.contains("%memory-used-gb%", ignoreCase = true) })
 
         val profileNode = ConverterYaml.load(targetDir.resolve("profiles/imported_tab.yml"))
+        assertEquals("&fWebsite: &bfraio.cc", profileNode.node("bossbar", "bars", "ServerInfo", "text").string)
+        assertEquals("NOTCHED_10", profileNode.node("bossbar", "bars", "ServerInfo", "overlay").string)
+        assertEquals("BLUE", profileNode.node("bossbar", "bars", "ServerInfo", "color").string)
+        assertEquals("100", profileNode.node("bossbar", "bars", "ServerInfo", "progress").string)
         assertEquals("DISPLAY", profileNode.node("nametag", "mode").string)
         assertEquals("NEVER", profileNode.node("nametag", "collision").string)
         assertEquals("world:world", profileNode.node("sidebar", "boards", "main", "condition").string)

@@ -22,11 +22,12 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
 
 ## Features
 
-- **Four packet-based surfaces.**
+- **Five packet-based surfaces.**
   - **Nametags** (`DISPLAY` & `TEAM`): Multi-line virtual `text_display` passengers with merged passenger lists, `name_tag_distance` support on `26.2+`, collision rules, sneak hiding, and per-target placeholder rendering.
   - **Holograms**: Distance-hysteresis `text_display` holograms with full styling (`billboard`, `alignment`, `scale`, `translation`, `background-color`, `text-opacity`, `line-width`, `shadow`, `see-through`) and virtual `Interaction` click targets.
   - **Sidebar**: Flicker-free component lines (up to 15), multi-board condition selection, `ScoreNumberFormat` (`blank`, `default`, `fixed:<template>`), and automatic resync against external scoreboard conflicts.
   - **Tablist**: Diffed header/footer, per-viewer display names, `UPDATE_LIST_ORDER` sorting (`NONE`, `ALPHABETICAL`, `PROFILE_PRIORITY`, `PLACEHOLDER`), single-packet batching, `O(N)` per-tick caching, and `ADD_PLAYER` re-apply hooks.
+  - **Bossbar**: Multi-bar per-profile boss bars with condition filtering, dynamic templated `text`, `progress`, `color`, and `overlay`, flags, and minimal per-field packet diffing.
 - **MiniMessage + Object Components (`1.21.9+`).** Built-in `<icon:alias>` for atlas `<sprite>` and player `<head>` components with automatic `<fallback>` for older clients, `<anim:id>` frame animations, `<cond:expr>...</cond>` inline conditionals, `%placeholder%` shorthand, and optional legacy `&`/`&#RRGGBB` conversion.
 - **Per-viewer profiles & conditions.** Prioritized YAML profiles (`profiles/*.yml`) using boolean expressions (`permission:`, `world:`, `placeholder:` with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in SQLite.
 - **Live in-game hologram editor.** Create, edit lines, adjust every `text_display` style property, move, teleport, and remove holograms with full Brigadier tab completion (`/placard hologram edit <id> ...`).
@@ -50,7 +51,7 @@ Root command: `/placard` (alias: `/plcd`, base permission: `placard.command`).
 | :--- | :--- | :--- |
 | `/placard reload` | Validate and reload all configuration files | `placard.command.reload` |
 | `/placard profile <id\|reset>` | Override or reset your active profile | `placard.command.profile` |
-| `/placard toggle <surface>` | Toggle a surface (`nametag`, `hologram`, `sidebar`, `tablist`) | `placard.command.toggle` |
+| `/placard toggle <surface>` | Toggle a surface (`nametag`, `hologram`, `sidebar`, `tablist`, `bossbar`) | `placard.command.toggle` |
 | `/placard preview <template>` | Preview a MiniMessage / icon template in chat | `placard.command.preview` |
 | `/placard icon list` | List all configured sprite and head icons | `placard.command.icon` |
 | `/placard icon preview <alias>` | Preview a configured icon in chat | `placard.command.icon` |

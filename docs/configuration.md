@@ -121,6 +121,21 @@ tablist:
   player-format: "<icon:self_head> <white><ph:player_name></white>"
 ```
 
+### `bossbar`
+Supports multiple simultaneous bars per profile with dynamic templates for `text`, `progress` (`0.0`–`1.0` or `0`–`100`), `color`, and `overlay`:
+```yaml
+bossbar:
+  bars:
+    welcome:
+      priority: 10
+      condition: "true"
+      text: "<gold>Welcome <white><ph:player_name></white>!"
+      progress: "1.0"
+      color: "YELLOW" # PINK, BLUE, RED, GREEN, YELLOW, PURPLE, WHITE
+      overlay: "NOTCHED_10" # PROGRESS, NOTCHED_6, NOTCHED_10, NOTCHED_12, NOTCHED_20
+      flags: [] # DARKEN_SCREEN, PLAY_BOSS_MUSIC, CREATE_WORLD_FOG
+```
+
 ## `holograms/*.yml`
 ```yaml
 id: spawn
