@@ -82,6 +82,8 @@ class PlacardEngine(
     val templates = TemplateEngine(icons, animations, placeholders, conditions, skinResolver, viewers::get, viewers::all)
 
     private val surfaces = ConcurrentHashMap<String, Surface>()
+    @Volatile
+    private var surfaceSnapshot: List<Surface> = emptyList()
     private val surfaceConfigParsers = ConcurrentHashMap<String, (org.spongepowered.configurate.ConfigurationNode) -> SurfaceConfig?>()
     private val configLoader = ConfigLoader(dataDir)
     private val tickCounter = AtomicLong(0L)
@@ -99,18 +101,21 @@ class PlacardEngine(
 
     override val modules = ModuleManagerImpl(this, logger) { surface ->
         surfaces[surface.id] = surface
+        surfaceSnapshot = surfaces.values.toList()
     }
 
     fun currentTick(): Long = tickCounter.get()
 
     fun incrementTick(): Long = tickCounter.incrementAndGet()
 
-    fun registeredSurfaces(): Collection<Surface> = surfaces.values.toList()
+    fun registeredSurfaces(): List<Surface> = surfaceSnapshot
 
     fun surface(id: String): Surface? = surfaces[id]
 
     fun unregisterSurface(id: String) {
-        surfaces.remove(id)
+        if (surfaces.remove(id) != null) {
+            surfaceSnapshot = surfaces.values.toList()
+        }
     }
 
     fun loadMainConfig(): MainConfig {
