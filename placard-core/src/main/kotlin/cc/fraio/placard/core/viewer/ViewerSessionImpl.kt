@@ -45,9 +45,13 @@ class ViewerSessionImpl(
     }
 
     fun drainTrackedEntities(): IntArray {
-        val ids = virtualEntities.toIntArray()
-        virtualEntities.clear()
-        return ids
+        val ids = ArrayList<Int>(virtualEntities.size)
+        val iterator = virtualEntities.iterator()
+        while (iterator.hasNext()) {
+            ids.add(iterator.next())
+            iterator.remove()
+        }
+        return ids.toIntArray()
     }
 }
 

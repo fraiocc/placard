@@ -43,15 +43,11 @@ object DisplayMetadata {
         if (defaultBackground) flags = flags or 0x04
         flags = flags or ((alignment.bits and 0x03) shl 3)
 
-        val entries = mutableListOf<MetadataEntry>()
+        val entries = ArrayList<MetadataEntry>(11)
         if (interpolationDelay != 0) entries += MetadataEntry.IntVal(8, interpolationDelay)
         if (interpolationDuration != 0) entries += MetadataEntry.IntVal(9, interpolationDuration)
-        if (translationX != 0f || translationY != 0f || translationZ != 0f) {
-            entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
-        }
-        if (scaleX != 1f || scaleY != 1f || scaleZ != 1f) {
-            entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
-        }
+        entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
+        entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
         entries += MetadataEntry.ByteVal(15, billboard.wireValue)
         if (viewRange != 1.0f) entries += MetadataEntry.FloatVal(17, viewRange)
         entries += MetadataEntry.ComponentVal(23, text)
