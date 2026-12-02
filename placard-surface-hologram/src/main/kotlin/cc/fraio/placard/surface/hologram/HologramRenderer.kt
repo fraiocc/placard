@@ -1,0 +1,121 @@
+package cc.fraio.placard.surface.hologram
+
+import cc.fraio.placard.api.hologram.HologramDefinition
+import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.HologramStyle
+import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.api.text.Template
+import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.packet.BillboardMode
+import cc.fraio.placard.core.packet.DisplayMetadata
+import cc.fraio.placard.core.packet.TextAlignment
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
+
+internal class HologramRenderer(
+    private val engine: PlacardEngine,
+) {
+    fun compileLines(rawLines: List<String>): Array<Template> =
+        Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
+
+    fun renderLines(
+        def: HologramDefinition,
+        ctx: RenderContext,
+        existing: SpawnedHologram?,
+    ): Component {
+        val rawLines = def.lines
+        if (rawLines.isEmpty()) return Component.empty()
+        if (existing == null) {
+            if (rawLines.size == 1) return engine.templates.compile(rawLines[0]).render(ctx)
+            val components = ArrayList<Component>(rawLines.size)
+            for (line in rawLines) {
+                components.add(engine.templates.compile(line).render(ctx))
+            }
+            return Component.join(JoinConfiguration.newlines(), components)
+        }
+        if (existing.lastRawLines === rawLines && existing.allStatic) {
+            return existing.lastText
+        }
+        if (existing.lastRawLines !== rawLines && existing.lastRawLines != rawLines) {
+            existing.lastRawLines = rawLines
+            val compiled = compileLines(rawLines)
+            existing.compiledLines = compiled
+            existing.lastLineComponents = arrayOfNulls(rawLines.size)
+            existing.allStatic = compiled.all { it.isStatic }
+        }
+        val compiled = existing.compiledLines
+        val lastParts = existing.lastLineComponents
+        if (compiled.size == 1) {
+            val rendered = compiled[0].render(ctx)
+            if (lastParts[0] === rendered) return existing.lastText
+            lastParts[0] = rendered
+            return rendered
+        }
+        var changed = false
+        for (i in compiled.indices) {
+            val rendered = compiled[i].render(ctx)
+            if (lastParts[i] !== rendered) {
+                lastParts[i] = rendered
+                changed = true
+            }
+        }
+        if (!changed) return existing.lastText
+        val list = ArrayList<Component>(compiled.size)
+        for (i in compiled.indices) {
+            list.add(lastParts[i]!!)
+        }
+        return Component.join(JoinConfiguration.newlines(), list)
+    }
+
+    fun buildMetadata(text: Component, style: HologramStyle) = DisplayMetadata.textDisplay(
+        text = text,
+        billboard = runCatching { BillboardMode.valueOf(style.billboard.uppercase()) }.getOrDefault(BillboardMode.CENTER),
+        translationX = style.translationX,
+        translationY = style.translationY,
+        translationZ = style.translationZ,
+        scaleX = style.scaleX,
+        scaleY = style.scaleY,
+        scaleZ = style.scaleZ,
+        lineWidth = style.lineWidth,
+        backgroundColor = style.backgroundColor,
+        textOpacity = style.textOpacity.coerceIn(0, 255).toByte(),
+        shadow = style.shadow,
+        seeThrough = style.seeThrough,
+        defaultBackground = style.defaultBackground,
+        alignment = runCatching { TextAlignment.valueOf(style.alignment.uppercase()) }.getOrDefault(TextAlignment.CENTER),
+    )
+
+    fun interactionWidth(def: HologramDefinition): Float =
+        1.5f * def.style.scaleX.coerceAtLeast(0.1f)
+
+    fun interactionHeight(def: HologramDefinition): Float =
+        (0.35f * def.lines.size.coerceAtLeast(1)) * def.style.scaleY.coerceAtLeast(0.1f)
+
+    fun parseClickAction(raw: String): Pair<String, String>? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("[")) return null
+        val close = trimmed.indexOf(']')
+        if (close <= 1) return null
+        val actionId = trimmed.substring(1, close).trim().lowercase()
+        if (actionId.isEmpty()) return null
+        val payload = trimmed.substring(close + 1).trim()
+        return actionId to payload
+    }
+}
+
+internal class SpawnedHologram(
+    val displayEntityId: Int,
+    var interactionEntityId: Int?,
+    var lastText: Component,
+    var lastLocation: HologramLocation,
+    var lastStyle: HologramStyle,
+    var lastRawLines: List<String> = emptyList(),
+    var compiledLines: Array<Template> = emptyArray(),
+    var lastLineComponents: Array<Component?> = emptyArray(),
+    var allStatic: Boolean = false,
+    var lastInteractionWidth: Float = 0f,
+    var lastInteractionHeight: Float = 0f,
+    var lastInteractionTx: Float = 0f,
+    var lastInteractionTy: Float = 0f,
+    var lastInteractionTz: Float = 0f,
+)
