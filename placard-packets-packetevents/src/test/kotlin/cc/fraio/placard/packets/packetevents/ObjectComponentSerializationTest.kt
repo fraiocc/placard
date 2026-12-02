@@ -1,4 +1,4 @@
-package cc.fraio.placard.packets.packetevents
+﻿package cc.fraio.placard.packets.packetevents
 
 import com.github.retrooper.packetevents.protocol.player.ClientVersion
 import com.github.retrooper.packetevents.util.adventure.AdventureNBTSerializer
@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 @Suppress("DEPRECATION")
-class ComponentBridgeTest {
+class ObjectComponentSerializationTest {
     private val serializer = AdventureNBTSerializer(ClientVersion.V_1_21_11, false)
 
     @Test
