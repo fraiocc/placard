@@ -27,6 +27,14 @@ dump:
   counts: "<dark_gray>  ›</dark_gray> <gray>Viewers <primary><viewers></primary> <dark_gray>·</dark_gray> Profiles <primary><profiles></primary> <dark_gray>·</dark_gray> Holograms <primary><holograms></primary> <dark_gray>·</dark_gray> Icons <primary><icons></primary></gray>"
 debug:
   changed: "<prefix> <gray>Debug mode is <state>. <dark_gray>Set it in config.yml to persist.</dark_gray></gray>"
+import:
+  unknown: "<prefix> <error>Unknown converter</error> <primary><source></primary><gray>. Available: <secondary><available></secondary></gray>"
+  started: "<prefix> <gray>Importing configuration from <secondary><source></secondary>...</gray>"
+  failed: "<prefix> <error>Import from <primary><source></primary> failed:</error>"
+  error: "<dark_gray>  ›</dark_gray> <error><message></error>"
+  done: "<prefix> <gray>Imported from <secondary><source></secondary>: <primary><profiles></primary> profile(s), <primary><holograms></primary> hologram(s), <primary><animations></primary> animation(s).</gray>"
+  warning: "<dark_gray>  ›</dark_gray> <primary>Note:</primary> <gray><message></gray>"
+  reload-hint: "<prefix> <gray>Review the generated files and run <secondary>/placard reload</secondary> to apply.</gray>"
 update:
   available: "<prefix> <gray>Version <primary><latest></primary> is available <dark_gray>(current <current>)</dark_gray></gray>"
   download: " <secondary><underlined>Download</underlined></secondary>"

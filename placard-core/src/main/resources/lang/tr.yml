@@ -27,6 +27,14 @@ dump:
   counts: "<dark_gray>  ›</dark_gray> <gray>İzleyici <primary><viewers></primary> <dark_gray>·</dark_gray> Profil <primary><profiles></primary> <dark_gray>·</dark_gray> Hologram <primary><holograms></primary> <dark_gray>·</dark_gray> İkon <primary><icons></primary></gray>"
 debug:
   changed: "<prefix> <gray>Hata ayıklama modu <state>. <dark_gray>Kalıcı olması için config.yml dosyasını düzenleyin.</dark_gray></gray>"
+import:
+  unknown: "<prefix> <error>Bilinmeyen dönüştürücü</error> <primary><source></primary><gray>. Kullanılabilir: <secondary><available></secondary></gray>"
+  started: "<prefix> <secondary><source></secondary> <gray>yapılandırması içe aktarılıyor...</gray>"
+  failed: "<prefix> <primary><source></primary> <error>içe aktarma başarısız:</error>"
+  error: "<dark_gray>  ›</dark_gray> <error><message></error>"
+  done: "<prefix> <secondary><source></secondary> <gray>içe aktarıldı: <primary><profiles></primary> profil, <primary><holograms></primary> hologram, <primary><animations></primary> animasyon.</gray>"
+  warning: "<dark_gray>  ›</dark_gray> <primary>Not:</primary> <gray><message></gray>"
+  reload-hint: "<prefix> <gray>Oluşturulan dosyaları kontrol edip uygulamak için <secondary>/placard reload</secondary> çalıştırın.</gray>"
 update:
   available: "<prefix> <gray><primary><latest></primary> sürümü yayınlandı <dark_gray>(mevcut <current>)</dark_gray></gray>"
   download: " <secondary><underlined>İndir</underlined></secondary>"

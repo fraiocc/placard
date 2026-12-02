@@ -3,6 +3,7 @@ package cc.fraio.placard.paper
 import cc.fraio.placard.api.ReloadResult
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.converter.ConverterRegistry
 import cc.fraio.placard.core.storage.PlayerSettings
 import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
@@ -38,6 +39,7 @@ class PlacardCommands(
             .then(toggleNode())
             .then(previewNode())
             .then(iconNode())
+            .then(importNode())
             .then(dumpNode())
             .then(debugNode())
 
@@ -192,6 +194,59 @@ class PlacardCommands(
                             Command.SINGLE_SUCCESS
                         },
                 ),
+            )
+
+    private fun importNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("import")
+            .requires { it.sender.hasPermission("placard.command.import") }
+            .then(
+                Commands.argument("source", StringArgumentType.word())
+                    .suggests { _, b ->
+                        ConverterRegistry.ids().forEach(b::suggest)
+                        b.buildFuture()
+                    }
+                    .executes { ctx ->
+                        val sender = ctx.source.sender
+                        val sourceId = StringArgumentType.getString(ctx, "source").lowercase()
+                        val converter = ConverterRegistry.get(sourceId)
+                        if (converter == null) {
+                            messages.send(sender, "import.unknown", "source" to sourceId, "available" to ConverterRegistry.ids().joinToString(", "))
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        val pluginsDir = plugin.dataFolder.toPath().parent
+                        val sourceDir = pluginsDir.resolve(converter.pluginFolderName)
+                        messages.send(sender, "import.started", "source" to converter.pluginFolderName)
+                        engine.scheduler.runAsync {
+                            val result = converter.convert(sourceDir, engine.dataDir)
+                            val deliver: () -> Unit = {
+                                if (result.errors.isNotEmpty()) {
+                                    messages.send(sender, "import.failed", "source" to converter.pluginFolderName)
+                                    for (err in result.errors) {
+                                        messages.send(sender, "import.error", "message" to err)
+                                    }
+                                } else {
+                                    messages.send(
+                                        sender,
+                                        "import.done",
+                                        "source" to converter.pluginFolderName,
+                                        "profiles" to result.importedProfiles.size,
+                                        "holograms" to result.importedHolograms.size,
+                                        "animations" to result.importedAnimations,
+                                    )
+                                    for (warn in result.warnings) {
+                                        messages.send(sender, "import.warning", "message" to warn)
+                                    }
+                                    messages.send(sender, "import.reload-hint")
+                                }
+                            }
+                            if (sender is Player) {
+                                engine.scheduler.runPlayer(sender.uniqueId, deliver)
+                            } else {
+                                engine.scheduler.runGlobal(deliver)
+                            }
+                        }
+                        Command.SINGLE_SUCCESS
+                    },
             )
 
     private fun dumpNode(): LiteralArgumentBuilder<CommandSourceStack> =
