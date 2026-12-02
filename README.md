@@ -30,16 +30,17 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
   - **Bossbar**: Multi-bar per-profile boss bars with condition filtering, dynamic templated `text`, `progress`, `color`, and `overlay`, flags, and minimal per-field packet diffing.
 - **MiniMessage + Object Components (`1.21.9+`).** Built-in `<icon:alias>` for atlas `<sprite>` and player `<head>` components with automatic `<fallback>` for older clients, `<anim:id>` frame animations, `<cond:expr>...</cond>` inline conditionals, `%placeholder%` shorthand, and optional legacy `&`/`&#RRGGBB` conversion.
 - **Per-viewer profiles & conditions.** Prioritized YAML profiles (`profiles/*.yml`) using boolean expressions (`permission:`, `world:`, `placeholder:` with `==`, `!=`, `>`, `<`, `>=`, `<=`, `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in SQLite.
+- **Built-in plugin converters.** Migrate existing configs from **TAB**, **FeatherBoard**, **DecentHolograms**, and **FancyHolograms** using `/placard import <source>`, with clear warnings for unsupported features.
 - **Live in-game hologram editor.** Create, edit lines, adjust every `text_display` style property, move, teleport, and remove holograms with full Brigadier tab completion (`/placard hologram edit <id> ...`).
 - **Atomic hot reload & auto-migration.** `/placard reload` validates every YAML file before applying changes—invalid configs never disrupt active displays. Config schema migrates automatically.
-- **Native Folia & high-concurrency design.** Per-player entity-scheduler ticking, async SQLite/YAML/skin I/O, bounded LRU template caching, and component tree diffing built for 500+ viewers.
+- **Native Folia & high-concurrency design.** Per-player entity-scheduler ticking, async SQLite/YAML/skin I/O, lock-free concurrent template caching, and component tree diffing built for 500+ viewers.
 - **Zero NMS / Reflection.** All packets go through a clean `PacketBackend` SPI backed by external PacketEvents `2.14.0+`. A single Java 21 bytecode jar runs on both `1.21.11` (Java 21) and `26.x` (Java 25+).
 - **Lightweight jar.** `PlacardPluginLoader` downloads runtime libraries (`kotlin-stdlib`, `configurate-yaml`, `sqlite-jdbc`) automatically via Paper's library loader.
 
 ## Installation
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
-2. Drop `placard-0.5.1.jar` into your `plugins/` folder and start the server (Java 21+ required).
+2. Drop `placard-0.5.2.jar` into your `plugins/` folder and start the server (Java 21+ required).
 3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
 4. Run `/placard reload` in-game to validate and apply changes live.
 
@@ -97,7 +98,7 @@ Add `placard-api` as `compileOnly` in your Gradle build:
 
 ```kotlin
 dependencies {
-    compileOnly("cc.fraio:placard-api:0.5.1")
+    compileOnly("cc.fraio:placard-api:0.5.2")
 }
 ```
 
@@ -109,7 +110,7 @@ import cc.fraio.placard.api.dsl.placard
 placard(placardInstance) {
     profile("vip") {
         priority = 10
-        condition = permission("group.vip")
+        condition = permission("group.vip") and world("lobby")
     }
 }
 ```
@@ -130,7 +131,7 @@ You can also register custom `PlaceholderProvider`s (with Folia `ThreadAffinity`
 ./gradlew clean test build
 ```
 
-Output jar: `placard-paper/build/libs/placard-0.5.1.jar`.
+Output jar: `placard-paper/build/libs/placard-0.5.2.jar`.
 
 ## Documentation
 
