@@ -45,7 +45,7 @@ class NametagSurface(
     private val realPassengers = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, IntArray>>()
     private val hiddenTeams = ConcurrentHashMap<UUID, MutableSet<String>>()
     private val teamStates = ConcurrentHashMap<UUID, ConcurrentHashMap<String, TeamRenderState>>()
-    private val renderedTagCache = ConcurrentHashMap<NametagRenderKey, CachedNametag>()
+    private val renderedTagCache = ConcurrentHashMap<UUID, CachedNametag>()
 
     private fun viewerLock(uuid: UUID): Any = viewerLocks.computeIfAbsent(uuid) { Any() }
 
@@ -69,7 +69,7 @@ class NametagSurface(
             hiddenTeams.remove(viewer.uuid)
             teamStates.remove(viewer.uuid)
         }
-        renderedTagCache.keys.removeIf { it.targetUuid == viewer.uuid }
+        renderedTagCache.remove(viewer.uuid)
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -92,23 +92,30 @@ class NametagSurface(
         val config = viewer.activeProfile?.surfaceConfig(id) as? NametagConfig ?: NametagConfig()
         val tracked = trackedTargets[viewer.uuid] ?: return
         val attached = attachedTags[viewer.uuid] ?: return
+        val viewerTeams = hiddenTeams[viewer.uuid]
+        val viewerTeamStates = teamStates[viewer.uuid]
         val tick = engine.currentTick()
+        val isDisplayMode = config.mode != NametagMode.TEAM && viewer.capabilities.supportsDisplayEntities
 
         for ((targetEntityId, targetUuid) in tracked) {
             if (targetUuid == viewer.uuid) continue
             val target = targetLookup(targetUuid)
             if (target == null || target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
                 attached.remove(targetEntityId)?.let { destroyTag(viewer, targetEntityId, it) }
-                removeTeamIfPresent(viewer.uuid, hiddenTeams[viewer.uuid], teamStates[viewer.uuid], displayTeamName(targetEntityId))
-                if (target == null) {
-                    removeTeamIfPresent(viewer.uuid, hiddenTeams[viewer.uuid], teamStates[viewer.uuid], hideTeamName(targetEntityId))
+                if (!viewerTeamStates.isNullOrEmpty()) {
+                    removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, displayTeamName(targetEntityId))
+                }
+                if (target == null && !viewerTeams.isNullOrEmpty()) {
+                    removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, hideTeamName(targetEntityId))
                 }
                 continue
             }
 
-            if (config.mode == NametagMode.TEAM || !viewer.capabilities.supportsDisplayEntities) {
+            if (!isDisplayMode) {
                 attached.remove(targetEntityId)?.let { destroyTag(viewer, targetEntityId, it) }
-                if (removeTeamIfPresent(viewer.uuid, hiddenTeams[viewer.uuid], teamStates[viewer.uuid], hideTeamName(target.entityId))) {
+                if (!viewerTeams.isNullOrEmpty() &&
+                    removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, hideTeamName(target.entityId))
+                ) {
                     if (viewer.capabilities.supportsNameTagDistanceAttribute) {
                         engine.packetBackend.attributes.sendEntityAttribute(
                             viewer.uuid,
@@ -122,11 +129,13 @@ class NametagSurface(
                 continue
             }
 
-            removeTeamIfPresent(viewer.uuid, hiddenTeams[viewer.uuid], teamStates[viewer.uuid], displayTeamName(target.entityId))
-            ensureVanillaTagHidden(viewer, target)
-            val rendered = renderLines(config.lines, viewer, targetUuid, tick)
+            if (!viewerTeamStates.isNullOrEmpty()) {
+                removeTeamIfPresent(viewer.uuid, viewerTeams, viewerTeamStates, displayTeamName(target.entityId))
+            }
             val existing = attached[targetEntityId]
+            val rendered = renderLines(config.lines, viewer, targetUuid, tick)
             if (existing == null) {
+                ensureVanillaTagHidden(viewer, target)
                 spawnAndAttach(viewer, target, config, rendered)
             } else {
                 val styleChanged = existing.wasSneaking != target.sneaking ||
@@ -322,22 +331,32 @@ class NametagSurface(
 
     private fun renderLines(lines: List<String>, viewer: ViewerSession, targetUuid: UUID, tick: Long): Component {
         if (lines.isEmpty()) return Component.empty()
-        val key = NametagRenderKey(targetUuid, lines, viewer.capabilities.supportsObjectComponents)
-        val cached = renderedTagCache[key]
-        if (cached != null && cached.tick == tick) {
+        val supportsObjects = viewer.capabilities.supportsObjectComponents
+        val cached = renderedTagCache[targetUuid]
+        if (cached != null &&
+            cached.tick == tick &&
+            cached.supportsObjects == supportsObjects &&
+            (cached.lines === lines || cached.lines == lines)
+        ) {
             return cached.component
         }
         val ctx = RenderContext(viewer, tick, targetUuid)
-        val rendered = Component.join(
-            JoinConfiguration.newlines(),
-            lines.map { engine.templates.compile(it).render(ctx) },
-        )
-        val stable = if (cached != null && cached.component == rendered) cached.component else rendered
+        val rendered = if (lines.size == 1) {
+            engine.templates.compile(lines[0]).render(ctx)
+        } else {
+            val parts = ArrayList<Component>(lines.size)
+            for (line in lines) {
+                parts.add(engine.templates.compile(line).render(ctx))
+            }
+            Component.join(JoinConfiguration.newlines(), parts)
+        }
+        val sameKey = cached != null && cached.supportsObjects == supportsObjects && (cached.lines === lines || cached.lines == lines)
+        val stable = if (sameKey && cached.component == rendered) cached.component else rendered
         val cap = maxOf(MAX_TAG_CACHE_SIZE, engine.viewers.all().size * 2)
         if (renderedTagCache.size >= cap) {
             renderedTagCache.clear()
         }
-        renderedTagCache[key] = CachedNametag(tick, stable)
+        renderedTagCache[targetUuid] = CachedNametag(tick, lines, supportsObjects, stable)
         return stable
     }
 
@@ -417,13 +436,12 @@ class NametagSurface(
         var offsetZ: Float,
     )
 
-    private data class NametagRenderKey(
-        val targetUuid: UUID,
+    private class CachedNametag(
+        val tick: Long,
         val lines: List<String>,
         val supportsObjects: Boolean,
+        val component: Component,
     )
-
-    private class CachedNametag(val tick: Long, val component: Component)
 
     private companion object {
         const val MAX_TAG_CACHE_SIZE = 4096

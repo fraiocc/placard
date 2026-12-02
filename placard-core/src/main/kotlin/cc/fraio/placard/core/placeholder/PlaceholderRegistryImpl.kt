@@ -13,6 +13,9 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
     private val snapshots = ConcurrentHashMap<UUID, ConcurrentHashMap<String, PlaceholderValue>>()
 
     @Volatile
+    private var entityProviders: List<Pair<String, PlaceholderProvider>> = emptyList()
+
+    @Volatile
     var externalResolver: ((ViewerSession, String) -> PlaceholderValue?)? = null
 
     @Volatile
@@ -20,10 +23,12 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
 
     override fun register(provider: PlaceholderProvider) {
         providers[provider.id.lowercase()] = provider
+        rebuildEntityProviders()
     }
 
     override fun unregister(id: String) {
         providers.remove(id.lowercase())
+        rebuildEntityProviders()
     }
 
     override fun get(id: String): PlaceholderProvider? = providers[id.lowercase()]
@@ -31,6 +36,17 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
     fun all(): Collection<PlaceholderProvider> = providers.values.toList()
 
     fun resolve(viewer: ViewerSession, rawKey: String): PlaceholderValue? {
+        val direct = providers[rawKey]
+        if (direct != null) {
+            if (direct.affinity == ThreadAffinity.ANY) {
+                return direct.resolve(viewer, "")
+            }
+            val cached = snapshots[viewer.uuid]?.get(rawKey)
+            if (cached != null) return cached
+            if (isSameRegion?.invoke(viewer) == false) return null
+            return direct.resolve(viewer, "")
+        }
+
         val colonIdx = rawKey.indexOf(':')
         val id = (if (colonIdx >= 0) rawKey.substring(0, colonIdx) else rawKey).lowercase()
         val args = if (colonIdx >= 0) rawKey.substring(colonIdx + 1) else ""
@@ -46,20 +62,26 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
     }
 
     fun refreshEntitySnapshots(viewer: ViewerSession) {
+        val entityList = entityProviders
+        if (entityList.isEmpty()) return
         val viewerSnapshots = snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
-        for (provider in providers.values) {
-            if (provider.affinity == ThreadAffinity.ENTITY) {
-                val resolved = provider.resolve(viewer, "")
-                if (resolved != null) {
-                    viewerSnapshots[provider.id.lowercase()] = resolved
-                } else {
-                    viewerSnapshots.remove(provider.id.lowercase())
-                }
+        for ((key, provider) in entityList) {
+            val resolved = provider.resolve(viewer, "")
+            if (resolved != null) {
+                viewerSnapshots[key] = resolved
+            } else {
+                viewerSnapshots.remove(key)
             }
         }
     }
 
     fun clearViewer(uuid: UUID) {
         snapshots.remove(uuid)
+    }
+
+    private fun rebuildEntityProviders() {
+        entityProviders = providers.entries
+            .filter { it.value.affinity == ThreadAffinity.ENTITY }
+            .map { it.key to it.value }
     }
 }

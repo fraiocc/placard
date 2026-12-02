@@ -3,6 +3,7 @@ package cc.fraio.placard.surface.bossbar
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.BossBarColor
@@ -34,6 +35,11 @@ class BossbarSurface(
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
+        states[viewer.uuid]?.let { state ->
+            synchronized(state) {
+                state.lastConfig = null
+            }
+        }
         viewer.markDirty(id)
     }
 
@@ -51,16 +57,22 @@ class BossbarSurface(
                 return
             }
 
+            if (state.lastConfig !== config) {
+                state.lastConfig = config
+                state.compiledBars = Array(config.bars.size) { compileBar(config.bars[it]) }
+            }
+
             state.scratchVisibleIds.clear()
             val ctx = RenderContext(viewer, engine.currentTick())
-            for (bar in config.bars) {
+            for (compiled in state.compiledBars) {
+                val bar = compiled.bar
                 if (!bar.condition.evaluate(viewer)) continue
                 state.scratchVisibleIds.add(bar.id)
 
-                val title = engine.templates.compile(bar.text).render(ctx)
-                val progress = resolveProgress(bar.progress, ctx)
-                val color = resolveColor(bar.color, ctx)
-                val overlay = resolveOverlay(bar.overlay, ctx)
+                val title = compiled.titleTemplate.render(ctx)
+                val progress = compiled.staticProgress ?: parseProgress(renderPlainTemplate(compiled.progressTemplate!!, ctx))
+                val color = compiled.staticColor ?: (COLOR_MAP[renderPlainTemplate(compiled.colorTemplate!!, ctx).uppercase()] ?: BossBarColor.PURPLE)
+                val overlay = compiled.staticOverlay ?: (OVERLAY_MAP[renderPlainTemplate(compiled.overlayTemplate!!, ctx).uppercase()] ?: BossBarOverlay.PROGRESS)
                 val flags = bar.flags
 
                 val existing = state.activeBars[bar.id]
@@ -120,31 +132,44 @@ class BossbarSurface(
         state.activeBars.clear()
     }
 
-    private fun resolveProgress(raw: String, ctx: RenderContext): Float {
-        val rendered = renderPlain(raw, ctx)
-        val parsed = rendered.replace(',', '.').toFloatOrNull()
+    private fun compileBar(bar: BossbarDefinition): CompiledBar {
+        val titleTemplate = engine.templates.compile(bar.text)
+        val trimmedProgress = bar.progress.trim()
+        val staticProgress = if (!isDynamicRaw(trimmedProgress)) parseProgress(trimmedProgress) else null
+        val progressTemplate = if (staticProgress == null) engine.templates.compile(trimmedProgress) else null
+
+        val trimmedColor = bar.color.trim()
+        val staticColor = if (!isDynamicRaw(trimmedColor)) (COLOR_MAP[trimmedColor.uppercase()] ?: BossBarColor.PURPLE) else null
+        val colorTemplate = if (staticColor == null) engine.templates.compile(trimmedColor) else null
+
+        val trimmedOverlay = bar.overlay.trim()
+        val staticOverlay = if (!isDynamicRaw(trimmedOverlay)) (OVERLAY_MAP[trimmedOverlay.uppercase()] ?: BossBarOverlay.PROGRESS) else null
+        val overlayTemplate = if (staticOverlay == null) engine.templates.compile(trimmedOverlay) else null
+
+        return CompiledBar(
+            bar = bar,
+            titleTemplate = titleTemplate,
+            staticProgress = staticProgress,
+            progressTemplate = progressTemplate,
+            staticColor = staticColor,
+            colorTemplate = colorTemplate,
+            staticOverlay = staticOverlay,
+            overlayTemplate = overlayTemplate,
+        )
+    }
+
+    private fun isDynamicRaw(trimmed: String): Boolean =
+        trimmed.contains('<') || trimmed.contains('%') || trimmed.contains('&') || trimmed.contains('§')
+
+    private fun parseProgress(raw: String): Float {
+        val parsed = raw.replace(',', '.').toFloatOrNull()
         if (parsed == null || !parsed.isFinite()) return 1f
         val normalized = if (parsed > 1f) parsed / 100f else parsed
         return normalized.coerceIn(0f, 1f)
     }
 
-    private fun resolveColor(raw: String, ctx: RenderContext): BossBarColor {
-        val name = renderPlain(raw, ctx).uppercase()
-        return COLOR_MAP[name] ?: BossBarColor.PURPLE
-    }
-
-    private fun resolveOverlay(raw: String, ctx: RenderContext): BossBarOverlay {
-        val name = renderPlain(raw, ctx).uppercase()
-        return OVERLAY_MAP[name] ?: BossBarOverlay.PROGRESS
-    }
-
-    private fun renderPlain(raw: String, ctx: RenderContext): String {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return ""
-        if (!trimmed.contains('<') && !trimmed.contains('%') && !trimmed.contains('&') && !trimmed.contains('§')) {
-            return trimmed
-        }
-        val component = engine.templates.compile(trimmed).render(ctx)
+    private fun renderPlainTemplate(template: Template, ctx: RenderContext): String {
+        val component = template.render(ctx)
         return buildString { appendPlainText(component, this) }.trim()
     }
 
@@ -157,9 +182,22 @@ class BossbarSurface(
         }
     }
 
+    private class CompiledBar(
+        val bar: BossbarDefinition,
+        val titleTemplate: Template,
+        val staticProgress: Float?,
+        val progressTemplate: Template?,
+        val staticColor: BossBarColor?,
+        val colorTemplate: Template?,
+        val staticOverlay: BossBarOverlay?,
+        val overlayTemplate: Template?,
+    )
+
     private class BossbarState {
         val activeBars: MutableMap<String, ActiveBarState> = LinkedHashMap()
         val scratchVisibleIds: MutableSet<String> = HashSet()
+        var lastConfig: BossbarConfig? = null
+        var compiledBars: Array<CompiledBar> = emptyArray()
     }
 
     private class ActiveBarState(

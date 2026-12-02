@@ -7,6 +7,7 @@ import cc.fraio.placard.api.hologram.HologramStyle
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.text.RenderContext
+import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.BillboardMode
@@ -79,12 +80,12 @@ class HologramSurface(
                 continue
             }
 
-            val rendered = renderLines(def, viewer, tick)
             if (existing != null && existing.lastLocation != loc) {
                 destroySingle(viewer, existing)
                 viewerMap.remove(def.id)
             }
             val current = viewerMap[def.id]
+            val rendered = renderLines(def, viewer, tick, current)
             if (current == null) {
                 val entityId = engine.packetBackend.nextEntityId()
                 viewer.trackEntity(entityId)
@@ -102,7 +103,17 @@ class HologramSurface(
                         metadata = buildMetadata(rendered, def.style),
                     ),
                 )
-                viewerMap[def.id] = SpawnedHologram(entityId, null, rendered, loc, def.style)
+                val compiled = Array(def.lines.size) { engine.templates.compile(def.lines[it]) }
+                viewerMap[def.id] = SpawnedHologram(
+                    displayEntityId = entityId,
+                    interactionEntityId = null,
+                    lastText = rendered,
+                    lastLocation = loc,
+                    lastStyle = def.style,
+                    lastRawLines = def.lines,
+                    compiledLines = compiled,
+                    lastLineComponents = arrayOfNulls(def.lines.size),
+                )
                 if (def.clickActions.isNotEmpty()) {
                     attachClickInteraction(viewer, def.id, interactionWidth(def), interactionHeight(def))
                 }
@@ -224,11 +235,50 @@ class HologramSurface(
         return actionId to payload
     }
 
-    private fun renderLines(def: HologramDefinition, viewer: ViewerSession, tick: Long): Component {
-        if (def.lines.isEmpty()) return Component.empty()
+    private fun renderLines(
+        def: HologramDefinition,
+        viewer: ViewerSession,
+        tick: Long,
+        existing: SpawnedHologram?,
+    ): Component {
+        val rawLines = def.lines
+        if (rawLines.isEmpty()) return Component.empty()
         val ctx = RenderContext(viewer, tick)
-        val components = def.lines.map { line -> engine.templates.compile(line).render(ctx) }
-        return Component.join(JoinConfiguration.newlines(), components)
+        if (existing == null) {
+            if (rawLines.size == 1) return engine.templates.compile(rawLines[0]).render(ctx)
+            val components = ArrayList<Component>(rawLines.size)
+            for (line in rawLines) {
+                components.add(engine.templates.compile(line).render(ctx))
+            }
+            return Component.join(JoinConfiguration.newlines(), components)
+        }
+        if (existing.lastRawLines !== rawLines && existing.lastRawLines != rawLines) {
+            existing.lastRawLines = rawLines
+            existing.compiledLines = Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
+            existing.lastLineComponents = arrayOfNulls(rawLines.size)
+        }
+        val compiled = existing.compiledLines
+        val lastParts = existing.lastLineComponents
+        if (compiled.size == 1) {
+            val rendered = compiled[0].render(ctx)
+            if (lastParts[0] === rendered) return existing.lastText
+            lastParts[0] = rendered
+            return rendered
+        }
+        var changed = false
+        for (i in compiled.indices) {
+            val rendered = compiled[i].render(ctx)
+            if (lastParts[i] !== rendered) {
+                lastParts[i] = rendered
+                changed = true
+            }
+        }
+        if (!changed) return existing.lastText
+        val list = ArrayList<Component>(compiled.size)
+        for (i in compiled.indices) {
+            list.add(lastParts[i]!!)
+        }
+        return Component.join(JoinConfiguration.newlines(), list)
     }
 
     private fun destroySingle(viewer: ViewerSession, spawned: SpawnedHologram) {
@@ -289,6 +339,9 @@ class HologramSurface(
         var lastText: Component,
         var lastLocation: HologramLocation,
         var lastStyle: HologramStyle,
+        var lastRawLines: List<String> = emptyList(),
+        var compiledLines: Array<Template> = emptyArray(),
+        var lastLineComponents: Array<Component?> = emptyArray(),
         var lastInteractionWidth: Float = 0f,
         var lastInteractionHeight: Float = 0f,
         var lastInteractionTx: Float = 0f,
