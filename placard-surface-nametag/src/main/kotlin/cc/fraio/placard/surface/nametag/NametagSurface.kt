@@ -69,7 +69,7 @@ class NametagSurface(
     override val id: String = "nametag"
 
     private val viewerStates = ConcurrentHashMap<UUID, ViewerState>()
-    private val renderedTagCache = ConcurrentHashMap<UUID, CachedNametag>()
+    private val targetRenderCache = ConcurrentHashMap<UUID, TargetRenderSlot>()
     private val teams = NametagTeams(engine)
 
     override fun onViewerJoin(viewer: ViewerSession) {
@@ -85,7 +85,7 @@ class NametagSurface(
                 state.trackedIds.clear()
             }
         }
-        renderedTagCache.remove(viewer.uuid)
+        targetRenderCache.remove(viewer.uuid)
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -93,7 +93,7 @@ class NametagSurface(
     }
 
     fun clearCaches() {
-        renderedTagCache.clear()
+        targetRenderCache.clear()
     }
 
     override fun tick(viewer: ViewerSession) {
@@ -118,6 +118,7 @@ class NametagSurface(
 
         val tick = engine.currentTick()
         val isDisplayMode = config.mode != NametagMode.TEAM && viewer.capabilities.supportsDisplayEntities
+        val compiled = config.compiled(engine.templates)
 
         for (entry in state.tracked.values) {
             val targetUuid = entry.targetUuid
@@ -160,7 +161,7 @@ class NametagSurface(
                 teams.removeDisplayTeam(viewer.uuid, entry)
             }
             val existing = entry.attached
-            val rendered = renderLines(config.lines, viewer, targetUuid, tick)
+            val rendered = renderLines(config, compiled, viewer, targetUuid, tick)
             if (existing == null) {
                 teams.ensureVanillaTagHidden(viewer, target, entry)
                 spawnAndAttach(viewer, target, entry, config, rendered)
@@ -310,35 +311,74 @@ class NametagSurface(
         engine.packetBackend.entities.setPassengers(viewer.uuid, target.entityId, passengers)
     }
 
-    private fun renderLines(lines: List<String>, viewer: ViewerSession, targetUuid: UUID, tick: Long): Component {
-        if (lines.isEmpty()) return Component.empty()
+    private fun renderLines(
+        config: NametagConfig,
+        compiled: NametagConfig.CompiledTemplates,
+        viewer: ViewerSession,
+        targetUuid: UUID,
+        tick: Long,
+    ): Component {
+        val templates = compiled.lines
+        if (templates.isEmpty()) return Component.empty()
+        val lines = config.lines
         val supportsObjects = viewer.capabilities.supportsObjectComponents
-        val cached = renderedTagCache[targetUuid]
-        if (cached != null &&
-            cached.tick == tick &&
-            cached.supportsObjects == supportsObjects &&
-            (cached.lines === lines || cached.lines == lines)
+        val slot = targetRenderCache.computeIfAbsent(targetUuid) { TargetRenderSlot() }
+        val fast = slot.display
+        if (fast != null &&
+            fast.tick == tick &&
+            fast.supportsObjects == supportsObjects &&
+            (fast.lines === lines || fast.lines == lines)
         ) {
-            return cached.component
+            return fast.component
         }
-        val ctx = RenderContext(viewer, tick, targetUuid)
-        val rendered = if (lines.size == 1) {
-            engine.templates.compile(lines[0]).render(ctx)
-        } else {
-            val parts = ArrayList<Component>(lines.size)
-            for (line in lines) {
-                parts.add(engine.templates.compile(line).render(ctx))
+        synchronized(slot) {
+            val prev = slot.display
+            if (prev != null &&
+                prev.tick == tick &&
+                prev.supportsObjects == supportsObjects &&
+                (prev.lines === lines || prev.lines == lines)
+            ) {
+                return prev.component
             }
-            Component.join(JoinConfiguration.newlines(), parts)
+            val ctx = RenderContext(viewer, tick, targetUuid)
+            val matchingPrev = if (prev != null &&
+                prev.supportsObjects == supportsObjects &&
+                (prev.lines === lines || prev.lines == lines)
+            ) {
+                prev
+            } else {
+                null
+            }
+            if (templates.size == 1) {
+                val rendered = templates[0].render(ctx)
+                val stable = if (matchingPrev != null && (matchingPrev.component === rendered || matchingPrev.component == rendered)) {
+                    matchingPrev.component
+                } else {
+                    rendered
+                }
+                slot.display = DisplaySnapshot(tick, lines, supportsObjects, stable, emptyArray())
+                return stable
+            }
+            val prevParts = matchingPrev?.lineComponents
+            val parts = Array(templates.size) { i -> templates[i].render(ctx) }
+            if (matchingPrev != null && prevParts != null && prevParts.size == parts.size) {
+                var allIdentical = true
+                for (i in parts.indices) {
+                    if (parts[i] !== prevParts[i]) {
+                        allIdentical = false
+                        break
+                    }
+                }
+                if (allIdentical) {
+                    slot.display = DisplaySnapshot(tick, lines, supportsObjects, matchingPrev.component, prevParts)
+                    return matchingPrev.component
+                }
+            }
+            val joined = Component.join(JoinConfiguration.newlines(), parts.asList())
+            val stable = if (matchingPrev != null && matchingPrev.component == joined) matchingPrev.component else joined
+            slot.display = DisplaySnapshot(tick, lines, supportsObjects, stable, parts)
+            return stable
         }
-        val sameKey = cached != null && cached.supportsObjects == supportsObjects && (cached.lines === lines || cached.lines == lines)
-        val stable = if (sameKey && cached.component == rendered) cached.component else rendered
-        val cap = maxOf(MAX_TAG_CACHE_SIZE, engine.viewers.all().size * 2)
-        if (renderedTagCache.size >= cap) {
-            renderedTagCache.clear()
-        }
-        renderedTagCache[targetUuid] = CachedNametag(tick, lines, supportsObjects, stable)
-        return stable
     }
 
     private fun destroyTag(viewer: ViewerSession, entry: TrackedTarget, tag: AttachedNametag) {
@@ -371,16 +411,20 @@ class NametagSurface(
         val trackedIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     }
 
-    private class CachedNametag(
+    private class TargetRenderSlot {
+        @Volatile
+        var display: DisplaySnapshot? = null
+    }
+
+    private class DisplaySnapshot(
         val tick: Long,
         val lines: List<String>,
         val supportsObjects: Boolean,
         val component: Component,
+        val lineComponents: Array<Component>,
     )
 
     private companion object {
-        const val MAX_TAG_CACHE_SIZE = 4096
-
         fun defaultTargetLookup(): (UUID) -> TargetPlayerState? = { uuid ->
             val p = Bukkit.getPlayer(uuid)
             p?.let {

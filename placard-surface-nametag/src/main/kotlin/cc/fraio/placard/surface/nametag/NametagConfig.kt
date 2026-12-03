@@ -1,7 +1,9 @@
 package cc.fraio.placard.surface.nametag
 
 import cc.fraio.placard.api.surface.SurfaceConfig
+import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.core.packet.CollisionRule
+import cc.fraio.placard.core.text.TemplateEngine
 import org.spongepowered.configurate.ConfigurationNode
 
 enum class NametagMode {
@@ -21,6 +23,29 @@ data class NametagConfig(
     val hideWhenSneaking: Boolean = false,
 ) : SurfaceConfig {
     override val surfaceId: String = "nametag"
+
+    @Volatile
+    private var compiledTemplates: CompiledTemplates? = null
+
+    internal fun compiled(templates: TemplateEngine): CompiledTemplates {
+        val current = compiledTemplates
+        if (current != null && current.engine === templates) return current
+        val created = CompiledTemplates(
+            engine = templates,
+            lines = Array(lines.size) { templates.compile(lines[it]) },
+            prefix = templates.compile(prefix),
+            suffix = templates.compile(suffix),
+        )
+        compiledTemplates = created
+        return created
+    }
+
+    internal class CompiledTemplates(
+        val engine: TemplateEngine,
+        val lines: Array<Template>,
+        val prefix: Template,
+        val suffix: Template,
+    )
 
     companion object {
         fun parse(node: ConfigurationNode): NametagConfig? {
