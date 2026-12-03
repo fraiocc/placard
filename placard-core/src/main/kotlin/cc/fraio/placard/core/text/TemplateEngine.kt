@@ -74,14 +74,44 @@ class TemplateEngine(
         segments: List<TemplateSegment>,
         context: RenderContext,
         plan: MemoPlan,
-        cache: ConcurrentHashMap<UUID, MemoEntry>,
+        template: DynamicTemplate,
     ): Component {
         if (extraTagResolver != null && plan.hasExternalTags) {
             return renderDynamic(segments, context)
         }
+
+        if (plan.isGlobalCandidate) {
+            val global = template.globalEntry
+            if (global != null && global.tick == context.tick) {
+                return global.component
+            }
+            val renderedGlobal = renderGlobalMemo(segments, context, plan, global)
+            if (renderedGlobal != null) {
+                template.globalEntry = renderedGlobal
+                return renderedGlobal.component
+            }
+        }
+
+        val cache = template.memoCache ?: return renderDynamic(segments, context)
         val subject = resolveSubject(context)
-        val total = plan.phKeys.size + plan.animIds.size
         val prev = cache[subject.uuid]
+
+        if (plan.singlePhKey != null) {
+            val resolved = placeholders.resolve(subject, plan.singlePhKey)?.text
+            if (prev != null && prev.singleValue == resolved) {
+                return prev.component
+            }
+            val rendered = renderDynamic(segments, context)
+            val stable = if (prev != null && prev.component == rendered) prev.component else rendered
+            val cap = maxOf(MAX_MEMO_VIEWERS, allViewers().size * 2)
+            if (cache.size >= cap) {
+                cache.clear()
+            }
+            cache[subject.uuid] = MemoEntry(EMPTY_VALUES, resolved, stable)
+            return stable
+        }
+
+        val total = plan.phKeys.size + plan.animIds.size
         if (prev != null && prev.values.size == total) {
             var unchanged = true
             var idx = 0
@@ -127,8 +157,35 @@ class TemplateEngine(
         if (cache.size >= cap) {
             cache.clear()
         }
-        cache[subject.uuid] = MemoEntry(currentValues, stable)
+        cache[subject.uuid] = MemoEntry(currentValues, null, stable)
         return stable
+    }
+
+    private fun renderGlobalMemo(
+        segments: List<TemplateSegment>,
+        context: RenderContext,
+        plan: MemoPlan,
+        prev: GlobalMemoEntry?,
+    ): GlobalMemoEntry? {
+        val total = plan.phKeys.size + plan.animIds.size
+        val values = arrayOfNulls<String>(total)
+        var idx = 0
+        for (phKey in plan.phKeys) {
+            values[idx++] = placeholders.resolve(context.viewer, phKey)?.text
+        }
+        for (animId in plan.animIds) {
+            val frame = animations.get(animId)?.frameAt(context.tick)
+            if (frame != null && (frame.contains("<ph") || frame.contains('%'))) {
+                return null
+            }
+            values[idx++] = frame
+        }
+        if (prev != null && prev.values.contentEquals(values)) {
+            return GlobalMemoEntry(context.tick, prev.values, prev.component)
+        }
+        val rendered = renderDynamic(segments, context)
+        val stable = if (prev != null && prev.component == rendered) prev.component else rendered
+        return GlobalMemoEntry(context.tick, values, stable)
     }
 
     private fun buildMemoPlan(normalized: String, segments: List<TemplateSegment>): MemoPlan? {
@@ -137,10 +194,15 @@ class TemplateEngine(
         val phKeys = PH_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         val animIds = ANIM_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         if (phKeys.isEmpty() && animIds.isEmpty()) return null
+        val hasExternal = EXTERNAL_TAG_HINT.containsMatchIn(normalized)
+        val isGlobalCandidate = !hasExternal && phKeys.all { placeholders.isGlobalKey(it) }
+        val singlePh = if (phKeys.size == 1 && animIds.isEmpty()) phKeys[0] else null
         return MemoPlan(
             phKeys = phKeys.toTypedArray(),
             animIds = animIds.toTypedArray(),
-            hasExternalTags = EXTERNAL_TAG_HINT.containsMatchIn(normalized),
+            hasExternalTags = hasExternal,
+            isGlobalCandidate = isGlobalCandidate,
+            singlePhKey = singlePh,
         )
     }
 
@@ -464,28 +526,39 @@ class TemplateEngine(
         val phKeys: Array<String>,
         val animIds: Array<String>,
         val hasExternalTags: Boolean,
+        val isGlobalCandidate: Boolean,
+        val singlePhKey: String?,
     )
 
     internal class MemoEntry(
         val values: Array<String?>,
+        val singleValue: String?,
         val component: Component,
     )
 
-    private class DynamicTemplate(
+    internal class GlobalMemoEntry(
+        val tick: Long,
+        val values: Array<String?>,
+        val component: Component,
+    )
+
+    internal class DynamicTemplate(
         override val raw: String,
         private val segments: List<TemplateSegment>,
         private val engine: TemplateEngine,
         private val memoPlan: MemoPlan?,
     ) : Template {
-        private val memoCache: ConcurrentHashMap<UUID, MemoEntry>? =
+        val memoCache: ConcurrentHashMap<UUID, MemoEntry>? =
             if (memoPlan != null) ConcurrentHashMap(32) else null
+
+        @Volatile
+        var globalEntry: GlobalMemoEntry? = null
 
         override val isStatic: Boolean = false
         override fun render(context: RenderContext): Component {
             val plan = memoPlan
-            val cache = memoCache
-            return if (plan != null && cache != null) {
-                engine.renderMemoized(segments, context, plan, cache)
+            return if (plan != null) {
+                engine.renderMemoized(segments, context, plan, this)
             } else {
                 engine.renderDynamic(segments, context)
             }
@@ -498,6 +571,7 @@ class TemplateEngine(
 
     private companion object {
         const val MAX_MEMO_VIEWERS = 2048
+        val EMPTY_VALUES: Array<String?> = emptyArray()
         const val COND_OPEN = "<cond:"
         const val COND_CLOSE = "</cond>"
         const val FALLBACK_OPEN = "<fallback>"

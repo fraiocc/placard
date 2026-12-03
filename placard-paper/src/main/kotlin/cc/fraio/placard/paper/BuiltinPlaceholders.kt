@@ -26,7 +26,7 @@ object BuiltinPlaceholders {
         registry.register(provider("player_uuid", ThreadAffinity.ANY) { viewer, _ ->
             PlaceholderValue(viewer.uuid.toString())
         })
-        registry.register(provider("online", ThreadAffinity.ANY) { _, _ ->
+        registry.register(provider("online", ThreadAffinity.ANY, perViewer = false) { _, _ ->
             PlaceholderValue(Bukkit.getOnlinePlayers().size.toString())
         })
         registry.register(provider("ping", ThreadAffinity.ANY) { viewer, _ ->
@@ -75,10 +75,12 @@ object BuiltinPlaceholders {
     private fun provider(
         id: String,
         affinity: ThreadAffinity,
+        perViewer: Boolean = true,
         fn: (ViewerSession, String) -> PlaceholderValue?,
     ): PlaceholderProvider = object : PlaceholderProvider {
         override val id: String = id
         override val affinity: ThreadAffinity = affinity
+        override val perViewer: Boolean = perViewer
         override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue? = fn(viewer, args)
     }
 }

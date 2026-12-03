@@ -33,6 +33,15 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
 
     override fun get(id: String): PlaceholderProvider? = providers[id.lowercase()]
 
+    fun isGlobalKey(rawKey: String): Boolean {
+        val direct = providers[rawKey]
+        if (direct != null) return !direct.perViewer
+        val colonIdx = rawKey.indexOf(':')
+        val id = (if (colonIdx >= 0) rawKey.substring(0, colonIdx) else rawKey).lowercase()
+        val provider = providers[id] ?: return false
+        return !provider.perViewer
+    }
+
     fun all(): Collection<PlaceholderProvider> = providers.values.toList()
 
     fun resolve(viewer: ViewerSession, rawKey: String): PlaceholderValue? {

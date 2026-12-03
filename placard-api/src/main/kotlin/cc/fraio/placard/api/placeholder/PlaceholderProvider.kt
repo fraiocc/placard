@@ -18,6 +18,8 @@ data class PlaceholderValue(
 interface PlaceholderProvider {
     val id: String
     val affinity: ThreadAffinity
+    val perViewer: Boolean
+        get() = true
     fun resolve(viewer: ViewerSession, args: String): PlaceholderValue?
 }
 
