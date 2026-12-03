@@ -2,7 +2,6 @@ package cc.fraio.placard.surface.nametag
 
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
-import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.BillboardMode
@@ -12,7 +11,6 @@ import cc.fraio.placard.core.packet.DisplayKind
 import cc.fraio.placard.core.packet.DisplayMetadata
 import cc.fraio.placard.core.packet.PacketListener
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.JoinConfiguration
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import java.util.UUID
@@ -51,7 +49,7 @@ internal class TrackedTarget(
     var lastTeamPrefix: Component? = null
     var lastTeamSuffix: Component? = null
     var lastTeamCollision: CollisionRule? = null
-    var targetSlot: NametagSurface.TargetRenderSlot? = null
+    var targetSlot: NametagRenderCache.TargetRenderSlot? = null
 
     private var cachedHideTeam: String? = null
     private var cachedDisplayTeam: String? = null
@@ -70,10 +68,8 @@ class NametagSurface(
     override val id: String = "nametag"
 
     private val viewerStates = ConcurrentHashMap<UUID, ViewerState>()
-    private val targetRenderCache = ConcurrentHashMap<UUID, TargetRenderSlot>()
+    private val renderCache = NametagRenderCache(targetLookup)
     private val teams = NametagTeams(engine)
-    @Volatile
-    private var cacheGeneration: Long = 0L
 
     override fun onViewerJoin(viewer: ViewerSession) {
         viewerStates.computeIfAbsent(viewer.uuid) { ViewerState() }
@@ -89,7 +85,7 @@ class NametagSurface(
                 state.invalidateSnapshot()
             }
         }
-        targetRenderCache.remove(viewer.uuid)?.invalidated = true
+        renderCache.invalidateTarget(viewer.uuid)
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -97,8 +93,7 @@ class NametagSurface(
     }
 
     fun clearCaches() {
-        cacheGeneration++
-        targetRenderCache.clear()
+        renderCache.clear()
     }
 
     override fun tick(viewer: ViewerSession) {
@@ -122,7 +117,7 @@ class NametagSurface(
         if (state.tracked.isEmpty()) return
 
         val tick = engine.currentTick()
-        val generation = cacheGeneration
+        val generation = renderCache.currentGeneration()
         val isDisplayMode = config.mode != NametagMode.TEAM && viewer.capabilities.supportsDisplayEntities
         val compiled = config.compiled(engine.templates)
         val entries = state.trackedSnapshot()
@@ -131,8 +126,8 @@ class NametagSurface(
             val entry = entries[i]
             val targetUuid = entry.targetUuid
             if (targetUuid == viewer.uuid) continue
-            val slot = resolveSlot(entry, targetUuid, generation)
-            val target = resolveTarget(slot, targetUuid, tick)
+            val slot = renderCache.resolveSlot(entry, targetUuid, generation)
+            val target = renderCache.resolveTarget(slot, targetUuid, tick)
             if (target == null || target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
                 entry.attached?.let {
                     entry.attached = null
@@ -162,7 +157,7 @@ class NametagSurface(
                         )
                     }
                 }
-                val teamSnap = renderTeam(slot, config, compiled, viewer, targetUuid, tick)
+                val teamSnap = renderCache.renderTeam(slot, config, compiled, viewer, targetUuid, tick)
                 teams.updateTeamMode(viewer, target, entry, config, teamSnap.prefix, teamSnap.suffix)
                 continue
             }
@@ -171,7 +166,7 @@ class NametagSurface(
                 teams.removeDisplayTeam(viewer.uuid, entry)
             }
             val existing = entry.attached
-            val rendered = renderLines(slot, config, compiled, viewer, targetUuid, tick)
+            val rendered = renderCache.renderLines(slot, config, compiled, viewer, targetUuid, tick)
             if (existing == null) {
                 teams.ensureVanillaTagHidden(viewer, target, entry)
                 spawnAndAttach(viewer, target, entry, config, rendered)
@@ -241,8 +236,8 @@ class NametagSurface(
             synchronized(state) {
                 if (viewerStates[viewer] !== state) return@runPlayer
                 var toDestroy: MutableList<Int>? = null
-                val session = engine.viewers.get(viewer)
                 var removedAny = false
+                val session = engine.viewers.get(viewer)
                 for (eid in copy) {
                     state.trackedIds.remove(eid)
                     val entry = state.tracked.remove(eid) ?: continue
@@ -330,148 +325,6 @@ class NametagSurface(
         engine.packetBackend.entities.setPassengers(viewer.uuid, target.entityId, passengers)
     }
 
-    private fun resolveSlot(entry: TrackedTarget, targetUuid: UUID, generation: Long): TargetRenderSlot {
-        val current = entry.targetSlot
-        if (current != null && !current.invalidated && current.generation == generation) {
-            return current
-        }
-        val slot = targetRenderCache.computeIfAbsent(targetUuid) { TargetRenderSlot(generation) }
-        entry.targetSlot = slot
-        return slot
-    }
-
-    private fun resolveTarget(slot: TargetRenderSlot, targetUuid: UUID, tick: Long): TargetPlayerState? {
-        if (tick <= 0L) return targetLookup(targetUuid)
-        if (slot.snapshotTick == tick) return slot.snapshotState
-        val fresh = targetLookup(targetUuid)
-        slot.snapshotState = fresh
-        slot.snapshotTick = tick
-        return fresh
-    }
-
-    private fun renderTeam(
-        slot: TargetRenderSlot,
-        config: NametagConfig,
-        compiled: NametagConfig.CompiledTemplates,
-        viewer: ViewerSession,
-        targetUuid: UUID,
-        tick: Long,
-    ): TeamSnapshot {
-        val supportsObjects = viewer.capabilities.supportsObjectComponents
-        val prev = slot.team
-        if (prev != null &&
-            prev.tick == tick &&
-            prev.supportsObjects == supportsObjects &&
-            prev.prefixRaw == config.prefix &&
-            prev.suffixRaw == config.suffix
-        ) {
-            return prev
-        }
-        val ctx = RenderContext(viewer, tick, targetUuid)
-        val rawPrefix = compiled.prefix.render(ctx)
-        val rawSuffix = compiled.suffix.render(ctx)
-        if (prev != null &&
-            prev.supportsObjects == supportsObjects &&
-            prev.prefixRaw == config.prefix &&
-            prev.suffixRaw == config.suffix
-        ) {
-            val samePrefix = prev.prefix === rawPrefix || prev.prefix == rawPrefix
-            val sameSuffix = prev.suffix === rawSuffix || prev.suffix == rawSuffix
-            if (samePrefix && sameSuffix) {
-                prev.tick = tick
-                return prev
-            }
-            val next = TeamSnapshot(
-                tick = tick,
-                prefixRaw = config.prefix,
-                suffixRaw = config.suffix,
-                supportsObjects = supportsObjects,
-                prefix = if (samePrefix) prev.prefix else rawPrefix,
-                suffix = if (sameSuffix) prev.suffix else rawSuffix,
-            )
-            slot.team = next
-            return next
-        }
-        val next = TeamSnapshot(tick, config.prefix, config.suffix, supportsObjects, rawPrefix, rawSuffix)
-        slot.team = next
-        return next
-    }
-
-    private fun renderLines(
-        slot: TargetRenderSlot,
-        config: NametagConfig,
-        compiled: NametagConfig.CompiledTemplates,
-        viewer: ViewerSession,
-        targetUuid: UUID,
-        tick: Long,
-    ): Component {
-        val templates = compiled.lines
-        if (templates.isEmpty()) return Component.empty()
-        val lines = config.lines
-        val supportsObjects = viewer.capabilities.supportsObjectComponents
-        val prev = slot.display
-        if (prev != null &&
-            prev.tick == tick &&
-            prev.supportsObjects == supportsObjects &&
-            (prev.lines === lines || prev.lines == lines)
-        ) {
-            return prev.component
-        }
-        val ctx = RenderContext(viewer, tick, targetUuid)
-        val matchingPrev = if (prev != null &&
-            prev.supportsObjects == supportsObjects &&
-            (prev.lines === lines || prev.lines == lines)
-        ) {
-            prev
-        } else {
-            null
-        }
-        if (templates.size == 1) {
-            val rendered = templates[0].render(ctx)
-            if (matchingPrev != null && (matchingPrev.component === rendered || matchingPrev.component == rendered)) {
-                matchingPrev.tick = tick
-                return matchingPrev.component
-            }
-            slot.display = DisplaySnapshot(tick, lines, supportsObjects, rendered, emptyArray())
-            return rendered
-        }
-        if (matchingPrev != null && matchingPrev.lineComponents.size == templates.size) {
-            val prevParts = matchingPrev.lineComponents
-            var firstChanged = -1
-            var firstChangedComponent: Component? = null
-            for (i in templates.indices) {
-                val rendered = templates[i].render(ctx)
-                if (rendered !== prevParts[i]) {
-                    firstChanged = i
-                    firstChangedComponent = rendered
-                    break
-                }
-            }
-            if (firstChanged == -1) {
-                matchingPrev.tick = tick
-                return matchingPrev.component
-            }
-            val parts = Array(templates.size) { i ->
-                when {
-                    i < firstChanged -> prevParts[i]
-                    i == firstChanged -> firstChangedComponent ?: templates[i].render(ctx)
-                    else -> templates[i].render(ctx)
-                }
-            }
-            val joined = Component.join(JoinConfiguration.newlines(), parts.asList())
-            if (matchingPrev.component == joined) {
-                matchingPrev.tick = tick
-                return matchingPrev.component
-            }
-            slot.display = DisplaySnapshot(tick, lines, supportsObjects, joined, parts)
-            return joined
-        }
-        val parts = Array(templates.size) { i -> templates[i].render(ctx) }
-        val joined = Component.join(JoinConfiguration.newlines(), parts.asList())
-        slot.display = DisplaySnapshot(tick, lines, supportsObjects, joined, parts)
-        return joined
-    }
-
     private fun destroyTag(viewer: ViewerSession, entry: TrackedTarget, tag: AttachedNametag) {
         viewer.untrackEntity(tag.displayEntityId)
         engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(tag.displayEntityId))
@@ -514,42 +367,6 @@ class NametagSurface(
             snapshot = null
         }
     }
-
-    internal class TargetRenderSlot(
-        val generation: Long,
-    ) {
-        @Volatile
-        var invalidated: Boolean = false
-
-        @Volatile
-        var snapshotTick: Long = -1L
-
-        @Volatile
-        var snapshotState: TargetPlayerState? = null
-
-        @Volatile
-        var display: DisplaySnapshot? = null
-
-        @Volatile
-        var team: TeamSnapshot? = null
-    }
-
-    internal class TeamSnapshot(
-        @Volatile var tick: Long,
-        val prefixRaw: String,
-        val suffixRaw: String,
-        val supportsObjects: Boolean,
-        val prefix: Component,
-        val suffix: Component,
-    )
-
-    internal class DisplaySnapshot(
-        @Volatile var tick: Long,
-        val lines: List<String>,
-        val supportsObjects: Boolean,
-        val component: Component,
-        val lineComponents: Array<Component>,
-    )
 
     private companion object {
         fun defaultTargetLookup(): (UUID) -> TargetPlayerState? = { uuid ->
