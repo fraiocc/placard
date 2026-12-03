@@ -27,6 +27,7 @@ data class TargetPlayerState(
     val invisible: Boolean,
     val spectator: Boolean,
     val world: String = "",
+    val gameMode: String = "SURVIVAL",
 )
 
 internal class AttachedNametag(

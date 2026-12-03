@@ -78,6 +78,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         )
 
         BuiltinPlaceholders.registerAll(engine.placeholders, playerSnapshots::get)
+        BuiltinConditions.registerAll(engine.conditions, playerSnapshots::get)
         engine.placeholders.isSameRegion = { viewer ->
             Bukkit.getPlayer(viewer.uuid)?.let(Bukkit::isOwnedByCurrentRegion) ?: false
         }
@@ -211,6 +212,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val entityId = player.entityId
         val sneaking = player.isSneaking
         val invisible = player.isInvisible
+        val gameMode = player.gameMode.name
         val spectator = player.gameMode == GameMode.SPECTATOR
         val prev = playerSnapshots[player.uniqueId]
         if (prev != null &&
@@ -221,6 +223,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             prev.sneaking == sneaking &&
             prev.invisible == invisible &&
             prev.spectator == spectator &&
+            prev.gameMode == gameMode &&
             prev.world == worldName
         ) {
             return
@@ -236,6 +239,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             sneaking = sneaking,
             invisible = invisible,
             spectator = spectator,
+            gameMode = gameMode,
         )
     }
 
