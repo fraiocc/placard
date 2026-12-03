@@ -96,14 +96,12 @@ class BossbarSurfaceTest {
             )
         }
 
-        // Unchanged tick sends zero packets.
         surface.tick(viewer)
         verify(exactly = 2) { bossbars.add(viewer.uuid, any()) }
         verify(exactly = 0) { bossbars.updateTitle(any(), any(), any()) }
         verify(exactly = 0) { bossbars.updateProgress(any(), any(), any()) }
         verify(exactly = 0) { bossbars.updateStyle(any(), any(), any(), any()) }
 
-        // Dynamic updates send only minimal diff packets.
         titleText = "Updated"
         pctText = "75"
         colorText = "RED"
@@ -112,17 +110,14 @@ class BossbarSurfaceTest {
         verify(exactly = 1) { bossbars.updateProgress(viewer.uuid, any(), 0.75f) }
         verify(exactly = 1) { bossbars.updateStyle(viewer.uuid, any(), BossBarColor.RED, BossBarOverlay.NOTCHED_10) }
 
-        // Secondary bar hidden when condition becomes false.
         showSecondary = false
         surface.tick(viewer)
         verify(exactly = 1) { bossbars.remove(viewer.uuid, any()) }
 
-        // Disabling surface removes remaining active bar.
         viewer.setSurfaceEnabled("bossbar", false)
         surface.tick(viewer)
         verify(exactly = 2) { bossbars.remove(viewer.uuid, any()) }
 
-        // Re-enabling re-adds active bar, and quit removes it.
         viewer.setSurfaceEnabled("bossbar", true)
         surface.tick(viewer)
         verify(exactly = 3) { bossbars.add(viewer.uuid, any()) }

@@ -96,7 +96,6 @@ class ConfigLoaderTest {
         assertEquals(SyncOutcome.REPLACED_DEFAULT, updater.sync(file, "lang/en.yml", v2, "config-version", 2))
         assertTrue(Files.readString(file).contains("<blue>New</blue>"))
 
-        // User edits prefix and removes farewell -> next sync preserves user's prefix and adds new keys only
         Files.writeString(
             file,
             """

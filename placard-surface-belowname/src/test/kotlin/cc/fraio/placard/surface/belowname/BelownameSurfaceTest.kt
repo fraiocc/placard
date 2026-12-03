@@ -112,19 +112,16 @@ class BelownameSurfaceTest {
         verify(exactly = 1) { scoreboard.sendScore(alice.uuid, match { it.entry == "Alice" && it.score == 20 }) }
         verify(exactly = 1) { scoreboard.sendScore(alice.uuid, match { it.entry == "Bob" && it.score == 15 }) }
 
-        // Unchanged tick sends zero packets
         engine.incrementTick()
         surface.tick(alice)
         verify(exactly = 1) { scoreboard.sendScore(alice.uuid, match { it.entry == "Bob" && it.score == 15 }) }
 
-        // Only Bob's health changes -> only Bob updates
         healths["Bob"] = 12
         engine.incrementTick()
         surface.tick(alice)
         verify(exactly = 1) { scoreboard.sendScore(alice.uuid, match { it.entry == "Bob" && it.score == 12 }) }
         verify(exactly = 1) { scoreboard.sendScore(alice.uuid, match { it.entry == "Alice" }) }
 
-        // Bob quits -> resetScore sent for Bob
         engine.handleViewerQuit(bob.uuid)
         surface.onViewerQuit(bob)
         engine.incrementTick()
