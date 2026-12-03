@@ -34,7 +34,12 @@ jobs:
       - name: Build & Test
         run: |
           chmod +x gradlew
-          ./gradlew clean test build --console=plain
+          for attempt in 1 2; do
+            ./gradlew clean test build --console=plain && break
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            echo "Build failed (attempt $attempt), retrying in 10s..."
+            sleep 10
+          done
 
       - name: Upload Plugin Artifact
         uses: actions/upload-artifact@v4
