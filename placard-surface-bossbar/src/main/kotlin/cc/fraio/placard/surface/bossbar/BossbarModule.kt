@@ -8,20 +8,26 @@ class BossbarModule : PlacardModule {
     override val id: String = "bossbar"
 
     private var engine: PlacardEngine? = null
+    private var surface: BossbarSurface? = null
 
     override fun enable(context: ModuleContext) {
         val placardEngine = context.placard as? PlacardEngine ?: return
         placardEngine.registerSurfaceConfigParser("bossbar") { node ->
             BossbarConfig.parse(node, placardEngine.conditions)
         }
+        val bossbar = BossbarSurface(placardEngine)
         engine = placardEngine
-        context.registerSurface(BossbarSurface(placardEngine))
+        surface = bossbar
+        context.registerSurface(bossbar)
     }
 
     override fun disable() {
         engine?.unregisterSurface(id)
+        surface = null
         engine = null
     }
 
-    override fun reload() {}
+    override fun reload() {
+        surface?.clearCaches()
+    }
 }

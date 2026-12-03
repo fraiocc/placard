@@ -39,6 +39,10 @@ class BossbarSurface(
         viewer.markDirty(id)
     }
 
+    fun clearCaches() {
+        compiledConfigs.clear()
+    }
+
     override fun tick(viewer: ViewerSession) {
         val state = states.computeIfAbsent(viewer.uuid) { BossbarState() }
         synchronized(state) {

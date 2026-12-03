@@ -49,6 +49,10 @@ class SidebarSurface(
         viewer.markDirty(id)
     }
 
+    fun clearCaches() {
+        compiledBoards.clear()
+    }
+
     override fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {
         if (pluginHint == OBJECTIVE_NAME) return
         states[viewer]?.let { state ->
