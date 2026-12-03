@@ -27,11 +27,10 @@ object BuiltinPlaceholders {
             PlaceholderValue(viewer.uuid.toString())
         })
         registry.register(provider("online", ThreadAffinity.ANY, perViewer = false) { _, _ ->
-            PlaceholderValue(Bukkit.getOnlinePlayers().size.toString())
+            intValue(Bukkit.getOnlinePlayers().size)
         })
         registry.register(provider("ping", ThreadAffinity.ANY) { viewer, _ ->
-            val ping = Bukkit.getPlayer(viewer.uuid)?.ping ?: 0
-            PlaceholderValue(ping.toString())
+            intValue(Bukkit.getPlayer(viewer.uuid)?.ping ?: 0)
         })
         registry.register(provider("world", ThreadAffinity.ANY) { viewer, _ ->
             val world = snapshotLookup(viewer.uuid)?.world
@@ -40,37 +39,39 @@ object BuiltinPlaceholders {
             PlaceholderValue(world)
         })
         registry.register(provider("health", ThreadAffinity.ENTITY) { viewer, _ ->
-            val hp = Bukkit.getPlayer(viewer.uuid)?.health?.roundToInt() ?: 0
-            PlaceholderValue(hp.toString())
+            intValue(Bukkit.getPlayer(viewer.uuid)?.health?.roundToInt() ?: 0)
         })
         registry.register(provider("max_health", ThreadAffinity.ENTITY) { viewer, _ ->
             val player = Bukkit.getPlayer(viewer.uuid)
-            val max = player?.getAttribute(Attribute.MAX_HEALTH)?.value?.roundToInt() ?: 20
-            PlaceholderValue(max.toString())
+            intValue(player?.getAttribute(Attribute.MAX_HEALTH)?.value?.roundToInt() ?: 20)
         })
         registry.register(provider("level", ThreadAffinity.ENTITY) { viewer, _ ->
-            val lvl = Bukkit.getPlayer(viewer.uuid)?.level ?: 0
-            PlaceholderValue(lvl.toString())
+            intValue(Bukkit.getPlayer(viewer.uuid)?.level ?: 0)
         })
         registry.register(provider("x", ThreadAffinity.ANY) { viewer, _ ->
             val x = snapshotLookup(viewer.uuid)?.let { floor(it.x).toInt() }
                 ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location?.blockX
                 ?: 0
-            PlaceholderValue(x.toString())
+            intValue(x)
         })
         registry.register(provider("y", ThreadAffinity.ANY) { viewer, _ ->
             val y = snapshotLookup(viewer.uuid)?.let { floor(it.y).toInt() }
                 ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location?.blockY
                 ?: 0
-            PlaceholderValue(y.toString())
+            intValue(y)
         })
         registry.register(provider("z", ThreadAffinity.ANY) { viewer, _ ->
             val z = snapshotLookup(viewer.uuid)?.let { floor(it.z).toInt() }
                 ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location?.blockZ
                 ?: 0
-            PlaceholderValue(z.toString())
+            intValue(z)
         })
     }
+
+    private val INT_VALUES = Array(1025) { PlaceholderValue(it.toString()) }
+
+    private fun intValue(value: Int): PlaceholderValue =
+        if (value in 0 until INT_VALUES.size) INT_VALUES[value] else PlaceholderValue(value.toString())
 
     private fun provider(
         id: String,

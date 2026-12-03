@@ -8,9 +8,16 @@ import java.util.UUID
 
 class PaperSkinLookupBackend : SkinLookupBackend {
     override fun lookupImmediate(key: String): SkinProfile? {
-        val online = runCatching { UUID.fromString(key) }.getOrNull()?.let { Bukkit.getPlayer(it) }
+        val online = parseUuidOrNull(key)?.let { Bukkit.getPlayer(it) }
             ?: Bukkit.getPlayerExact(key)
         return online?.let { fromProfile(it.playerProfile) }
+    }
+
+    private fun parseUuidOrNull(key: String): UUID? {
+        if (key.length != 36 || key[8] != '-' || key[13] != '-' || key[18] != '-' || key[23] != '-') {
+            return null
+        }
+        return runCatching { UUID.fromString(key) }.getOrNull()
     }
 
     override fun lookupByName(name: String): SkinProfile? {

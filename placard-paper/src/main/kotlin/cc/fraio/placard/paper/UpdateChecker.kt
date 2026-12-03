@@ -68,14 +68,20 @@ class UpdateChecker(
         val parsed = JsonParser.parseString(response.body())
         if (!parsed.isJsonArray) return null
         val array = parsed.asJsonArray
+        var best: String? = null
         for (element in array) {
+            if (!element.isJsonObject) continue
             val obj = element.asJsonObject
-            val type = obj.get("version_type")?.asString ?: continue
-            if (type.equals("release", ignoreCase = true)) {
-                return obj.get("version_number")?.asString
+            val typeEl = obj.get("version_type") ?: continue
+            if (!typeEl.isJsonPrimitive || !typeEl.asString.equals("release", ignoreCase = true)) continue
+            val verEl = obj.get("version_number") ?: continue
+            if (!verEl.isJsonPrimitive) continue
+            val ver = verEl.asString
+            if (best == null || isNewer(ver, best)) {
+                best = ver
             }
         }
-        return null
+        return best
     }
 
     companion object {

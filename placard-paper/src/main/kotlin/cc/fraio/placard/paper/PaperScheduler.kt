@@ -4,9 +4,9 @@ import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.scheduler.Scheduler
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask as PaperScheduledTask
 import org.bukkit.Bukkit
-import org.bukkit.Location
 import org.bukkit.plugin.Plugin
 import java.util.UUID
+import kotlin.math.floor
 
 class PaperScheduler(
     private val plugin: Plugin,
@@ -26,7 +26,9 @@ class PaperScheduler(
     override fun runAt(world: String, x: Double, y: Double, z: Double, task: () -> Unit) {
         if (!plugin.isEnabled) return
         val bukkitWorld = Bukkit.getWorld(world) ?: return
-        Bukkit.getRegionScheduler().run(plugin, Location(bukkitWorld, x, y, z)) { _ -> task() }
+        val chunkX = floor(x).toInt() shr 4
+        val chunkZ = floor(z).toInt() shr 4
+        Bukkit.getRegionScheduler().run(plugin, bukkitWorld, chunkX, chunkZ) { _ -> task() }
     }
 
     override fun runAsync(task: () -> Unit) {
