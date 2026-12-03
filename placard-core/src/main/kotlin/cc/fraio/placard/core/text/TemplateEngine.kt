@@ -45,21 +45,28 @@ class TemplateEngine(
 
     fun compile(raw: String): Template {
         templateCache[raw]?.let { return it }
+        val compiled = compileUncached(raw)
+        if (templateCache.size >= maxCacheSize) {
+            templateCache.clear()
+        }
+        return templateCache.putIfAbsent(raw, compiled) ?: compiled
+    }
+
+    fun renderUncached(raw: String, context: RenderContext): Component =
+        compileUncached(raw).render(context)
+
+    private fun compileUncached(raw: String): Template {
         var normalized = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
         normalized = PERCENT_PLACEHOLDER.replace(normalized) { "<ph:${it.groupValues[1]}>" }
         val hasDynamic = DYNAMIC_HINT.containsMatchIn(normalized) ||
             (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(normalized))
-        val compiled = if (!hasDynamic) {
+        return if (!hasDynamic) {
             StaticTemplate(raw, miniMessage.deserialize(normalized))
         } else {
             val segments = segmentParser.parse(normalized)
             val memoPlan = buildMemoPlan(normalized, segments)
             DynamicTemplate(raw, segments, this, memoPlan)
         }
-        if (templateCache.size >= maxCacheSize) {
-            templateCache.clear()
-        }
-        return templateCache.putIfAbsent(raw, compiled) ?: compiled
     }
 
     fun clearCache() {

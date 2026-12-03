@@ -11,6 +11,8 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.minimessage.MiniMessage
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
@@ -89,6 +91,7 @@ class PlacardCommands(
                             messages.send(player, "profile.cleared")
                         } else if (engine.profiles.get(targetId) == null) {
                             messages.send(player, "profile.unknown", "id" to targetId)
+                            return@executes Command.SINGLE_SUCCESS
                         } else {
                             session.profileOverride = targetId
                             engine.reevaluateProfile(session)
@@ -150,7 +153,7 @@ class PlacardCommands(
                     }
                     val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                     val raw = StringArgumentType.getString(ctx, "template")
-                    val rendered = engine.templates.compile(raw).render(RenderContext(session, engine.currentTick()))
+                    val rendered = engine.templates.renderUncached(raw, RenderContext(session, engine.currentTick()))
                     player.sendMessage(rendered)
                     Command.SINGLE_SUCCESS
                 },
@@ -188,9 +191,13 @@ class PlacardCommands(
                             }
                             val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                             val alias = StringArgumentType.getString(ctx, "alias")
-                            val rendered = engine.templates.compile("<white>$alias:</white> <icon:$alias>")
-                                .render(RenderContext(session, engine.currentTick()))
-                            player.sendMessage(rendered)
+                            val icon = engine.templates.renderUncached(
+                                "<icon:$alias>",
+                                RenderContext(session, engine.currentTick()),
+                            )
+                            player.sendMessage(
+                                Component.text("$alias: ", NamedTextColor.WHITE).append(icon),
+                            )
                             Command.SINGLE_SUCCESS
                         },
                 ),
