@@ -61,6 +61,20 @@ internal object ConverterYaml {
     fun sanitizeId(raw: String): String =
         raw.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48).ifEmpty { "imported" }
 
+    fun uniqueTargetPath(dir: Path, baseId: String, prefix: String): Path {
+        val primary = dir.resolve("$baseId.yml")
+        if (!Files.exists(primary)) return primary
+        val prefixed = sanitizeId("${prefix}_$baseId")
+        val second = dir.resolve("$prefixed.yml")
+        if (!Files.exists(second)) return second
+        var suffix = 2
+        while (true) {
+            val candidate = dir.resolve("${sanitizeId("${prefixed}_$suffix")}.yml")
+            if (!Files.exists(candidate)) return candidate
+            suffix++
+        }
+    }
+
     fun parseColorArgb(raw: String): Int? {
         val trimmed = raw.trim().lowercase()
         if (trimmed == "transparent" || trimmed == "none") return 0

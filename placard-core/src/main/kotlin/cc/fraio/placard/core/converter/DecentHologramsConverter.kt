@@ -50,7 +50,7 @@ class DecentHologramsConverter : PluginConverter {
             val x = locParts[1].replace(',', '.').toDoubleOrNull()
             val y = locParts[2].replace(',', '.').toDoubleOrNull()
             val z = locParts[3].replace(',', '.').toDoubleOrNull()
-            if (x == null || y == null || z == null) {
+            if (x == null || y == null || z == null || !x.isFinite() || !y.isFinite() || !z.isFinite()) {
                 warnings += "DecentHolograms '$holoId' has non-numeric coordinates '$locStr' (skipped)."
                 continue
             }
@@ -98,7 +98,7 @@ class DecentHologramsConverter : PluginConverter {
                 }
             }
 
-            val outPath = uniqueTargetPath(targetDir, holoId)
+            val outPath = ConverterYaml.uniqueTargetPath(targetDir, holoId, "dh")
             val finalId = outPath.fileName.toString().substringBeforeLast('.')
             val out = ConverterYaml.newRoot(outPath)
             out.node("id").set(finalId)
@@ -149,11 +149,5 @@ class DecentHologramsConverter : PluginConverter {
             "MESSAGE" -> out += "[message] $arg"
             else -> warnings += "DecentHolograms '$holoId': unsupported click action type '$type' (skipped)."
         }
-    }
-
-    private fun uniqueTargetPath(dir: Path, baseId: String): Path {
-        val primary = dir.resolve("$baseId.yml")
-        if (!Files.exists(primary)) return primary
-        return dir.resolve("${ConverterYaml.sanitizeId("dh_$baseId")}.yml")
     }
 }

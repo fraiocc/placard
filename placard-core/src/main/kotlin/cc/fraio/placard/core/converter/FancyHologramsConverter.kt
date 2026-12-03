@@ -41,7 +41,7 @@ class FancyHologramsConverter : PluginConverter {
                 warnings += "FancyHolograms '$holoId': linkedNpc ('$linkedNpc') is not supported in Placard (imported at static coordinates)."
             }
 
-            val outPath = uniqueTargetPath(targetDir, holoId)
+            val outPath = ConverterYaml.uniqueTargetPath(targetDir, holoId, "fh")
             val finalId = outPath.fileName.toString().substringBeforeLast('.')
             val out = ConverterYaml.newRoot(outPath)
 
@@ -125,12 +125,6 @@ class FancyHologramsConverter : PluginConverter {
             }
         }
         return result
-    }
-
-    private fun uniqueTargetPath(dir: Path, baseId: String): Path {
-        val primary = dir.resolve("$baseId.yml")
-        if (!Files.exists(primary)) return primary
-        return dir.resolve("${ConverterYaml.sanitizeId("fh_$baseId")}.yml")
     }
 
     private companion object {
