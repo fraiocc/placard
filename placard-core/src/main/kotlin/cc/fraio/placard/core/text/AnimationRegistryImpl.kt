@@ -12,7 +12,7 @@ data class FrameAnimation(
     override fun frameAt(tick: Long): String {
         if (frames.isEmpty()) return ""
         val interval = intervalTicks.coerceAtLeast(1)
-        val index = ((tick / interval) % frames.size).toInt()
+        val index = Math.floorMod(tick / interval, frames.size.toLong()).toInt()
         return frames[index]
     }
 }

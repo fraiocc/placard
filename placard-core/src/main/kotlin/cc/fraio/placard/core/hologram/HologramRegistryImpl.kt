@@ -33,23 +33,29 @@ class HologramRegistryImpl : HologramRegistry {
         worldGrids[world.lowercase()]?.query(x, z) ?: emptyList()
 
     override fun register(definition: HologramDefinition) {
-        holograms[definition.id] = definition
-        rebuildSnapshots()
+        synchronized(this) {
+            holograms[definition.id] = definition
+            rebuildSnapshots()
+        }
     }
 
     override fun unregister(id: String): Boolean {
-        val removed = holograms.remove(id) != null
-        if (removed) rebuildSnapshots()
-        return removed
+        synchronized(this) {
+            val removed = holograms.remove(id) != null
+            if (removed) rebuildSnapshots()
+            return removed
+        }
     }
 
     fun replaceConfigHolograms(definitions: List<HologramDefinition>) {
-        val nextIds = definitions.mapTo(HashSet(definitions.size)) { it.id }
-        for (def in definitions) {
-            holograms[def.id] = def
+        synchronized(this) {
+            val nextIds = definitions.mapTo(HashSet(definitions.size)) { it.id }
+            for (def in definitions) {
+                holograms[def.id] = def
+            }
+            holograms.entries.removeIf { it.value.source == HologramSource.CONFIG && it.key !in nextIds }
+            rebuildSnapshots()
         }
-        holograms.entries.removeIf { it.value.source == HologramSource.CONFIG && it.key !in nextIds }
-        rebuildSnapshots()
     }
 
     private fun rebuildSnapshots() {
@@ -119,7 +125,7 @@ class HologramRegistryImpl : HologramRegistry {
     }
 
     companion object {
-        private const val CELL_SHIFT = 6 // 64-block cells
+        private const val CELL_SHIFT = 6
 
         fun cellKey(x: Double, z: Double): Long =
             packCell(floor(x).toInt() shr CELL_SHIFT, floor(z).toInt() shr CELL_SHIFT)

@@ -237,7 +237,13 @@ class ConfigLoader(private val dataDir: Path) {
     }
 
     private fun loadLang(language: String, errors: MutableList<ConfigError>): Map<String, String> {
-        val langDir = dataDir.resolve("lang")
+        val safeLanguage = if (SAFE_LANG_CODE.matches(language)) {
+            language
+        } else {
+            errors += ConfigError("config.yml", "language", "Invalid language code '$language'")
+            DEFAULT_LANGUAGE
+        }
+        val langDir = dataDir.resolve("lang").toAbsolutePath().normalize()
         for (code in BUNDLED_LANGUAGES) {
             val target = langDir.resolve("$code.yml")
             bundledLang(code)?.let { text ->
@@ -245,15 +251,15 @@ class ConfigLoader(private val dataDir: Path) {
             }
         }
         val map = mutableMapOf<String, String>()
-        for (code in listOf(DEFAULT_LANGUAGE, language).distinct()) {
+        for (code in listOf(DEFAULT_LANGUAGE, safeLanguage).distinct()) {
             bundledLang(code)?.let { text ->
                 runCatching { flattenMessages("", yamlLoader(text).load(), map) }
             }
         }
-        val file = langDir.resolve("$language.yml")
-        if (Files.exists(file)) {
+        val file = langDir.resolve("$safeLanguage.yml").normalize()
+        if (file.startsWith(langDir) && Files.exists(file)) {
             val root = runCatching { yamlLoader(file).load() }.getOrElse {
-                errors += ConfigError("lang/$language.yml", "<root>", it.message ?: "Failed to parse YAML")
+                errors += ConfigError("lang/$safeLanguage.yml", "<root>", it.message ?: "Failed to parse YAML")
                 return map
             }
             flattenMessages("", root, map)
@@ -401,6 +407,7 @@ class ConfigLoader(private val dataDir: Path) {
         const val CURRENT_LANG_VERSION = 2
         private const val DEFAULT_LANGUAGE = "en"
         val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
+        private val SAFE_LANG_CODE = Regex("^[a-zA-Z0-9_-]{1,32}$")
         val BUNDLED_LANGUAGES = listOf("en", "tr")
     }
 }

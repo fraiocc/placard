@@ -27,26 +27,34 @@ class ProfileRegistryImpl : ProfileRegistry {
     override fun all(): Collection<Profile> = sortedSnapshot
 
     override fun register(profile: Profile) {
-        profiles[profile.id] = profile
-        refreshSnapshot()
-    }
-
-    override fun unregister(id: String) {
-        if (profiles.remove(id) != null) {
+        synchronized(this) {
+            profiles[profile.id] = profile
             refreshSnapshot()
         }
     }
 
+    override fun unregister(id: String) {
+        synchronized(this) {
+            if (profiles.remove(id) != null) {
+                refreshSnapshot()
+            }
+        }
+    }
+
     fun clear() {
-        profiles.clear()
-        sortedSnapshot = emptyList()
+        synchronized(this) {
+            profiles.clear()
+            sortedSnapshot = emptyList()
+        }
     }
 
     fun replaceAll(next: List<Profile>) {
-        val nextIds = next.mapTo(HashSet(next.size)) { it.id }
-        next.forEach { profiles[it.id] = it }
-        profiles.keys.removeIf { it !in nextIds }
-        refreshSnapshot()
+        synchronized(this) {
+            val nextIds = next.mapTo(HashSet(next.size)) { it.id }
+            next.forEach { profiles[it.id] = it }
+            profiles.keys.removeIf { it !in nextIds }
+            refreshSnapshot()
+        }
     }
 
     fun selectFor(viewer: ViewerSession, overrideId: String? = null): Profile? {
