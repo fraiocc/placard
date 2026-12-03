@@ -49,7 +49,7 @@ class YamlHologramStorage(
         scheduler.runAsync {
             runCatching {
                 Files.createDirectories(hologramsDir)
-                val file = hologramsDir.resolve("${definition.id}.yml")
+                val file = resolveHologramFile(definition.id)
                 val loader = YamlConfigurationLoader.builder().path(file).nodeStyle(NodeStyle.BLOCK).build()
                 val root = loader.createNode()
                 root.node("id").set(definition.id)
@@ -94,10 +94,20 @@ class YamlHologramStorage(
         val future = CompletableFuture<Boolean>()
         scheduler.runAsync {
             runCatching {
-                Files.deleteIfExists(hologramsDir.resolve("$id.yml"))
+                Files.deleteIfExists(resolveHologramFile(id))
             }.onSuccess(future::complete).onFailure(future::completeExceptionally)
         }
         return future
+    }
+
+    private fun resolveHologramFile(id: String): Path {
+        require(id.isNotBlank() && !id.contains('/') && !id.contains('\\') && !id.contains("..")) {
+            "Invalid hologram id: $id"
+        }
+        val base = hologramsDir.toAbsolutePath().normalize()
+        val resolved = base.resolve("$id.yml").normalize()
+        require(resolved.startsWith(base)) { "Hologram path escapes storage directory: $id" }
+        return resolved
     }
 
     private fun loadFile(file: Path): HologramDefinition? {
@@ -186,6 +196,7 @@ class SqlitePlayerStorage(
         scheduler.runAsync {
             runCatching {
                 synchronized(connection) {
+                    if (connection.isClosed) return@runCatching PlayerSettings(uuid)
                     connection.prepareStatement(
                         "SELECT profile_override, disabled_surfaces FROM player_settings WHERE uuid = ?",
                     ).use { ps ->
@@ -220,6 +231,7 @@ class SqlitePlayerStorage(
 
     override fun saveSync(settings: PlayerSettings) {
         synchronized(connection) {
+            if (connection.isClosed) return
             connection.prepareStatement(
                 """
                 INSERT INTO player_settings (uuid, profile_override, disabled_surfaces)
