@@ -19,9 +19,17 @@ internal class BelownameBatchCache(
     private val batchCache = ConcurrentHashMap<BatchKey, CachedBelownameBatch>()
     private val buildingBatch = AtomicBoolean(false)
     private val generation = AtomicLong(0L)
+    private val nextBatchId = AtomicLong(0L)
 
     @Volatile
     private var hotBatch: CachedBelownameBatch? = null
+
+    fun markStale() {
+        hotBatch?.tick = -1L
+        for (batch in batchCache.values) {
+            batch.tick = -1L
+        }
+    }
 
     fun invalidate() {
         generation.incrementAndGet()
@@ -149,7 +157,38 @@ internal class BelownameBatchCache(
         for (i in entries.indices) {
             indexByUuid[entries[i].uuid] = i
         }
+        val deltaScores: List<DeltaScore>?
+        val removedFromPrev: List<String>?
+        if (existing != null) {
+            val changed = ArrayList<DeltaScore>()
+            for (i in entries.indices) {
+                val target = entries[i]
+                val score = scores[i]
+                val format = resolvedFormats[i]
+                val prevIdx = existing.indexByUuid[target.uuid]
+                val isChanged = prevIdx == null ||
+                    existing.scores[prevIdx] != score ||
+                    (existing.formats[prevIdx] !== format && existing.formats[prevIdx] != format)
+                if (isChanged) {
+                    changed.add(DeltaScore(target.name, score, format))
+                }
+            }
+            val removed = ArrayList<String>()
+            for (prevTarget in existing.entries) {
+                if (prevTarget.uuid !in indexByUuid) {
+                    removed.add(prevTarget.name)
+                }
+            }
+            deltaScores = changed
+            removedFromPrev = removed
+        } else {
+            deltaScores = null
+            removedFromPrev = null
+        }
+
         return CachedBelownameBatch(
+            id = nextBatchId.incrementAndGet(),
+            prevBatchId = existing?.id ?: -1L,
             tick = tick,
             numberSpec = config.number,
             numberFormatSpec = config.numberFormat,
@@ -159,6 +198,8 @@ internal class BelownameBatchCache(
             scores = scores,
             formats = resolvedFormats,
             indexByUuid = indexByUuid,
+            deltaScores = deltaScores,
+            removedFromPrev = removedFromPrev,
         )
     }
 
@@ -201,7 +242,15 @@ internal class BelownameBatchCache(
     )
 }
 
+internal class DeltaScore(
+    val entry: String,
+    val score: Int,
+    val format: ScoreNumberFormat,
+)
+
 internal class CachedBelownameBatch(
+    val id: Long,
+    val prevBatchId: Long,
     @Volatile var tick: Long,
     val numberSpec: String,
     val numberFormatSpec: String,
@@ -211,6 +260,8 @@ internal class CachedBelownameBatch(
     val scores: IntArray,
     val formats: Array<ScoreNumberFormat>,
     val indexByUuid: Map<UUID, Int>,
+    val deltaScores: List<DeltaScore>? = null,
+    val removedFromPrev: List<String>? = null,
 ) {
     fun matches(config: BelownameConfig, supportsObjects: Boolean, supportsNumberFormat: Boolean): Boolean =
         this.supportsObjects == supportsObjects &&

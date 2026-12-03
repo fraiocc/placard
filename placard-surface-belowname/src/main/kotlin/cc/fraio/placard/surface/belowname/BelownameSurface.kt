@@ -25,12 +25,12 @@ class BelownameSurface(
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { BelownameState() }
-        batchCache.invalidate()
+        batchCache.markStale()
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
         val state = states.remove(viewer.uuid)
-        batchCache.invalidate()
+        batchCache.markStale()
         if (state != null) {
             synchronized(state) {
                 removeIfCreated(viewer, state)
@@ -145,6 +145,26 @@ class BelownameSurface(
             )
             val prevBatch = state.lastBatch
             if (prevBatch === batch) return
+
+            if (prevBatch != null && prevBatch.id == batch.prevBatchId && batch.deltaScores != null) {
+                for (delta in batch.deltaScores) {
+                    engine.packetBackend.scoreboard.sendScore(
+                        viewer.uuid,
+                        ScoreSpec(
+                            objective = OBJECTIVE_NAME,
+                            entry = delta.entry,
+                            score = delta.score,
+                            displayName = null,
+                            numberFormat = delta.format,
+                        ),
+                    )
+                }
+                batch.removedFromPrev?.forEach { removedName ->
+                    engine.packetBackend.scoreboard.resetScore(viewer.uuid, OBJECTIVE_NAME, removedName)
+                }
+                state.lastBatch = batch
+                return
+            }
 
             for (i in batch.entries.indices) {
                 val target = batch.entries[i]

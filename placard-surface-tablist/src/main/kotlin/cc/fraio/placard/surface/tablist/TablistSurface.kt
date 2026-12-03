@@ -25,7 +25,7 @@ class TablistSurface(
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { TabState() }
-        batchCache.invalidateBatches()
+        batchCache.markStale()
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
@@ -152,6 +152,17 @@ class TablistSurface(
                 pending?.clear()
                 state.lastBatch = batch
                 return
+            }
+
+            if (prevBatch != null && prevBatch.id == batch.prevBatchId && pending.isNullOrEmpty() && !useLegacySortTeams) {
+                val delta = batch.deltaUpdates(useListOrder)
+                if (delta != null) {
+                    if (delta.isNotEmpty()) {
+                        engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, delta)
+                    }
+                    state.lastBatch = batch
+                    return
+                }
             }
 
             val prevTotal = prevBatch?.entries?.size ?: 0

@@ -20,9 +20,18 @@ internal class TablistBatchCache(
     private val renderedBatchCache = ConcurrentHashMap<RenderedBatchKey, CachedRenderedBatch>()
     private val buildingBatch = AtomicBoolean(false)
     private val generation = AtomicLong(0L)
+    private val nextBatchId = AtomicLong(0L)
 
     @Volatile
     private var hotBatch: CachedRenderedBatch? = null
+
+    fun markStale() {
+        sortedListCache.clear()
+        hotBatch?.tick = -1L
+        for (batch in renderedBatchCache.values) {
+            batch.tick = -1L
+        }
+    }
 
     fun invalidateBatches() {
         generation.incrementAndGet()
@@ -33,7 +42,7 @@ internal class TablistBatchCache(
 
     fun onViewerQuit(uuid: UUID) {
         renderedNameCache.remove(uuid)
-        invalidateBatches()
+        markStale()
     }
 
     fun clearAll() {
@@ -124,7 +133,20 @@ internal class TablistBatchCache(
             for (i in entries.indices) {
                 indexByUuid[entries[i].uuid] = i
             }
+            val prevId = existing?.id ?: -1L
+            val deltaWithOrder = if (existing != null && config.sortMode != TabSortMode.NONE) {
+                computeDelta(existing, entries, names, includeOrder = true)
+            } else {
+                null
+            }
+            val deltaNoOrder = if (existing != null) {
+                computeDelta(existing, entries, names, includeOrder = false)
+            } else {
+                null
+            }
             CachedRenderedBatch(
+                id = nextBatchId.incrementAndGet(),
+                prevBatchId = prevId,
                 tick = tick,
                 sortMode = config.sortMode,
                 sortPlaceholder = config.sortPlaceholder,
@@ -133,8 +155,50 @@ internal class TablistBatchCache(
                 entries = entries,
                 names = names,
                 indexByUuid = indexByUuid,
+                deltaWithOrder = deltaWithOrder,
+                deltaNoOrder = deltaNoOrder,
             )
         }
+    }
+
+    private fun computeDelta(
+        prev: CachedRenderedBatch,
+        entries: List<ViewerSession>,
+        names: List<Component>,
+        includeOrder: Boolean,
+    ): List<TabPlayerUpdate> {
+        val total = entries.size
+        val prevTotal = prev.entries.size
+        val prevHadOrder = prev.sortMode != TabSortMode.NONE && includeOrder
+        val updates = ArrayList<TabPlayerUpdate>()
+        for (i in entries.indices) {
+            val target = entries[i]
+            val displayName = names[i]
+            val prevIdx = prev.indexByUuid[target.uuid]
+            val prevName = if (prevIdx != null) prev.names[prevIdx] else null
+            val nameChanged = prevName == null || (prevName !== displayName && prevName != displayName)
+            var orderChanged = false
+            var newOrder = 0
+            if (includeOrder) {
+                newOrder = total - i
+                val prevOrder = if (prevIdx != null && prevHadOrder) prevTotal - prevIdx else Int.MIN_VALUE
+                if (prevOrder != newOrder) {
+                    orderChanged = true
+                }
+            }
+            if (nameChanged || orderChanged) {
+                updates.add(
+                    TabPlayerUpdate(
+                        target = target.uuid,
+                        displayName = if (nameChanged) displayName else null,
+                        updateDisplayName = nameChanged,
+                        listOrder = newOrder,
+                        updateListOrder = orderChanged,
+                    ),
+                )
+            }
+        }
+        return updates
     }
 
     private fun sameBatchContent(
@@ -258,6 +322,8 @@ internal class TablistBatchCache(
 }
 
 internal class CachedRenderedBatch(
+    val id: Long,
+    val prevBatchId: Long,
     @Volatile var tick: Long,
     val sortMode: TabSortMode,
     val sortPlaceholder: String,
@@ -266,12 +332,17 @@ internal class CachedRenderedBatch(
     val entries: List<ViewerSession>,
     val names: List<Component>,
     val indexByUuid: Map<UUID, Int>,
+    private val deltaWithOrder: List<TabPlayerUpdate>? = null,
+    private val deltaNoOrder: List<TabPlayerUpdate>? = null,
 ) {
     @Volatile
     private var cachedFullWithOrder: List<TabPlayerUpdate>? = null
 
     @Volatile
     private var cachedFullNoOrder: List<TabPlayerUpdate>? = null
+
+    fun deltaUpdates(includeOrder: Boolean): List<TabPlayerUpdate>? =
+        if (includeOrder) deltaWithOrder else deltaNoOrder
 
     fun matches(config: TablistConfig, supportsObjects: Boolean): Boolean =
         this.supportsObjects == supportsObjects &&
