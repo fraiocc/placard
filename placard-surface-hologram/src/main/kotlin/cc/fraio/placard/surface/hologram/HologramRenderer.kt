@@ -11,12 +11,29 @@ import cc.fraio.placard.core.packet.DisplayMetadata
 import cc.fraio.placard.core.packet.TextAlignment
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
+import java.util.concurrent.ConcurrentHashMap
 
 internal class HologramRenderer(
     private val engine: PlacardEngine,
 ) {
-    fun compileLines(rawLines: List<String>): Array<Template> =
-        Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
+    private val compiledCache = ConcurrentHashMap<List<String>, CompiledHologramLines>()
+
+    @Volatile
+    private var cacheGeneration: Long = 0L
+
+    fun clearCaches() {
+        cacheGeneration++
+        compiledCache.clear()
+    }
+
+    fun compiled(rawLines: List<String>): CompiledHologramLines {
+        val gen = cacheGeneration
+        compiledCache[rawLines]?.takeIf { it.generation == gen }?.let { return it }
+        if (compiledCache.size >= 512) compiledCache.clear()
+        val templates = Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
+        val entry = CompiledHologramLines(templates, templates.all { it.isStatic }, gen)
+        return compiledCache.putIfAbsent(rawLines, entry) ?: entry
+    }
 
     fun renderLines(
         def: HologramDefinition,
@@ -25,25 +42,36 @@ internal class HologramRenderer(
     ): Component {
         val rawLines = def.lines
         if (rawLines.isEmpty()) return Component.empty()
+        val gen = cacheGeneration
         if (existing == null) {
-            if (rawLines.size == 1) return engine.templates.compile(rawLines[0]).render(ctx)
-            val components = ArrayList<Component>(rawLines.size)
-            for (line in rawLines) {
-                components.add(engine.templates.compile(line).render(ctx))
+            val compiled = compiled(rawLines).templates
+            if (compiled.size == 1) return compiled[0].render(ctx)
+            val components = ArrayList<Component>(compiled.size)
+            for (template in compiled) {
+                components.add(template.render(ctx))
             }
             return Component.join(JoinConfiguration.newlines(), components)
         }
-        if (existing.lastRawLines === rawLines && existing.allStatic) {
+        val currentCompiled = existing.compiled
+        if (currentCompiled != null && currentCompiled.generation == gen && existing.lastRawLines === rawLines && currentCompiled.allStatic) {
             return existing.lastText
         }
-        if (existing.lastRawLines !== rawLines && existing.lastRawLines != rawLines) {
+        val activeCompiled = if (currentCompiled != null && currentCompiled.generation == gen &&
+            (existing.lastRawLines === rawLines || existing.lastRawLines == rawLines)
+        ) {
+            currentCompiled
+        } else {
+            val fresh = compiled(rawLines)
             existing.lastRawLines = rawLines
-            val compiled = compileLines(rawLines)
-            existing.compiledLines = compiled
-            existing.lastLineComponents = arrayOfNulls(rawLines.size)
-            existing.allStatic = compiled.all { it.isStatic }
+            existing.compiled = fresh
+            if (existing.lastLineComponents.size != rawLines.size) {
+                existing.lastLineComponents = arrayOfNulls(rawLines.size)
+            } else {
+                existing.lastLineComponents.fill(null)
+            }
+            fresh
         }
-        val compiled = existing.compiledLines
+        val compiled = activeCompiled.templates
         val lastParts = existing.lastLineComponents
         if (compiled.size == 1) {
             val rendered = compiled[0].render(ctx)
@@ -103,6 +131,12 @@ internal class HologramRenderer(
     }
 }
 
+internal class CompiledHologramLines(
+    val templates: Array<Template>,
+    val allStatic: Boolean,
+    val generation: Long,
+)
+
 internal class SpawnedHologram(
     val displayEntityId: Int,
     var interactionEntityId: Int?,
@@ -110,9 +144,8 @@ internal class SpawnedHologram(
     var lastLocation: HologramLocation,
     var lastStyle: HologramStyle,
     var lastRawLines: List<String> = emptyList(),
-    var compiledLines: Array<Template> = emptyArray(),
+    var compiled: CompiledHologramLines? = null,
     var lastLineComponents: Array<Component?> = emptyArray(),
-    var allStatic: Boolean = false,
     var lastInteractionWidth: Float = 0f,
     var lastInteractionHeight: Float = 0f,
     var lastInteractionTx: Float = 0f,

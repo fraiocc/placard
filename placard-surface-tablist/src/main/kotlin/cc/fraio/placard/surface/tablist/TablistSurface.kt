@@ -152,7 +152,11 @@ class TablistSurface(
                 if (full.isNotEmpty()) {
                     engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, full)
                 }
-                pending?.clear()
+                if (pending != null && pending.isNotEmpty()) {
+                    for (entry in entries) {
+                        pending.remove(entry.uuid)
+                    }
+                }
                 state.lastBatch = batch
                 return
             }
@@ -175,7 +179,7 @@ class TablistSurface(
             for (i in entries.indices) {
                 val target = entries[i]
                 val displayName = names[i]
-                val forced = pending != null && target.uuid in pending
+                val forced = pending != null && pending.remove(target.uuid)
                 val prevIdx = prevBatch?.indexByUuid?.get(target.uuid)
                 val prevName = if (prevIdx != null) prevBatch.names[prevIdx] else null
                 val nameChanged = forced || prevName == null || (prevName !== displayName && prevName != displayName)
@@ -227,7 +231,6 @@ class TablistSurface(
             }
 
             pruneOfflineSortTeams(viewer, state, batch)
-            pending?.clear()
             state.lastBatch = batch
         }
     }

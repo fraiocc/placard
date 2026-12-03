@@ -44,6 +44,10 @@ class HologramSurface(
         viewer.markDirty(id)
     }
 
+    fun clearCaches() {
+        renderer.clearCaches()
+    }
+
     override fun tick(viewer: ViewerSession) {
         if (!viewer.capabilities.supportsDisplayEntities) return
         val viewerState = viewerStates[viewer.uuid] ?: run {
@@ -113,7 +117,7 @@ class HologramSurface(
                         metadata = renderer.buildMetadata(rendered, def.style),
                     ),
                 )
-                val compiled = renderer.compileLines(def.lines)
+                val compiled = renderer.compiled(def.lines)
                 viewerMap[def.id] = SpawnedHologram(
                     displayEntityId = entityId,
                     interactionEntityId = null,
@@ -121,9 +125,8 @@ class HologramSurface(
                     lastLocation = loc,
                     lastStyle = def.style,
                     lastRawLines = def.lines,
-                    compiledLines = compiled,
+                    compiled = compiled,
                     lastLineComponents = arrayOfNulls(def.lines.size),
-                    allStatic = compiled.all { it.isStatic },
                 )
                 if (def.clickActions.isNotEmpty()) {
                     attachClickInteraction(viewer, def.id, renderer.interactionWidth(def), renderer.interactionHeight(def))
