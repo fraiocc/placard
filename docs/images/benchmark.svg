@@ -31,7 +31,7 @@
     <pattern id="cell-on" x="350" y="1068" width="4.8" height="12" patternUnits="userSpaceOnUse">
       <rect width="3.2" height="12" rx="1" fill="#7f9eff" />
     </pattern>
-    <pattern id="cell-off" x="402.8" y="1068" width="4.8" height="12" patternUnits="userSpaceOnUse">
+    <pattern id="cell-off" x="383.6" y="1068" width="4.8" height="12" patternUnits="userSpaceOnUse">
       <rect width="3.2" height="12" rx="1" fill="#222229" />
     </pattern>
   </defs>
@@ -102,16 +102,16 @@
       </text>
 
       <rect x="56" y="310" width="624" height="24" rx="4" fill="#18181D" />
-      <rect x="56" y="310" width="32.2" height="24" rx="4" fill="#7f9eff" />
-      <text x="100" y="326" class="mono" font-size="11.5" fill="#edeff5" font-weight="500">
-        5.94 ms <tspan fill="#8a92a5" font-weight="400">· 11.9% of budget</tspan>
+      <rect x="56" y="310" width="29.1" height="24" rx="4" fill="#7f9eff" />
+      <text x="97" y="326" class="mono" font-size="11.5" fill="#edeff5" font-weight="500">
+        5.37 ms <tspan fill="#8a92a5" font-weight="400">· 10.7% of budget</tspan>
       </text>
 
       <line x1="327" y1="255" x2="327" y2="338" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="3 3" />
 
       <line x1="704" y1="222" x2="704" y2="336" stroke="#232329" stroke-width="1" />
       <text x="884" y="294" class="sans" font-size="52" font-weight="800" fill="#7f9eff" letter-spacing="-2.2" text-anchor="end">
-        18.3×
+        20.2×
       </text>
       <text x="884" y="316" class="mono" font-size="11" fill="#8a92a5" letter-spacing="2" text-anchor="end">
         FASTER
@@ -296,23 +296,23 @@
       <text x="248" y="1005.5" class="mono" font-size="10.5" font-weight="500" fill="#e86f68" text-anchor="middle">v0.5.2: OOM</text>
 
       <text x="56" y="1062" class="sans" font-size="40" font-weight="800" fill="#7f9eff" letter-spacing="-1.6">
-        80.8 <tspan font-size="20" font-weight="600" fill="#edeff5" letter-spacing="0">MB</tspan>
+        68.5 <tspan font-size="20" font-weight="600" fill="#edeff5" letter-spacing="0">MB</tspan>
       </text>
-      <text x="56" y="1102" class="mono" font-size="11.5" fill="#8a92a5">16.6 KB/player · O(N) batching</text>
+      <text x="56" y="1102" class="mono" font-size="11.5" fill="#8a92a5">14.0 KB/player · O(N) batching</text>
     </g>
 
     <g id="stress-tick">
       <text x="350" y="1006" class="mono" font-size="10.5" fill="#8a92a5" letter-spacing="1.2">SERVER TICK</text>
-      <text x="590" y="1006" class="mono" font-size="11" fill="#8a92a5" text-anchor="end">2.28 μs/player</text>
+      <text x="590" y="1006" class="mono" font-size="11" fill="#8a92a5" text-anchor="end">1.48 μs/player</text>
 
       <text x="350" y="1054" class="sans" font-size="40" font-weight="800" fill="#7f9eff" letter-spacing="-1.6">
-        11.39 <tspan font-size="20" font-weight="600" fill="#edeff5" letter-spacing="0">ms</tspan>
+        7.39 <tspan font-size="20" font-weight="600" fill="#edeff5" letter-spacing="0">ms</tspan>
       </text>
 
-      <rect x="350" y="1068" width="52.8" height="12" fill="url(#cell-on)" />
-      <rect x="402.8" y="1068" width="185.6" height="12" fill="url(#cell-off)" />
+      <rect x="350" y="1068" width="33.6" height="12" fill="url(#cell-on)" />
+      <rect x="383.6" y="1068" width="204.8" height="12" fill="url(#cell-off)" />
 
-      <text x="350" y="1102" class="mono" font-size="11.5" fill="#8a92a5">22.8% of 50 ms budget (20 Hz)</text>
+      <text x="350" y="1102" class="mono" font-size="11.5" fill="#8a92a5">14.8% of 50 ms budget (20 Hz)</text>
     </g>
 
     <g id="stress-reliability">
