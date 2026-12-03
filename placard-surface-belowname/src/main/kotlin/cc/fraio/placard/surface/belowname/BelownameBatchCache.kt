@@ -10,6 +10,7 @@ import net.kyori.adventure.text.TextComponent
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 internal class BelownameBatchCache(
@@ -17,11 +18,13 @@ internal class BelownameBatchCache(
 ) {
     private val batchCache = ConcurrentHashMap<BatchKey, CachedBelownameBatch>()
     private val buildingBatch = AtomicBoolean(false)
+    private val generation = AtomicLong(0L)
 
     @Volatile
     private var hotBatch: CachedBelownameBatch? = null
 
     fun invalidate() {
+        generation.incrementAndGet()
         hotBatch = null
         batchCache.clear()
     }
@@ -39,18 +42,11 @@ internal class BelownameBatchCache(
         val hot = hotBatch
         if (hot != null && hot.matches(config, supportsObjects, supportsNumberFormat)) {
             if (hot.tick == tick) return hot
-            if (!buildingBatch.compareAndSet(false, true)) return hot
-            return try {
-                val rebuilt = buildBatch(
-                    viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
-                    supportsObjects, supportsNumberFormat, tick, hot,
-                )
-                hotBatch = rebuilt
-                batchCache[BatchKey(config.number, config.numberFormat, supportsObjects, supportsNumberFormat)] = rebuilt
-                rebuilt
-            } finally {
-                buildingBatch.set(false)
-            }
+            scheduleAsyncRebuild(
+                viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
+                supportsObjects, supportsNumberFormat, tick, hot,
+            )
+            return hotBatch?.takeIf { it.matches(config, supportsObjects, supportsNumberFormat) } ?: hot
         }
 
         val key = BatchKey(config.number, config.numberFormat, supportsObjects, supportsNumberFormat)
@@ -59,21 +55,12 @@ internal class BelownameBatchCache(
             hotBatch = fast
             return fast
         }
-        if (fast != null && !buildingBatch.compareAndSet(false, true)) {
-            return fast
-        }
         if (fast != null) {
-            return try {
-                val rebuilt = buildBatch(
-                    viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
-                    supportsObjects, supportsNumberFormat, tick, fast,
-                )
-                batchCache[key] = rebuilt
-                hotBatch = rebuilt
-                rebuilt
-            } finally {
-                buildingBatch.set(false)
-            }
+            scheduleAsyncRebuild(
+                viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
+                supportsObjects, supportsNumberFormat, tick, fast,
+            )
+            return batchCache[key] ?: fast
         }
 
         if (batchCache.size >= 64) {
@@ -92,6 +79,36 @@ internal class BelownameBatchCache(
         )
         hotBatch = created
         return created
+    }
+
+    private fun scheduleAsyncRebuild(
+        viewer: ViewerSession,
+        config: BelownameConfig,
+        compiledNumber: Template,
+        staticFormat: ScoreNumberFormat?,
+        fixedFormatTemplate: Template?,
+        supportsObjects: Boolean,
+        supportsNumberFormat: Boolean,
+        tick: Long,
+        existing: CachedBelownameBatch,
+    ) {
+        if (!buildingBatch.compareAndSet(false, true)) return
+        val gen = generation.get()
+        engine.scheduler.runAsync {
+            try {
+                val rebuilt = buildBatch(
+                    viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
+                    supportsObjects, supportsNumberFormat, tick, existing,
+                )
+                if (generation.get() == gen) {
+                    val key = BatchKey(config.number, config.numberFormat, supportsObjects, supportsNumberFormat)
+                    batchCache[key] = rebuilt
+                    hotBatch = rebuilt
+                }
+            } finally {
+                buildingBatch.set(false)
+            }
+        }
     }
 
     private fun buildBatch(

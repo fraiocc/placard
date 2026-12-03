@@ -10,6 +10,7 @@ import net.kyori.adventure.text.Component
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 internal class TablistBatchCache(
     private val engine: PlacardEngine,
@@ -18,11 +19,13 @@ internal class TablistBatchCache(
     private val sortedListCache = ConcurrentHashMap<SortCacheKey, CachedOrder>()
     private val renderedBatchCache = ConcurrentHashMap<RenderedBatchKey, CachedRenderedBatch>()
     private val buildingBatch = AtomicBoolean(false)
+    private val generation = AtomicLong(0L)
 
     @Volatile
     private var hotBatch: CachedRenderedBatch? = null
 
     fun invalidateBatches() {
+        generation.incrementAndGet()
         hotBatch = null
         sortedListCache.clear()
         renderedBatchCache.clear()
@@ -47,17 +50,8 @@ internal class TablistBatchCache(
         val hot = hotBatch
         if (hot != null && hot.matches(config, supportsObjects)) {
             if (hot.tick == tick) return hot
-            if (!buildingBatch.compareAndSet(false, true)) {
-                return hot
-            }
-            return try {
-                val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, hot)
-                hotBatch = rebuilt
-                renderedBatchCache[RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)] = rebuilt
-                rebuilt
-            } finally {
-                buildingBatch.set(false)
-            }
+            scheduleAsyncRebuild(viewer, config, supportsObjects, tick, hot)
+            return hotBatch?.takeIf { it.matches(config, supportsObjects) } ?: hot
         }
 
         val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
@@ -66,18 +60,9 @@ internal class TablistBatchCache(
             hotBatch = fast
             return fast
         }
-        if (fast != null && !buildingBatch.compareAndSet(false, true)) {
-            return fast
-        }
         if (fast != null) {
-            return try {
-                val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, fast)
-                renderedBatchCache[key] = rebuilt
-                hotBatch = rebuilt
-                rebuilt
-            } finally {
-                buildingBatch.set(false)
-            }
+            scheduleAsyncRebuild(viewer, config, supportsObjects, tick, fast)
+            return renderedBatchCache[key] ?: fast
         }
         if (renderedBatchCache.size >= 64) {
             renderedBatchCache.clear()
@@ -92,6 +77,29 @@ internal class TablistBatchCache(
         )
         hotBatch = created
         return created
+    }
+
+    private fun scheduleAsyncRebuild(
+        viewer: ViewerSession,
+        config: TablistConfig,
+        supportsObjects: Boolean,
+        tick: Long,
+        existing: CachedRenderedBatch,
+    ) {
+        if (!buildingBatch.compareAndSet(false, true)) return
+        val gen = generation.get()
+        engine.scheduler.runAsync {
+            try {
+                val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
+                if (generation.get() == gen) {
+                    val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
+                    renderedBatchCache[key] = rebuilt
+                    hotBatch = rebuilt
+                }
+            } finally {
+                buildingBatch.set(false)
+            }
+        }
     }
 
     private fun buildRenderedBatch(
