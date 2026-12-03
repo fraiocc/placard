@@ -10,9 +10,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 data class MessageColors(
-    val primary: String = "#ffd23f",
-    val secondary: String = "#3ee0d0",
-    val error: String = "#ff6b6b",
+    val primary: String = "#8fa8ff",
+    val secondary: String = "#9ad1c4",
+    val error: String = "#e58b8b",
 )
 
 data class MainConfig(
@@ -310,9 +310,9 @@ class ConfigLoader(private val dataDir: Path) {
               bossbar: 1
               belowname: 1
             colors:
-              primary: "#ffd23f"
-              secondary: "#3ee0d0"
-              error: "#ff6b6b"
+              primary: "#8fa8ff"
+              secondary: "#9ad1c4"
+              error: "#e58b8b"
             """.trimIndent() + "\n",
         )
     }
@@ -365,10 +365,10 @@ class ConfigLoader(private val dataDir: Path) {
                 y: 0.25
                 z: 0.0
               lines:
-                - "<icon:self_head> <gradient:#ffd23f:#3ee0d0><ph:player_name></gradient>"
+                - "<icon:self_head> <gradient:#8fa8ff:#9ad1c4><ph:player_name></gradient>"
 
             sidebar:
-              title: "<gradient:#ffd23f:#3ee0d0><bold>PLACARD</bold></gradient>"
+              title: "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
               lines:
                 - "<gray>Player: <white><ph:player_name></white>"
                 - "<gray>Online: <green><ph:online></green>"
@@ -381,7 +381,7 @@ class ConfigLoader(private val dataDir: Path) {
               sort-mode: ALPHABETICAL
               header:
                 - ""
-                - "<gradient:#ffd23f:#3ee0d0><bold>PLACARD</bold></gradient>"
+                - "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
                 - "<gray>Online: <white><ph:online></white>"
                 - ""
               footer:

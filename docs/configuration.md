@@ -19,9 +19,9 @@ update-intervals:
   bossbar: 1
   belowname: 1
 colors:
-  primary: "#ffd23f"
-  secondary: "#3ee0d0"
-  error: "#ff6b6b"
+  primary: "#8fa8ff"
+  secondary: "#9ad1c4"
+  error: "#e58b8b"
 ```
 - `schema-version`: Automatically migrated from `1` to `2` on startup.
 - `legacy-ampersand`: Converts legacy `&a` / `&#RRGGBB` codes to MiniMessage before parsing.

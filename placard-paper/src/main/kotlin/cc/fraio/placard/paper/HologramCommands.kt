@@ -138,8 +138,8 @@ class HologramCommands(
         Commands.literal("addline").then(
             Commands.argument("text", StringArgumentType.greedyString())
                 .suggests { _, b ->
-                    b.suggest("<#3ee0d0>New line</#3ee0d0>")
-                    b.suggest("<gradient:#ffd23f:#3ee0d0>Title</gradient>")
+                    b.suggest("<#9ad1c4>New line</#9ad1c4>")
+                    b.suggest("<gradient:#8fa8ff:#9ad1c4>Title</gradient>")
                     engine.icons.all().map { it.alias }.sorted().forEach { b.suggest("<icon:$it> ") }
                     b.buildFuture()
                 }
