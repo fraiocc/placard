@@ -61,9 +61,20 @@ Each profile defines `id`, `priority` (higher wins), `condition`, and optional `
 ### Conditions
 Supported expressions:
 - `true`, `false`
-- `permission:<node>`
-- `world:<world_name>`
-- `placeholder:<key>` or `placeholder:<key> ==|!=|>|<|>=|<= <value>`
+- `permission:<node>`, `any_permission:<a,b>`, `all_permissions:<a,b>`
+- `world:<name>` (supports comma lists and `*` wildcards, e.g. `world:lobby,arena_*`)
+- `player:<name[,name2]>`, `uuid:<uuid[,uuid2]>`
+- `profile:<id[,id2]>`, `surface:<surface_id>`
+- `protocol:<num>`, `protocol:>=|<|<=|>|==|!=<num>`, `protocol:<min..max>`
+- `client:<objects|display|number_format|list_order|nametag_distance>`
+- `sneaking`, `invisible`, `spectator`, `gamemode:<mode[,mode2]>`
+- `y:<op><num>` / `altitude:<min..max>`
+- `region:<world>:<x1>,<y1>,<z1>..<x2>,<y2>,<z2>`
+- `distance:<world>:<x>,<y>,<z>:<radius>`
+- `placeholder:<key>` or `placeholder:<key> <op> <value>` or shorthand `%<key>% <op> <value>`:
+  - Numeric/equality: `==`, `!=`, `>`, `<`, `>=`, `<=`, `between <min..max>`
+  - String/set: `contains` (`~=`), `startsWith` (`^=`), `endsWith` (`$=`), `matches` / `regex`, `in <a,b,c>`
+  - Dynamic right-hand side: `%health% < %max_health%`; quote values containing spaces or keywords (`"Grand Master"`)
 - Combine with `and`/`&&`, `or`/`||`, `not`/`!`, and parentheses `(...)`.
 
 ### `nametag`
