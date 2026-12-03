@@ -94,6 +94,7 @@ class NametagSurfaceTest {
             "Alex",
             ViewerCapabilities(775, true, true, true, true, supportsNameTagDistanceAttribute = true),
         )
+        viewer.activeProfile = SimpleProfile("default", 0, { true }, mapOf("nametag" to NametagConfig()))
         surface.onViewerJoin(viewer)
         surface.onEntitySpawn(viewer.uuid, 42, targetUuid)
         surface.tick(viewer)
@@ -122,6 +123,7 @@ class NametagSurfaceTest {
             "Alex",
             ViewerCapabilities(775, true, true, true, true, supportsNameTagDistanceAttribute = true),
         )
+        viewer.activeProfile = SimpleProfile("default", 0, { true }, mapOf("nametag" to NametagConfig()))
         surface.onViewerJoin(viewer)
         surface.onEntitySpawn(viewer.uuid, 42, targetUuid)
         surface.tick(viewer)

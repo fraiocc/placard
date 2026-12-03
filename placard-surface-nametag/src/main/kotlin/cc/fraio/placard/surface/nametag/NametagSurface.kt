@@ -87,7 +87,11 @@ class NametagSurface(
             return
         }
 
-        val config = viewer.activeProfile?.surfaceConfig(id) as? NametagConfig ?: NametagConfig()
+        val config = viewer.activeProfile?.surfaceConfig(id) as? NametagConfig
+        if (config == null) {
+            cleanupViewer(viewer)
+            return
+        }
         val tracked = trackedTargets[viewer.uuid] ?: return
         val attached = attachedTags[viewer.uuid] ?: return
         val hasDisplayTeams = teams.hasActiveDisplayTeams(viewer.uuid)

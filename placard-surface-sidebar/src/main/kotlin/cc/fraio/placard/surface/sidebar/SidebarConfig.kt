@@ -20,7 +20,8 @@ data class SidebarConfig(
     override val surfaceId: String = "sidebar"
 
     companion object {
-        fun parse(node: ConfigurationNode, conditions: ConditionRegistryImpl): SidebarConfig {
+        fun parse(node: ConfigurationNode, conditions: ConditionRegistryImpl): SidebarConfig? {
+            if (!node.node("enabled").getBoolean(true)) return null
             val boardsNode = node.node("boards")
             if (!boardsNode.virtual() && boardsNode.isMap) {
                 val boards = boardsNode.childrenMap().map { (k, child) ->

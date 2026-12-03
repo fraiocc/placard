@@ -23,7 +23,8 @@ data class NametagConfig(
     override val surfaceId: String = "nametag"
 
     companion object {
-        fun parse(node: ConfigurationNode): NametagConfig {
+        fun parse(node: ConfigurationNode): NametagConfig? {
+            if (!node.node("enabled").getBoolean(true)) return null
             val modeStr = node.node("mode").getString("DISPLAY")?.uppercase() ?: "DISPLAY"
             val mode = runCatching { NametagMode.valueOf(modeStr) }.getOrDefault(NametagMode.DISPLAY)
             val lines = node.node("lines").getList(String::class.java, listOf("<ph:player_name>"))

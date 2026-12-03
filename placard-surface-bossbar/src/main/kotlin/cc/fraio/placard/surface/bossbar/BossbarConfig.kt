@@ -23,7 +23,8 @@ data class BossbarConfig(
     override val surfaceId: String = "bossbar"
 
     companion object {
-        fun parse(node: ConfigurationNode, conditions: ConditionRegistryImpl): BossbarConfig {
+        fun parse(node: ConfigurationNode, conditions: ConditionRegistryImpl): BossbarConfig? {
+            if (!node.node("enabled").getBoolean(true)) return null
             val barsNode = node.node("bars")
             if (!barsNode.virtual() && barsNode.isMap) {
                 val bars = barsNode.childrenMap().map { (k, child) ->

@@ -20,7 +20,8 @@ data class TablistConfig(
     override val surfaceId: String = "tablist"
 
     companion object {
-        fun parse(node: ConfigurationNode): TablistConfig {
+        fun parse(node: ConfigurationNode): TablistConfig? {
+            if (!node.node("enabled").getBoolean(true)) return null
             val header = node.node("header").getList(String::class.java, emptyList()) ?: emptyList()
             val footer = node.node("footer").getList(String::class.java, emptyList()) ?: emptyList()
             val format = node.node("player-format").getString("<ph:player_name>") ?: "<ph:player_name>"
