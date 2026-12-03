@@ -22,6 +22,7 @@ class BossbarSurface(
     override val id: String = "bossbar"
 
     private val states = ConcurrentHashMap<UUID, BossbarState>()
+    private val compiledConfigs = ConcurrentHashMap<BossbarConfig, Array<CompiledBar>>(4)
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { BossbarState() }
@@ -35,11 +36,6 @@ class BossbarSurface(
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
-        states[viewer.uuid]?.let { state ->
-            synchronized(state) {
-                state.lastConfig = null
-            }
-        }
         viewer.markDirty(id)
     }
 
@@ -57,17 +53,25 @@ class BossbarSurface(
                 return
             }
 
-            if (state.lastConfig !== config) {
-                state.lastConfig = config
-                state.compiledBars = Array(config.bars.size) { compileBar(config.bars[it]) }
-            }
-
-            state.scratchVisibleIds.clear()
+            val compiledBars = compiledFor(config)
             val ctx = RenderContext(viewer, engine.currentTick())
-            for (compiled in state.compiledBars) {
+            val useMask = compiledBars.size <= 32
+            var visibleMask = 0
+            var visibleCount = 0
+            var visibleSet: HashSet<String>? = null
+            var activeBars = state.activeBars
+
+            for (i in compiledBars.indices) {
+                val compiled = compiledBars[i]
                 val bar = compiled.bar
                 if (!bar.condition.evaluate(viewer)) continue
-                state.scratchVisibleIds.add(bar.id)
+                visibleCount++
+                if (useMask) {
+                    visibleMask = visibleMask or (1 shl i)
+                } else {
+                    if (visibleSet == null) visibleSet = HashSet(compiledBars.size)
+                    visibleSet.add(bar.id)
+                }
 
                 val title = compiled.titleTemplate.render(ctx)
                 val progress = compiled.staticProgress
@@ -81,7 +85,7 @@ class BossbarSurface(
                     ?: BossBarOverlay.PROGRESS
                 val flags = bar.flags
 
-                val existing = state.activeBars[bar.id]
+                val existing = activeBars?.get(bar.id)
                 if (existing == null) {
                     val uuid = UUID.randomUUID()
                     engine.packetBackend.bossbars.add(
@@ -95,7 +99,11 @@ class BossbarSurface(
                             flags = flags,
                         ),
                     )
-                    state.activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags)
+                    if (activeBars == null) {
+                        activeBars = LinkedHashMap(4)
+                        state.activeBars = activeBars
+                    }
+                    activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags)
                 } else {
                     if (existing.lastTitle !== title && existing.lastTitle != title) {
                         existing.lastTitle = title
@@ -117,11 +125,23 @@ class BossbarSurface(
                 }
             }
 
-            if (state.activeBars.size > state.scratchVisibleIds.size) {
-                val iterator = state.activeBars.entries.iterator()
+            if (activeBars != null && activeBars.size > visibleCount) {
+                val iterator = activeBars.entries.iterator()
                 while (iterator.hasNext()) {
                     val (barId, active) = iterator.next()
-                    if (barId !in state.scratchVisibleIds) {
+                    val stillVisible = if (useMask) {
+                        var found = false
+                        for (i in compiledBars.indices) {
+                            if ((visibleMask and (1 shl i)) != 0 && compiledBars[i].bar.id == barId) {
+                                found = true
+                                break
+                            }
+                        }
+                        found
+                    } else {
+                        visibleSet?.contains(barId) == true
+                    }
+                    if (!stillVisible) {
                         engine.packetBackend.bossbars.remove(viewer.uuid, active.uuid)
                         iterator.remove()
                     }
@@ -130,12 +150,20 @@ class BossbarSurface(
         }
     }
 
+    private fun compiledFor(config: BossbarConfig): Array<CompiledBar> {
+        compiledConfigs[config]?.let { return it }
+        if (compiledConfigs.size >= 64) compiledConfigs.clear()
+        val created = Array(config.bars.size) { compileBar(config.bars[it]) }
+        return compiledConfigs.putIfAbsent(config, created) ?: created
+    }
+
     private fun removeAll(viewer: UUID, state: BossbarState) {
-        if (state.activeBars.isEmpty()) return
-        for (active in state.activeBars.values) {
+        val activeBars = state.activeBars ?: return
+        if (activeBars.isEmpty()) return
+        for (active in activeBars.values) {
             engine.packetBackend.bossbars.remove(viewer, active.uuid)
         }
-        state.activeBars.clear()
+        activeBars.clear()
     }
 
     private fun compileBar(bar: BossbarDefinition): CompiledBar {
@@ -200,10 +228,7 @@ class BossbarSurface(
     )
 
     private class BossbarState {
-        val activeBars: MutableMap<String, ActiveBarState> = LinkedHashMap()
-        val scratchVisibleIds: MutableSet<String> = HashSet()
-        var lastConfig: BossbarConfig? = null
-        var compiledBars: Array<CompiledBar> = emptyArray()
+        var activeBars: LinkedHashMap<String, ActiveBarState>? = null
     }
 
     private class ActiveBarState(
