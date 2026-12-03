@@ -1,6 +1,5 @@
 package cc.fraio.placard.surface.nametag
 
-import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.CollisionRule
@@ -40,11 +39,9 @@ internal class NametagTeams(
         target: TargetPlayerState,
         entry: TrackedTarget,
         config: NametagConfig,
-        tick: Long,
+        prefix: Component,
+        suffix: Component,
     ) {
-        val ctx = RenderContext(viewer, tick, target.uuid)
-        val prefix = engine.templates.compile(config.prefix).render(ctx)
-        val suffix = engine.templates.compile(config.suffix).render(ctx)
         applyTeamRender(viewer, target, entry, prefix, suffix, config.collision)
     }
 
