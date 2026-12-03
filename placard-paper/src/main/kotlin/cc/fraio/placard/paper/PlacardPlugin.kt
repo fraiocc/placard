@@ -203,17 +203,35 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
     private fun capturePlayerSnapshot(player: Player) {
         val loc = player.location
+        val worldName = player.world.name
+        val entityId = player.entityId
+        val sneaking = player.isSneaking
+        val invisible = player.isInvisible
+        val spectator = player.gameMode == GameMode.SPECTATOR
+        val prev = playerSnapshots[player.uniqueId]
+        if (prev != null &&
+            prev.entityId == entityId &&
+            prev.x == loc.x &&
+            prev.y == loc.y &&
+            prev.z == loc.z &&
+            prev.sneaking == sneaking &&
+            prev.invisible == invisible &&
+            prev.spectator == spectator &&
+            prev.world == worldName
+        ) {
+            return
+        }
         playerSnapshots[player.uniqueId] = TargetPlayerState(
-            entityId = player.entityId,
+            entityId = entityId,
             uuid = player.uniqueId,
             name = player.name,
-            world = player.world.name,
+            world = worldName,
             x = loc.x,
             y = loc.y,
             z = loc.z,
-            sneaking = player.isSneaking,
-            invisible = player.isInvisible,
-            spectator = player.gameMode == GameMode.SPECTATOR,
+            sneaking = sneaking,
+            invisible = invisible,
+            spectator = spectator,
         )
     }
 

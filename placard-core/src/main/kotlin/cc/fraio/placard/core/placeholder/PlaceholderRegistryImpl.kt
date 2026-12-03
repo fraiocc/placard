@@ -73,11 +73,13 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
     fun refreshEntitySnapshots(viewer: ViewerSession) {
         val entityList = entityProviders
         if (entityList.isEmpty()) return
-        val viewerSnapshots = snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }
+        val viewerSnapshots = snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(maxOf(4, entityList.size * 2)) }
         for ((key, provider) in entityList) {
             val resolved = provider.resolve(viewer, "")
             if (resolved != null) {
-                viewerSnapshots[key] = resolved
+                if (viewerSnapshots[key] != resolved) {
+                    viewerSnapshots[key] = resolved
+                }
             } else {
                 viewerSnapshots.remove(key)
             }

@@ -28,7 +28,7 @@ class PlaceholderApiHook {
         } else {
             PlaceholderValue(result, trustedMiniMessage = false)
         }
-        cache.computeIfAbsent(viewer.uuid) { ConcurrentHashMap() }[rawKey] = value
+        cache.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }[rawKey] = value
         return value
     }
 
