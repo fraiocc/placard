@@ -1,3 +1,4 @@
+config-version: 2
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Only players can run this command.</error>"
 state:

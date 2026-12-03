@@ -16,7 +16,7 @@ data class MessageColors(
 )
 
 data class MainConfig(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = ConfigLoader.CURRENT_SCHEMA_VERSION,
     val language: String = "en",
     val legacyAmpersandSupport: Boolean = true,
     val debug: Boolean = false,
@@ -50,6 +50,7 @@ data class LoadedConfigs(
 )
 
 class ConfigLoader(private val dataDir: Path) {
+    private val updater = ConfigUpdater(dataDir)
     fun loadMainConfig(): MainConfig {
         ensureDirectories()
         return loadMainConfig(mutableListOf())
@@ -84,29 +85,15 @@ class ConfigLoader(private val dataDir: Path) {
 
     private fun loadMainConfig(errors: MutableList<ConfigError>): MainConfig {
         val file = dataDir.resolve("config.yml")
-        if (!Files.exists(file)) {
-            writeDefaultMainConfig(file)
-        }
+        updater.sync(file, "config.yml", defaultMainConfigYaml(), "schema-version", CURRENT_SCHEMA_VERSION)
         val root = runCatching { yamlLoader(file).load() }.getOrElse {
             errors += ConfigError("config.yml", "<root>", it.message ?: "Failed to parse YAML")
             return MainConfig()
         }
 
-        var schema = root.node("schema-version").getInt(1)
+        val schema = root.node("schema-version").getInt(1)
         if (schema < 1) {
             errors += ConfigError("config.yml", "schema-version", "Must be >= 1")
-        }
-        if (schema == 1) {
-            root.node("schema-version").set(2)
-            if (root.node("legacy-ampersand").virtual()) root.node("legacy-ampersand").set(true)
-            if (root.node("update-intervals", "nametag").virtual()) root.node("update-intervals", "nametag").set(1)
-            if (root.node("update-intervals", "hologram").virtual()) root.node("update-intervals", "hologram").set(2)
-            if (root.node("update-intervals", "sidebar").virtual()) root.node("update-intervals", "sidebar").set(1)
-            if (root.node("update-intervals", "tablist").virtual()) root.node("update-intervals", "tablist").set(1)
-            if (root.node("update-intervals", "bossbar").virtual()) root.node("update-intervals", "bossbar").set(1)
-            if (root.node("update-intervals", "belowname").virtual()) root.node("update-intervals", "belowname").set(1)
-            runCatching { yamlLoader(file).save(root) }
-            schema = 2
         }
 
         val lang = root.node("language").getString("en") ?: "en"
@@ -253,8 +240,8 @@ class ConfigLoader(private val dataDir: Path) {
         val langDir = dataDir.resolve("lang")
         for (code in BUNDLED_LANGUAGES) {
             val target = langDir.resolve("$code.yml")
-            if (!Files.exists(target)) {
-                bundledLang(code)?.let { Files.writeString(target, it) }
+            bundledLang(code)?.let { text ->
+                updater.sync(target, "lang/$code.yml", text, "config-version", CURRENT_LANG_VERSION)
             }
         }
         val map = mutableMapOf<String, String>()
@@ -282,7 +269,9 @@ class ConfigLoader(private val dataDir: Path) {
 
     private fun flattenMessages(prefix: String, node: ConfigurationNode, out: MutableMap<String, String>) {
         if (!node.isMap) {
-            node.string?.let { out[prefix] = it }
+            if (prefix != "config-version") {
+                node.string?.let { out[prefix] = it }
+            }
             return
         }
         for ((k, child) in node.childrenMap()) {
@@ -291,31 +280,27 @@ class ConfigLoader(private val dataDir: Path) {
         }
     }
 
-    private fun writeDefaultMainConfig(path: Path) {
-        Files.writeString(
-            path,
-            """
-            schema-version: 2
-            language: en
-            legacy-ampersand: true
-            debug: false
-            update-checker: true
-            head-loading-fallback: "<gray>[?]</gray>"
-            disabled-modules: []
-            update-intervals:
-              nametag: 1
-              hologram: 2
-              sidebar: 1
-              tablist: 1
-              bossbar: 1
-              belowname: 1
-            colors:
-              primary: "#8fa8ff"
-              secondary: "#9ad1c4"
-              error: "#e58b8b"
-            """.trimIndent() + "\n",
-        )
-    }
+    private fun defaultMainConfigYaml(): String =
+        """
+        schema-version: $CURRENT_SCHEMA_VERSION
+        language: en
+        legacy-ampersand: true
+        debug: false
+        update-checker: true
+        head-loading-fallback: "<gray>[?]</gray>"
+        disabled-modules: []
+        update-intervals:
+          nametag: 1
+          hologram: 2
+          sidebar: 1
+          tablist: 1
+          bossbar: 1
+          belowname: 1
+        colors:
+          primary: "#8fa8ff"
+          secondary: "#9ad1c4"
+          error: "#e58b8b"
+        """.trimIndent() + "\n"
 
     private fun writeDefaultIcons(path: Path) {
         Files.writeString(
@@ -411,8 +396,10 @@ class ConfigLoader(private val dataDir: Path) {
         )
     }
 
-    private companion object {
-        const val DEFAULT_LANGUAGE = "en"
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_LANG_VERSION = 2
+        private const val DEFAULT_LANGUAGE = "en"
         val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
         val BUNDLED_LANGUAGES = listOf("en", "tr")
     }
