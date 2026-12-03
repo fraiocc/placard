@@ -189,7 +189,11 @@ class PlacardPlugin : JavaPlugin(), Listener {
                     }
                 }
             }
-            viewerTimers[player.uniqueId] = timerHandle
+            viewerTimers.put(player.uniqueId, timerHandle)?.cancel()
+            if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) {
+                timerHandle.cancel()
+                viewerTimers.remove(player.uniqueId, timerHandle)
+            }
         }
     }
 

@@ -103,7 +103,10 @@ class TemplateEngine(
                     valueCache[valueKey]?.let { return it }
                     if (valueCache.size < MAX_VALUE_CACHE) {
                         val rendered = renderDynamic(segments, context)
-                        return valueCache.putIfAbsent(valueKey, rendered) ?: rendered
+                        if (template.valueCache === valueCache && valueCache.size < MAX_VALUE_CACHE) {
+                            return valueCache.putIfAbsent(valueKey, rendered) ?: rendered
+                        }
+                        return rendered
                     }
                     template.disableValueCache()
                 }
@@ -590,7 +593,9 @@ class TemplateEngine(
         }
 
         fun disableValueCache() {
+            val prev = valueCache
             valueCache = null
+            prev?.clear()
         }
 
         override val isStatic: Boolean = false
