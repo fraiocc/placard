@@ -389,6 +389,24 @@ class ConfigLoader(private val dataDir: Path) {
                 - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
                 - ""
               player-format: "<icon:self_head> <white><ph:player_name></white>"
+
+            bossbar:
+              enabled: false
+              bars:
+                welcome:
+                  priority: 10
+                  condition: "true"
+                  text: "<gold>Welcome <white><ph:player_name></white>!"
+                  progress: "1.0"
+                  color: "YELLOW"
+                  overlay: "PROGRESS"
+
+            belowname:
+              enabled: false
+              condition: "true"
+              number: "<ph:health>"
+              text: "<red>HP</red>"
+              fancy-display: "<red><ph:health> HP</red>"
             """.trimIndent() + "\n",
         )
     }
