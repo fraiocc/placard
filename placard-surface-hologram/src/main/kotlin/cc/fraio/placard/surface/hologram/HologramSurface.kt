@@ -46,7 +46,10 @@ class HologramSurface(
 
     override fun tick(viewer: ViewerSession) {
         if (!viewer.capabilities.supportsDisplayEntities) return
-        val viewerState = viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
+        val viewerState = viewerStates[viewer.uuid] ?: run {
+            if (engine.viewers.get(viewer.uuid) !== viewer) return
+            viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
+        }
         synchronized(viewerState) {
             tickLocked(viewer, viewerState)
         }

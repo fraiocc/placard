@@ -44,7 +44,10 @@ class BossbarSurface(
     }
 
     override fun tick(viewer: ViewerSession) {
-        val state = states.computeIfAbsent(viewer.uuid) { BossbarState() }
+        val state = states[viewer.uuid] ?: run {
+            if (engine.viewers.get(viewer.uuid) !== viewer) return
+            states.computeIfAbsent(viewer.uuid) { BossbarState() }
+        }
         synchronized(state) {
             if (!viewer.isSurfaceEnabled(id)) {
                 removeAll(viewer.uuid, state)

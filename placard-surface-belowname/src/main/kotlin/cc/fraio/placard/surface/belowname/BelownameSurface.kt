@@ -65,7 +65,10 @@ class BelownameSurface(
     }
 
     override fun tick(viewer: ViewerSession) {
-        val state = states.computeIfAbsent(viewer.uuid) { BelownameState() }
+        val state = states[viewer.uuid] ?: run {
+            if (engine.viewers.get(viewer.uuid) !== viewer) return
+            states.computeIfAbsent(viewer.uuid) { BelownameState() }
+        }
         synchronized(state) {
             if (!viewer.isSurfaceEnabled(id)) {
                 removeIfCreated(viewer, state)

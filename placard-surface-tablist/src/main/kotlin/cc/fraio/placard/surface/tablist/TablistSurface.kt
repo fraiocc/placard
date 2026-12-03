@@ -58,14 +58,15 @@ class TablistSurface(
 
     override fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {
         val state = states[viewer] ?: return
-        synchronized(state) {
-            val pending = state.pendingResync ?: HashSet<UUID>(targets.size).also { state.pendingResync = it }
-            pending.addAll(targets)
-        }
+        val pending = state.pendingResync ?: ConcurrentHashMap.newKeySet<UUID>(targets.size).also { state.pendingResync = it }
+        pending.addAll(targets)
     }
 
     override fun tick(viewer: ViewerSession) {
-        val state = states.computeIfAbsent(viewer.uuid) { TabState() }
+        val state = states[viewer.uuid] ?: run {
+            if (engine.viewers.get(viewer.uuid) !== viewer) return
+            states.computeIfAbsent(viewer.uuid) { TabState() }
+        }
         synchronized(state) {
             if (!viewer.isSurfaceEnabled(id)) {
                 clearViewerState(viewer, state)
@@ -121,7 +122,10 @@ class TablistSurface(
                 val resyncUpdates = ArrayList<TabPlayerUpdate>(pending.size)
                 val total = batch.entries.size
                 val sendOrder = config.sortMode != TabSortMode.NONE && viewer.capabilities.supportsListOrder
-                for (targetUuid in pending) {
+                val iter = pending.iterator()
+                while (iter.hasNext()) {
+                    val targetUuid = iter.next()
+                    iter.remove()
                     val idx = batch.indexByUuid[targetUuid] ?: continue
                     resyncUpdates += TabPlayerUpdate(
                         target = targetUuid,
@@ -134,7 +138,6 @@ class TablistSurface(
                 if (resyncUpdates.isNotEmpty()) {
                     engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, resyncUpdates)
                 }
-                pending.clear()
                 return
             }
 
@@ -317,7 +320,7 @@ class TablistSurface(
         var lastHeaderLines: Array<Component?> = emptyArray(),
         var lastFooterLines: Array<Component?> = emptyArray(),
         var lastBatch: CachedRenderedBatch? = null,
-        var pendingResync: MutableSet<UUID>? = null,
+        @Volatile var pendingResync: ConcurrentHashMap.KeySetView<UUID, Boolean>? = null,
         var lastSortTeams: MutableMap<UUID, String>? = null,
     )
 }
