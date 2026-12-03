@@ -40,7 +40,7 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
 
 ## Performance
 
-Measured on **500 viewers** (8 Folia region threads), an extreme **5,000-viewer** stress test (16 region threads) with all 6 surfaces ticking at `interval = 1` (20 Hz), and a **500-bot live Folia 26.3** head-to-head against TAB v6.2.1:
+Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-viewer** stress test (16 region threads) with all 6 surfaces ticking at `interval = 1` (20 Hz):
 
 <p align="center">
   <img src="docs/images/benchmark.svg" alt="Placard Folia Benchmark" width="880">
