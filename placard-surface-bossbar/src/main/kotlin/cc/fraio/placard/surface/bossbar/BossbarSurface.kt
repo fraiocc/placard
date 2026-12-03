@@ -10,8 +10,8 @@ import cc.fraio.placard.core.packet.BossBarColor
 import cc.fraio.placard.core.packet.BossBarFlag
 import cc.fraio.placard.core.packet.BossBarOverlay
 import cc.fraio.placard.core.packet.BossBarSpec
+import cc.fraio.placard.core.text.plainText
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextComponent
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -209,19 +209,8 @@ class BossbarSurface(
         return normalized.coerceIn(0f, 1f)
     }
 
-    private fun renderPlainTemplate(template: Template, ctx: RenderContext): String {
-        val component = template.render(ctx)
-        return buildString { appendPlainText(component, this) }.trim()
-    }
-
-    private fun appendPlainText(component: Component, out: StringBuilder) {
-        if (component is TextComponent) {
-            out.append(component.content())
-        }
-        for (child in component.children()) {
-            appendPlainText(child, out)
-        }
-    }
+    private fun renderPlainTemplate(template: Template, ctx: RenderContext): String =
+        template.render(ctx).plainText().trim()
 
     private class CompiledBar(
         val bar: BossbarDefinition,

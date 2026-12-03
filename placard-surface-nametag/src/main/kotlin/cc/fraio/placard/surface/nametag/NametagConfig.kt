@@ -50,8 +50,8 @@ data class NametagConfig(
     companion object {
         fun parse(node: ConfigurationNode): NametagConfig? {
             if (!node.node("enabled").getBoolean(true)) return null
-            val modeStr = node.node("mode").getString("DISPLAY")?.uppercase() ?: "DISPLAY"
-            val mode = runCatching { NametagMode.valueOf(modeStr) }.getOrDefault(NametagMode.DISPLAY)
+            val modeStr = node.node("mode").getString("DISPLAY") ?: "DISPLAY"
+            val mode = NametagMode.entries.firstOrNull { it.name.equals(modeStr, ignoreCase = true) } ?: NametagMode.DISPLAY
             val lines = node.node("lines").getList(String::class.java, listOf("<ph:player_name>"))
                 ?: listOf("<ph:player_name>")
             val offsetNode = node.node("offset")
@@ -60,8 +60,8 @@ data class NametagConfig(
             val oz = offsetNode.node("z").getFloat(0f)
             val prefix = node.node("prefix").getString("") ?: ""
             val suffix = node.node("suffix").getString("") ?: ""
-            val collisionStr = node.node("collision").getString("ALWAYS")?.uppercase() ?: "ALWAYS"
-            val collision = runCatching { CollisionRule.valueOf(collisionStr) }.getOrDefault(CollisionRule.ALWAYS)
+            val collisionStr = node.node("collision").getString("ALWAYS") ?: "ALWAYS"
+            val collision = CollisionRule.entries.firstOrNull { it.name.equals(collisionStr, ignoreCase = true) } ?: CollisionRule.ALWAYS
             val hideSneak = node.node("hide-when-sneaking").getBoolean(false)
             return NametagConfig(
                 mode = mode,

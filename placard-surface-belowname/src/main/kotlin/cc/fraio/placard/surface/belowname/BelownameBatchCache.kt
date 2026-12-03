@@ -5,8 +5,8 @@ import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.ScoreNumberFormat
+import cc.fraio.placard.core.text.plainText
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextComponent
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -225,19 +225,10 @@ internal class BelownameBatchCache(
     }
 
     private fun parseScore(component: Component): Int {
-        val plain = buildString { appendPlainText(component, this) }.trim()
+        val plain = component.plainText().trim()
         val parsed = plain.replace(',', '.').toDoubleOrNull()
         if (parsed == null || !parsed.isFinite()) return 0
         return parsed.roundToInt()
-    }
-
-    private fun appendPlainText(component: Component, out: StringBuilder) {
-        if (component is TextComponent) {
-            out.append(component.content())
-        }
-        for (child in component.children()) {
-            appendPlainText(child, out)
-        }
     }
 
     private data class BatchKey(

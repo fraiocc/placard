@@ -25,8 +25,8 @@ data class TablistConfig(
             val header = node.node("header").getList(String::class.java, emptyList()) ?: emptyList()
             val footer = node.node("footer").getList(String::class.java, emptyList()) ?: emptyList()
             val format = node.node("player-format").getString("<ph:player_name>") ?: "<ph:player_name>"
-            val sortStr = node.node("sort-mode").getString("NONE")?.uppercase() ?: "NONE"
-            val sortMode = runCatching { TabSortMode.valueOf(sortStr) }.getOrDefault(TabSortMode.NONE)
+            val sortStr = node.node("sort-mode").getString("NONE") ?: "NONE"
+            val sortMode = TabSortMode.entries.firstOrNull { it.name.equals(sortStr, ignoreCase = true) } ?: TabSortMode.NONE
             val sortPh = node.node("sort-placeholder").getString("") ?: ""
             return TablistConfig(header, footer, format, sortMode, sortPh)
         }

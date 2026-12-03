@@ -11,6 +11,7 @@ import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.FloatArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
+import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
@@ -107,7 +108,7 @@ class HologramCommands(
     private fun setLineArgument(): RequiredArgumentBuilder<CommandSourceStack, Int> =
         Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
             .suggests { ctx, b ->
-                val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
+                val id = optionalId(ctx)
                 val count = engine.holograms.get(id ?: "")?.lines?.size ?: 1
                 (1..count.coerceAtLeast(1)).forEach { b.suggest(it) }
                 b.buildFuture()
@@ -115,7 +116,7 @@ class HologramCommands(
             .then(
                 Commands.argument("text", StringArgumentType.greedyString())
                     .suggests { ctx, b ->
-                        val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
+                        val id = optionalId(ctx)
                         val lineIdx = runCatching { IntegerArgumentType.getInteger(ctx, "line") - 1 }.getOrNull()
                         val current = if (id != null && lineIdx != null) {
                             engine.holograms.get(id)?.lines?.getOrNull(lineIdx)
@@ -171,7 +172,7 @@ class HologramCommands(
         Commands.literal("removeline").then(
             Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
                 .suggests { ctx, b ->
-                    val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
+                    val id = optionalId(ctx)
                     val count = engine.holograms.get(id ?: "")?.lines?.size ?: 1
                     (1..count.coerceAtLeast(1)).forEach { b.suggest(it) }
                     b.buildFuture()
@@ -464,7 +465,7 @@ class HologramCommands(
         Commands.literal("insertline").then(
             Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
                 .suggests { ctx, b ->
-                    val id = runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
+                    val id = optionalId(ctx)
                     val count = ((engine.holograms.get(id ?: "")?.lines?.size ?: 0) + 1).coerceAtMost(MAX_LINES)
                     (1..count).forEach { b.suggest(it) }
                     b.buildFuture()
@@ -633,6 +634,9 @@ class HologramCommands(
             messages.send(sender, "hologram.line-updated", "line" to lineIdx + 1, "id" to id)
         }
     }
+
+    private fun optionalId(ctx: CommandContext<CommandSourceStack>): String? =
+        runCatching { StringArgumentType.getString(ctx, "id") }.getOrNull()
 
     private fun refreshHologramsNow() {
         val surface = engine.surface("hologram") ?: return

@@ -69,7 +69,7 @@ internal class HologramRenderer(
 
     fun buildMetadata(text: Component, style: HologramStyle) = DisplayMetadata.textDisplay(
         text = text,
-        billboard = runCatching { BillboardMode.valueOf(style.billboard.uppercase()) }.getOrDefault(BillboardMode.CENTER),
+        billboard = BillboardMode.entries.firstOrNull { it.name.equals(style.billboard, ignoreCase = true) } ?: BillboardMode.CENTER,
         translationX = style.translationX,
         translationY = style.translationY,
         translationZ = style.translationZ,
@@ -82,7 +82,7 @@ internal class HologramRenderer(
         shadow = style.shadow,
         seeThrough = style.seeThrough,
         defaultBackground = style.defaultBackground,
-        alignment = runCatching { TextAlignment.valueOf(style.alignment.uppercase()) }.getOrDefault(TextAlignment.CENTER),
+        alignment = TextAlignment.entries.firstOrNull { it.name.equals(style.alignment, ignoreCase = true) } ?: TextAlignment.CENTER,
     )
 
     fun interactionWidth(def: HologramDefinition): Float =
