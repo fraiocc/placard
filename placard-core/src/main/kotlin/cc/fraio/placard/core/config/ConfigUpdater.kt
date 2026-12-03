@@ -6,6 +6,8 @@ import org.spongepowered.configurate.yaml.YamlConfigurationLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.logging.Level
+import java.util.logging.Logger
 
 internal enum class SyncOutcome {
     CREATED,
@@ -17,6 +19,7 @@ internal enum class SyncOutcome {
 
 internal class ConfigUpdater(
     private val dataDir: Path,
+    private val logger: Logger = Logger.getLogger("Placard"),
 ) {
     private val hashFile: Path = dataDir.resolve(".config-hashes")
 
@@ -83,6 +86,7 @@ internal class ConfigUpdater(
         if (!changed) return SyncOutcome.UNCHANGED
 
         runCatching { existingLoader.save(existingRoot) }
+            .onFailure { logger.log(Level.WARNING, "Failed to save merged config ${path.fileName}", it) }
         return SyncOutcome.MERGED_MISSING
     }
 
@@ -119,7 +123,7 @@ internal class ConfigUpdater(
                     map[line.substring(0, sep)] = line.substring(sep + 1)
                 }
             }
-        }
+        }.onFailure { logger.log(Level.WARNING, "Failed to read config hashes", it) }
         return map
     }
 
@@ -128,7 +132,7 @@ internal class ConfigUpdater(
             Files.createDirectories(dataDir)
             val body = hashes.entries.joinToString("\n") { "${it.key}=${it.value}" } + "\n"
             Files.writeString(hashFile, body)
-        }
+        }.onFailure { logger.log(Level.WARNING, "Failed to write config hashes", it) }
     }
 
     private fun normalize(text: String): String = text.replace("\r\n", "\n")

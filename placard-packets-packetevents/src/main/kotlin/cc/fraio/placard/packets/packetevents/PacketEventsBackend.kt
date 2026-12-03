@@ -31,8 +31,12 @@ import org.bukkit.Bukkit
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.logging.Level
+import java.util.logging.Logger
 
-class PacketEventsBackend : PacketBackend {
+class PacketEventsBackend(
+    private val logger: Logger = Logger.getLogger("Placard"),
+) : PacketBackend {
     private val listeners = CopyOnWriteArrayList<PacketListener>()
     private val fallbackEntityId = AtomicInteger(1_500_000_000)
     private var registeredHook: PacketListenerCommon? = null
@@ -86,6 +90,8 @@ class PacketEventsBackend : PacketBackend {
                             }
                             else -> Unit
                         }
+                    }.onFailure { err ->
+                        logger.log(Level.FINE, "PacketEvents send hook error for ${event.packetType}", err)
                     }
                 }
 
@@ -103,6 +109,8 @@ class PacketEventsBackend : PacketBackend {
                             if (shouldTrigger) {
                                 listeners.forEach { it.onInteractEntity(uuid, packet.entityId) }
                             }
+                        }.onFailure { err ->
+                            logger.log(Level.FINE, "PacketEvents receive hook error for ${event.packetType}", err)
                         }
                     }
                 }
