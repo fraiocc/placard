@@ -92,13 +92,25 @@ class TemplateEngine(
             }
         }
 
-        val cache = template.memoCache ?: return renderDynamic(segments, context)
         val subject = resolveSubject(context)
-        val prev = cache[subject.uuid]
 
         if (plan.singlePhKey != null) {
             val resolved = placeholders.resolve(subject, plan.singlePhKey)?.text
-            if (prev != null && prev.singleValue == resolved) {
+            if (!plan.hasExternalTags) {
+                val valueKey = resolved ?: NULL_SENTINEL
+                val valueCache = template.valueCache
+                if (valueCache != null) {
+                    valueCache[valueKey]?.let { return it }
+                    if (valueCache.size < MAX_VALUE_CACHE) {
+                        val rendered = renderDynamic(segments, context)
+                        return valueCache.putIfAbsent(valueKey, rendered) ?: rendered
+                    }
+                    template.disableValueCache()
+                }
+            }
+            val cache = template.getOrCreateMemoCache()
+            val prev = cache[subject.uuid]
+            if (prev != null && prev.key == resolved) {
                 return prev.component
             }
             val rendered = renderDynamic(segments, context)
@@ -107,17 +119,20 @@ class TemplateEngine(
             if (cache.size >= cap) {
                 cache.clear()
             }
-            cache[subject.uuid] = MemoEntry(EMPTY_VALUES, resolved, stable)
+            cache[subject.uuid] = MemoEntry(resolved, stable)
             return stable
         }
 
+        val cache = template.getOrCreateMemoCache()
+        val prev = cache[subject.uuid]
         val total = plan.phKeys.size + plan.animIds.size
-        if (prev != null && prev.values.size == total) {
+        val prevValues = prev?.key as? Array<*>
+        if (prev != null && prevValues != null && prevValues.size == total) {
             var unchanged = true
             var idx = 0
             for (phKey in plan.phKeys) {
                 val resolved = placeholders.resolve(subject, phKey)?.text
-                if (prev.values[idx] != resolved) {
+                if (prevValues[idx] != resolved) {
                     unchanged = false
                     break
                 }
@@ -130,7 +145,7 @@ class TemplateEngine(
                         unchanged = false
                         break
                     }
-                    if (prev.values[idx] != frame) {
+                    if (prevValues[idx] != frame) {
                         unchanged = false
                         break
                     }
@@ -157,7 +172,7 @@ class TemplateEngine(
         if (cache.size >= cap) {
             cache.clear()
         }
-        cache[subject.uuid] = MemoEntry(currentValues, null, stable)
+        cache[subject.uuid] = MemoEntry(currentValues, stable)
         return stable
     }
 
@@ -531,8 +546,7 @@ class TemplateEngine(
     )
 
     internal class MemoEntry(
-        val values: Array<String?>,
-        val singleValue: String?,
+        val key: Any?,
         val component: Component,
     )
 
@@ -548,11 +562,36 @@ class TemplateEngine(
         private val engine: TemplateEngine,
         private val memoPlan: MemoPlan?,
     ) : Template {
-        val memoCache: ConcurrentHashMap<UUID, MemoEntry>? =
-            if (memoPlan != null) ConcurrentHashMap(32) else null
+        @Volatile
+        private var memoCache: ConcurrentHashMap<UUID, MemoEntry>? = null
+
+        @Volatile
+        var valueCache: ConcurrentHashMap<String, Component>? =
+            if (memoPlan != null && !memoPlan.isGlobalCandidate && memoPlan.singlePhKey != null && !memoPlan.hasExternalTags) {
+                ConcurrentHashMap(16)
+            } else {
+                null
+            }
+            private set
 
         @Volatile
         var globalEntry: GlobalMemoEntry? = null
+
+        fun getOrCreateMemoCache(): ConcurrentHashMap<UUID, MemoEntry> {
+            val current = memoCache
+            if (current != null) return current
+            synchronized(this) {
+                val again = memoCache
+                if (again != null) return again
+                val created = ConcurrentHashMap<UUID, MemoEntry>(32)
+                memoCache = created
+                return created
+            }
+        }
+
+        fun disableValueCache() {
+            valueCache = null
+        }
 
         override val isStatic: Boolean = false
         override fun render(context: RenderContext): Component {
@@ -571,7 +610,8 @@ class TemplateEngine(
 
     private companion object {
         const val MAX_MEMO_VIEWERS = 2048
-        val EMPTY_VALUES: Array<String?> = emptyArray()
+        const val MAX_VALUE_CACHE = 512
+        const val NULL_SENTINEL = "\u0000"
         const val COND_OPEN = "<cond:"
         const val COND_CLOSE = "</cond>"
         const val FALLBACK_OPEN = "<fallback>"
