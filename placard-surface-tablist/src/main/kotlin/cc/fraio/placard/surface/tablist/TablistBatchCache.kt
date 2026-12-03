@@ -129,7 +129,7 @@ internal class TablistBatchCache(
             existing.tick = tick
             existing
         } else {
-            val indexByUuid = HashMap<UUID, Int>(entries.size * 2)
+            val indexByUuid = HashMap<UUID, Int>((entries.size * 4) / 3 + 1)
             for (i in entries.indices) {
                 indexByUuid[entries[i].uuid] = i
             }
@@ -139,7 +139,7 @@ internal class TablistBatchCache(
             } else {
                 null
             }
-            val deltaNoOrder = if (existing != null) {
+            val deltaNoOrder = if (existing != null && config.sortMode == TabSortMode.NONE) {
                 computeDelta(existing, entries, names, includeOrder = false)
             } else {
                 null

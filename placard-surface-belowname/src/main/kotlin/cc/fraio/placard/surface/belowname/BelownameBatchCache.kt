@@ -130,7 +130,13 @@ internal class BelownameBatchCache(
         tick: Long,
         existing: CachedBelownameBatch?,
     ): CachedBelownameBatch {
-        val entries = engine.viewers.all().toList()
+        val allViewers = engine.viewers.all()
+        val entries: List<ViewerSession> = if (allViewers is List<*>) {
+            @Suppress("UNCHECKED_CAST")
+            allViewers as List<ViewerSession>
+        } else {
+            allViewers.toList()
+        }
         val scores = IntArray(entries.size)
         val formats = arrayOfNulls<ScoreNumberFormat>(entries.size)
         val defaultFormat = if (!supportsNumberFormat) ScoreNumberFormat.Default else (staticFormat ?: ScoreNumberFormat.Default)
@@ -153,7 +159,7 @@ internal class BelownameBatchCache(
             return existing
         }
 
-        val indexByUuid = HashMap<UUID, Int>(entries.size * 2)
+        val indexByUuid = HashMap<UUID, Int>((entries.size * 4) / 3 + 1)
         for (i in entries.indices) {
             indexByUuid[entries[i].uuid] = i
         }
