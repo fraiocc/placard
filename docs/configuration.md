@@ -4,7 +4,7 @@ All files live under `plugins/Placard/` and are validated on `/placard reload`. 
 
 ## `config.yml`
 ```yaml
-schema-version: 2
+schema-version: 3
 language: en
 legacy-ampersand: true
 debug: false
@@ -23,7 +23,7 @@ colors:
   secondary: "#9ad1c4"
   error: "#e58b8b"
 ```
-- `schema-version`: Automatically migrated from `1` to `2` on startup.
+- `schema-version`: Automatically updated on startup/reload (`ConfigUpdater` replaces unmodified default files in full and merges only missing keys into customized files, including `lang/*.yml`).
 - `legacy-ampersand`: Converts legacy `&a` / `&#RRGGBB` codes to MiniMessage before parsing.
 - `disabled-modules`: Module IDs to skip at startup (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`, or third-party module IDs).
 - `update-intervals`: Tick intervals (`>= 1`) per surface.
@@ -56,7 +56,7 @@ animations:
 Use `<anim:sparkle>` inside any template.
 
 ## `profiles/*.yml`
-Each profile defines `id`, `priority` (higher wins), `condition`, and optional `nametag`, `belowname`, `sidebar`, `tablist`, and `bossbar` sections.
+Each profile defines `id`, `priority` (higher wins), `condition`, and optional `nametag`, `belowname`, `sidebar`, `tablist`, and `bossbar` sections. Any surface section can set `enabled: false` to stay inactive without removing its block.
 
 ### Conditions
 Supported expressions:
