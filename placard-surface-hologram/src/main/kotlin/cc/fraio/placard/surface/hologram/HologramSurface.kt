@@ -6,6 +6,7 @@ import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.hologram.HologramRegistryImpl
 import cc.fraio.placard.core.packet.DisplayEntitySpec
 import cc.fraio.placard.core.packet.DisplayKind
 import cc.fraio.placard.core.packet.DisplayMetadata
@@ -60,8 +61,9 @@ class HologramSurface(
         }
 
         val pos = locationProvider(viewer.uuid) ?: return
-        val worldHolograms = engine.holograms.inWorld(pos.world)
+        val worldHolograms = engine.holograms.nearby(pos.world, pos.x, pos.z)
         val registryVersion = engine.holograms.version()
+        val cellKey = HologramRegistryImpl.cellKey(pos.x, pos.z)
         val tick = engine.currentTick()
         val ctx = RenderContext(viewer, tick)
 
@@ -160,14 +162,25 @@ class HologramSurface(
         }
 
         if (viewerMap.isNotEmpty() &&
-            (viewerState.lastRegistryVersion != registryVersion || viewerState.lastWorld != pos.world)
+            (viewerState.lastRegistryVersion != registryVersion ||
+                viewerState.lastWorld != pos.world ||
+                viewerState.lastCellKey != cellKey)
         ) {
             val iterator = viewerMap.entries.iterator()
             while (iterator.hasNext()) {
                 val (holoId, spawned) = iterator.next()
-                if (engine.holograms.get(holoId) == null ||
-                    !spawned.lastLocation.world.equals(pos.world, ignoreCase = true)
-                ) {
+                val def = engine.holograms.get(holoId)
+                val loc = def?.location
+                val outOfRange = if (def == null || loc == null || !loc.world.equals(pos.world, ignoreCase = true)) {
+                    true
+                } else {
+                    val dx = loc.x - pos.x
+                    val dy = loc.y - pos.y
+                    val dz = loc.z - pos.z
+                    val maxDist = def.viewDistance + HYSTERESIS_BLOCKS
+                    dx * dx + dy * dy + dz * dz > maxDist * maxDist
+                }
+                if (outOfRange) {
                     iterator.remove()
                     destroySingle(viewer, spawned)
                 }
@@ -175,6 +188,7 @@ class HologramSurface(
         }
         viewerState.lastRegistryVersion = registryVersion
         viewerState.lastWorld = pos.world
+        viewerState.lastCellKey = cellKey
     }
 
     fun attachClickInteraction(viewer: ViewerSession, hologramId: String, width: Float, height: Float) {
@@ -266,6 +280,7 @@ class HologramSurface(
         val spawned: ConcurrentHashMap<String, SpawnedHologram> = ConcurrentHashMap(),
         var lastRegistryVersion: Long = -1L,
         var lastWorld: String = "",
+        var lastCellKey: Long = Long.MIN_VALUE,
     )
 
     companion object {
