@@ -116,20 +116,31 @@ class YamlHologramStorage(
         val id = root.node("id").getString(file.fileName.toString().substringBeforeLast('.')) ?: return null
         val locNode = root.node("location")
         val location = if (!locNode.virtual()) {
-            HologramLocation(
-                world = locNode.node("world").getString("world") ?: "world",
-                x = locNode.node("x").getDouble(0.0),
-                y = locNode.node("y").getDouble(64.0),
-                z = locNode.node("z").getDouble(0.0),
-                yaw = locNode.node("yaw").getFloat(0f),
-                pitch = locNode.node("pitch").getFloat(0f),
-            )
+            val x = locNode.node("x").getDouble(0.0)
+            val y = locNode.node("y").getDouble(64.0)
+            val z = locNode.node("z").getDouble(0.0)
+            val yaw = locNode.node("yaw").getFloat(0f)
+            val pitch = locNode.node("pitch").getFloat(0f)
+            if (x.isFinite() && y.isFinite() && z.isFinite()) {
+                HologramLocation(
+                    world = locNode.node("world").getString("world") ?: "world",
+                    x = x,
+                    y = y,
+                    z = z,
+                    yaw = if (yaw.isFinite()) yaw else 0f,
+                    pitch = if (pitch.isFinite()) pitch else 0f,
+                )
+            } else {
+                logger.warning("Skipping non-finite location for hologram '$id'")
+                null
+            }
         } else {
             null
         }
         val lines = root.node("lines").getList(String::class.java, emptyList()) ?: emptyList()
         val clickActions = root.node("click-actions").getList(String::class.java, emptyList()) ?: emptyList()
-        val viewDistance = root.node("view-distance").getDouble(48.0)
+        val rawViewDist = root.node("view-distance").getDouble(48.0)
+        val viewDistance = if (rawViewDist.isFinite()) rawViewDist.coerceIn(1.0, 256.0) else 48.0
         val condStr = root.node("condition").string
         val condition = condStr?.let { conditions.parse(it) }
         val styleNode = root.node("style")
@@ -178,6 +189,7 @@ class SqlitePlayerStorage(
         connection = DriverManager.getConnection("jdbc:sqlite:${dbPath.toAbsolutePath()}")
         connection.createStatement().use { stmt ->
             stmt.execute("PRAGMA journal_mode=WAL")
+            stmt.execute("PRAGMA synchronous=NORMAL")
             stmt.execute("PRAGMA busy_timeout=5000")
             stmt.executeUpdate(
                 """

@@ -7,6 +7,7 @@ import cc.fraio.placard.api.viewer.ViewerSession
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class ViewerSessionImpl(
     override val uuid: UUID,
@@ -152,18 +153,23 @@ class ViewerSessionImpl(
 
 class ViewerRegistryImpl : ViewerRegistry {
     private val sessions = ConcurrentHashMap<UUID, ViewerSessionImpl>()
+    private val version = AtomicLong(0L)
 
     @Volatile
     private var snapshot: List<ViewerSessionImpl>? = emptyList()
 
     fun add(session: ViewerSessionImpl) {
         sessions[session.uuid] = session
+        version.incrementAndGet()
         snapshot = null
     }
 
     fun remove(uuid: UUID): ViewerSessionImpl? {
         val removed = sessions.remove(uuid)
-        if (removed != null) snapshot = null
+        if (removed != null) {
+            version.incrementAndGet()
+            snapshot = null
+        }
         return removed
     }
 
@@ -172,8 +178,11 @@ class ViewerRegistryImpl : ViewerRegistry {
     override fun all(): Collection<ViewerSessionImpl> {
         val current = snapshot
         if (current != null) return current
+        val gen = version.get()
         val rebuilt = sessions.values.toList()
-        snapshot = rebuilt
+        if (version.get() == gen) {
+            snapshot = rebuilt
+        }
         return rebuilt
     }
 }
