@@ -79,11 +79,17 @@ enum class ObjectiveAction {
     REMOVE,
 }
 
+enum class ObjectiveRenderType {
+    INTEGER,
+    HEARTS,
+}
+
 data class ObjectiveSpec(
     val name: String,
     val action: ObjectiveAction,
     val displayName: Component,
     val numberFormat: ScoreNumberFormat = ScoreNumberFormat.Default,
+    val renderType: ObjectiveRenderType = ObjectiveRenderType.INTEGER,
 )
 
 sealed interface ScoreNumberFormat {
@@ -106,6 +112,18 @@ data class TabPlayerUpdate(
     val updateDisplayName: Boolean = false,
     val listOrder: Int = 0,
     val updateListOrder: Boolean = false,
+    val latency: Int = 0,
+    val updateLatency: Boolean = false,
+)
+
+data class TabFakeEntry(
+    val uuid: UUID,
+    val name: String,
+    val displayName: Component,
+    val latency: Int = 0,
+    val listOrder: Int = 0,
+    val textureValue: String? = null,
+    val textureSignature: String? = null,
 )
 
 enum class BossBarColor {
@@ -148,5 +166,6 @@ interface PacketListener {
     fun onInteractEntity(viewer: UUID, entityId: Int) {}
     fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {}
     fun onExternalBelowNameConflict(viewer: UUID, pluginHint: String?) {}
+    fun onExternalPlayerListObjectiveConflict(viewer: UUID, pluginHint: String?) {}
     fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {}
 }

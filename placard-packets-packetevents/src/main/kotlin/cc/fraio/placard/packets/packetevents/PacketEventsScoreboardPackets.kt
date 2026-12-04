@@ -3,6 +3,7 @@ package cc.fraio.placard.packets.packetevents
 import cc.fraio.placard.core.packet.CollisionRule
 import cc.fraio.placard.core.packet.NameTagVisibility
 import cc.fraio.placard.core.packet.ObjectiveAction
+import cc.fraio.placard.core.packet.ObjectiveRenderType
 import cc.fraio.placard.core.packet.ObjectiveSpec
 import cc.fraio.placard.core.packet.ScoreNumberFormat
 import cc.fraio.placard.core.packet.ScoreSpec
@@ -55,13 +56,17 @@ internal class PacketEventsScoreboardPackets(
             ObjectiveAction.UPDATE -> WrapperPlayServerScoreboardObjective.ObjectiveMode.UPDATE
             ObjectiveAction.REMOVE -> WrapperPlayServerScoreboardObjective.ObjectiveMode.REMOVE
         }
+        val renderType = when (spec.renderType) {
+            ObjectiveRenderType.INTEGER -> WrapperPlayServerScoreboardObjective.RenderType.INTEGER
+            ObjectiveRenderType.HEARTS -> WrapperPlayServerScoreboardObjective.RenderType.HEARTS
+        }
         send(
             viewer,
             WrapperPlayServerScoreboardObjective(
                 spec.name,
                 mode,
                 spec.displayName,
-                WrapperPlayServerScoreboardObjective.RenderType.INTEGER,
+                renderType,
                 mapScoreFormat(spec.numberFormat),
             ),
         )

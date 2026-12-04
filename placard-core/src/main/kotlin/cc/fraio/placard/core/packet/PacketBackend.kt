@@ -34,6 +34,9 @@ interface ScoreboardPackets {
 interface TabPackets {
     fun sendHeaderFooter(viewer: UUID, header: Component, footer: Component)
     fun sendPlayerInfoBatch(viewer: UUID, updates: List<TabPlayerUpdate>)
+    fun addFakeEntries(viewer: UUID, entries: List<TabFakeEntry>) {}
+    fun removeFakeEntries(viewer: UUID, uuids: List<UUID>) {}
+    fun setPlayersListed(viewer: UUID, targets: List<UUID>, listed: Boolean) {}
 }
 
 interface AttributePackets {
