@@ -27,7 +27,7 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
   - **Belowname**: Packet-based `BELOW_NAME` scoreboard slot (`slot 2`) with per-target numeric scores, MiniMessage titles, `1.20.3+` `fancy-display` (`ScoreNumberFormat`), `O(N)` shared batch diffing, and automatic conflict resync.
   - **Holograms**: 64-block spatial-grid indexed, distance-hysteresis `text_display` holograms with full styling (`billboard`, `alignment`, `scale`, `translation`, `background-color`, `text-opacity`, `line-width`, `shadow`, `see-through`) and virtual `Interaction` click targets.
   - **Sidebar**: Flicker-free component lines (up to 15), multi-board condition selection, `ScoreNumberFormat` (`blank`, `default`, `fixed:<template>`), and automatic resync against external scoreboard conflicts.
-  - **Tablist**: Diffed header/footer, per-viewer display names, `UPDATE_LIST_ORDER` sorting (`NONE`, `ALPHABETICAL`, `PROFILE_PRIORITY`, `PLACEHOLDER`), single-packet batching, async `O(N)` batch rebuilds with `O(1)` shared deltas, and lock-free `ADD_PLAYER` re-apply hooks.
+  - **Tablist**: Diffed header/footer, per-viewer display names, `UPDATE_LIST_ORDER` sorting (`NONE`, `ALPHABETICAL`, `PROFILE_PRIORITY`, `PLACEHOLDER`), single-packet batching, async `O(N)` rebuilds with `O(1)` shared deltas, **playerlist objective** (slot `0`, `INTEGER`/`HEARTS`, `fancy-value`), **custom multi-layout grids** (`COLUMNS`/`ROWS`, fixed slots, skins, player groups with overflow), and lock-free `ADD_PLAYER` re-apply hooks.
   - **Bossbar**: Multi-bar per-profile boss bars with condition filtering, dynamic templated `text`, `progress`, `color`, and `overlay`, flags, and minimal per-field packet diffing.
 - **MiniMessage + Object Components (`1.21.9+`).** Built-in `<icon:alias>` for atlas `<sprite>` and player `<head>` components with automatic `<fallback>` for older clients, `<anim:id>` frame animations, `<cond:expr>...</cond>` inline conditionals, `%placeholder%` shorthand, and optional legacy `&`/`&#RRGGBB` conversion.
 - **Per-viewer profiles & conditions.** Prioritized YAML profiles (`profiles/*.yml`) with per-surface `enabled` toggles and rich boolean expressions (`permission:`, `any_permission:`, `all_permissions:`, `world:` wildcards, `player:`, `protocol:`, `client:`, `gamemode:`, `sneaking`, `invisible`, `region:`, `distance:`, `y:`, and `%placeholder%` operators `==`, `!=`, `>`, `<`, `>=`, `<=`, `between`, `in`, `contains`, `startsWith`, `endsWith`, `matches` with `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in SQLite.
@@ -49,7 +49,7 @@ Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-view
 ## Installation
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
-2. Drop `placard-0.8.1.jar` into your `plugins/` folder and start the server (Java 21+ required).
+2. Drop `placard-0.9.0.jar` into your `plugins/` folder and start the server (Java 21+ required).
 3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
 4. Run `/placard reload` in-game to validate and apply changes live.
 
@@ -107,7 +107,7 @@ Add `placard-api` as `compileOnly` in your Gradle build:
 
 ```kotlin
 dependencies {
-    compileOnly("cc.fraio:placard-api:0.8.1")
+    compileOnly("cc.fraio:placard-api:0.9.0")
 }
 ```
 
@@ -140,7 +140,7 @@ You can also register custom `PlaceholderProvider`s (with Folia `ThreadAffinity`
 ./gradlew clean test build
 ```
 
-Output jar: `placard-paper/build/libs/placard-0.8.1.jar`.
+Output jar: `placard-paper/build/libs/placard-0.9.0.jar`.
 
 ## Documentation
 
