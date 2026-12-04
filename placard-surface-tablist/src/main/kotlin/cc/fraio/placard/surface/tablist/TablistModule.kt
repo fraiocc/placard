@@ -12,7 +12,9 @@ class TablistModule : PlacardModule {
 
     override fun enable(context: ModuleContext) {
         val placardEngine = context.placard as? PlacardEngine ?: return
-        placardEngine.registerSurfaceConfigParser("tablist", TablistConfig::parse)
+        placardEngine.registerSurfaceConfigParser("tablist") { node ->
+            TablistConfig.parse(node, placardEngine.conditions)
+        }
         val tab = TablistSurface(placardEngine)
         engine = placardEngine
         surface = tab

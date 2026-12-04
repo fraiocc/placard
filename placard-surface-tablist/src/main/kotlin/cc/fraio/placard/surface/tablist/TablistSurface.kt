@@ -6,7 +6,12 @@ import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.packet.ObjectiveAction
+import cc.fraio.placard.core.packet.ObjectiveRenderType
+import cc.fraio.placard.core.packet.ObjectiveSpec
 import cc.fraio.placard.core.packet.PacketListener
+import cc.fraio.placard.core.packet.ScoreNumberFormat
+import cc.fraio.placard.core.packet.ScoreSpec
 import cc.fraio.placard.core.packet.TabPlayerUpdate
 import cc.fraio.placard.core.packet.TeamAction
 import cc.fraio.placard.core.packet.TeamSpec
@@ -22,18 +27,22 @@ class TablistSurface(
 
     private val states = ConcurrentHashMap<UUID, TabState>()
     private val batchCache = TablistBatchCache(engine)
+    private val objectiveCache = TabObjectiveBatchCache(engine)
+    private val layoutRenderer = TabLayoutRenderer(engine)
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { TabState() }
         batchCache.markStale()
+        objectiveCache.markStale()
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
         val state = states.remove(viewer.uuid)
         batchCache.onViewerQuit(viewer.uuid)
+        objectiveCache.markStale()
         if (state != null) {
             synchronized(state) {
-                clearViewerState(viewer, state)
+                clearViewerState(viewer, state, restoreListed = false)
             }
         }
     }
@@ -46,20 +55,38 @@ class TablistSurface(
                 state.lastConfig = null
                 state.lastHeaderLines = emptyArray()
                 state.lastFooterLines = emptyArray()
+                state.objectiveNeedsDisplayResync = true
+                state.lastObjectiveConfig = null
             }
         }
         batchCache.invalidateBatches()
+        objectiveCache.invalidate()
         viewer.markDirty(id)
     }
 
     fun clearCaches() {
         batchCache.clearAll()
+        objectiveCache.invalidate()
+        layoutRenderer.clearCaches()
+    }
+
+    override fun onExternalPlayerListObjectiveConflict(viewer: UUID, pluginHint: String?) {
+        if (pluginHint == OBJECTIVE_NAME) return
+        states[viewer]?.let { state ->
+            synchronized(state) {
+                if (state.objectiveCreated) {
+                    state.objectiveNeedsDisplayResync = true
+                }
+            }
+        }
     }
 
     override fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {
         val state = states[viewer] ?: return
-        val pending = state.pendingResync ?: ConcurrentHashMap.newKeySet<UUID>(targets.size).also { state.pendingResync = it }
-        pending.addAll(targets)
+        val realTargets = targets.filter { it !in TabLayoutRenderer.SLOT_UUID_SET }
+        if (realTargets.isEmpty()) return
+        val pending = state.pendingResync ?: ConcurrentHashMap.newKeySet<UUID>(realTargets.size).also { state.pendingResync = it }
+        pending.addAll(realTargets)
     }
 
     override fun tick(viewer: ViewerSession) {
@@ -107,6 +134,20 @@ class TablistSurface(
 
             if (config.sortMode == TabSortMode.NONE) {
                 clearSortTeams(viewer, state)
+            }
+
+            tickObjective(viewer, state, config.objective, tick)
+
+            val activeLayout = layoutRenderer.selectLayout(viewer, config)
+            if (activeLayout != null) {
+                if (state.lastBatch != null) {
+                    state.lastBatch = null
+                    clearSortTeams(viewer, state)
+                }
+                layoutRenderer.tick(viewer, config, activeLayout, state.layoutState, state.pendingResync, tick)
+                return
+            } else if (state.layoutState.active) {
+                layoutRenderer.deactivate(viewer, state.layoutState, restoreListed = true)
             }
 
             val supportsObjects = viewer.capabilities.supportsObjectComponents
@@ -294,7 +335,147 @@ class TablistSurface(
         return Component.join(JoinConfiguration.newlines(), list)
     }
 
-    private fun clearViewerState(viewer: ViewerSession, state: TabState) {
+    private fun tickObjective(
+        viewer: ViewerSession,
+        state: TabState,
+        objectiveConfig: TabObjectiveConfig?,
+        tick: Long,
+    ) {
+        if (objectiveConfig == null || !objectiveConfig.condition.evaluate(viewer)) {
+            removeObjectiveIfCreated(viewer, state)
+            return
+        }
+
+        if (state.lastObjectiveConfig !== objectiveConfig) {
+            state.lastObjectiveConfig = objectiveConfig
+            state.compiledObjectiveValue = engine.templates.compile(objectiveConfig.value)
+            val trimmedFormat = objectiveConfig.numberFormat.trim()
+            if (trimmedFormat.startsWith("fixed:", ignoreCase = true)) {
+                state.staticObjectiveFormat = null
+                state.fixedObjectiveFormatTemplate = engine.templates.compile(trimmedFormat.substringAfter(':'))
+            } else {
+                state.fixedObjectiveFormatTemplate = null
+                state.staticObjectiveFormat = when {
+                    trimmedFormat.equals("blank", ignoreCase = true) -> ScoreNumberFormat.Blank
+                    else -> ScoreNumberFormat.Default
+                }
+            }
+        }
+
+        val compiledValue = state.compiledObjectiveValue ?: return
+        val supportsNumberFormat = viewer.capabilities.supportsNumberFormat
+        val objectiveFormat = if (!supportsNumberFormat) {
+            ScoreNumberFormat.Default
+        } else {
+            state.staticObjectiveFormat ?: ScoreNumberFormat.Default
+        }
+        val renderType = objectiveConfig.renderType
+
+        if (!state.objectiveCreated) {
+            engine.packetBackend.scoreboard.sendObjective(
+                viewer.uuid,
+                ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.CREATE, Component.empty(), objectiveFormat, renderType),
+            )
+            engine.packetBackend.scoreboard.displayObjective(viewer.uuid, OBJECTIVE_NAME, PLAYER_LIST_SLOT)
+            state.objectiveCreated = true
+            state.objectiveNeedsDisplayResync = false
+            state.lastObjectiveFormat = objectiveFormat
+            state.lastObjectiveRenderType = renderType
+        } else {
+            if (state.lastObjectiveFormat != objectiveFormat || state.lastObjectiveRenderType != renderType) {
+                state.lastObjectiveFormat = objectiveFormat
+                state.lastObjectiveRenderType = renderType
+                engine.packetBackend.scoreboard.sendObjective(
+                    viewer.uuid,
+                    ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.UPDATE, Component.empty(), objectiveFormat, renderType),
+                )
+            }
+            if (state.objectiveNeedsDisplayResync) {
+                state.objectiveNeedsDisplayResync = false
+                engine.packetBackend.scoreboard.displayObjective(viewer.uuid, OBJECTIVE_NAME, PLAYER_LIST_SLOT)
+            }
+        }
+
+        val batch = objectiveCache.getBatch(
+            viewer = viewer,
+            config = objectiveConfig,
+            compiledValue = compiledValue,
+            staticFormat = state.staticObjectiveFormat,
+            fixedFormatTemplate = state.fixedObjectiveFormatTemplate,
+            supportsObjects = viewer.capabilities.supportsObjectComponents,
+            supportsNumberFormat = supportsNumberFormat,
+            tick = tick,
+        )
+        val prevBatch = state.lastObjectiveBatch
+        if (prevBatch === batch) return
+
+        if (prevBatch != null && prevBatch.id == batch.prevBatchId && batch.deltaScores != null) {
+            for (delta in batch.deltaScores) {
+                engine.packetBackend.scoreboard.sendScore(
+                    viewer.uuid,
+                    ScoreSpec(
+                        objective = OBJECTIVE_NAME,
+                        entry = delta.entry,
+                        score = delta.score,
+                        displayName = null,
+                        numberFormat = delta.format,
+                    ),
+                )
+            }
+            batch.removedFromPrev?.forEach { removedName ->
+                engine.packetBackend.scoreboard.resetScore(viewer.uuid, OBJECTIVE_NAME, removedName)
+            }
+            state.lastObjectiveBatch = batch
+            return
+        }
+
+        for (i in batch.entries.indices) {
+            val target = batch.entries[i]
+            val score = batch.scores[i]
+            val format = batch.formats[i]
+            val prevIdx = prevBatch?.indexByUuid?.get(target.uuid)
+            val changed = prevIdx == null ||
+                prevBatch.scores[prevIdx] != score ||
+                (prevBatch.formats[prevIdx] !== format && prevBatch.formats[prevIdx] != format)
+            if (changed) {
+                engine.packetBackend.scoreboard.sendScore(
+                    viewer.uuid,
+                    ScoreSpec(
+                        objective = OBJECTIVE_NAME,
+                        entry = target.name,
+                        score = score,
+                        displayName = null,
+                        numberFormat = format,
+                    ),
+                )
+            }
+        }
+
+        if (prevBatch != null) {
+            for (prevTarget in prevBatch.entries) {
+                if (prevTarget.uuid !in batch.indexByUuid) {
+                    engine.packetBackend.scoreboard.resetScore(viewer.uuid, OBJECTIVE_NAME, prevTarget.name)
+                }
+            }
+        }
+
+        state.lastObjectiveBatch = batch
+    }
+
+    private fun removeObjectiveIfCreated(viewer: ViewerSession, state: TabState) {
+        if (!state.objectiveCreated) return
+        state.objectiveCreated = false
+        state.objectiveNeedsDisplayResync = false
+        state.lastObjectiveFormat = null
+        state.lastObjectiveRenderType = null
+        state.lastObjectiveBatch = null
+        engine.packetBackend.scoreboard.sendObjective(
+            viewer.uuid,
+            ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.REMOVE, Component.empty()),
+        )
+    }
+
+    private fun clearViewerState(viewer: ViewerSession, state: TabState, restoreListed: Boolean = true) {
         if (state.lastHeader != null || state.lastFooter != null) {
             state.lastHeader = null
             state.lastFooter = null
@@ -312,6 +493,8 @@ class TablistSurface(
         state.lastBatch = null
         state.pendingResync?.clear()
         clearSortTeams(viewer, state)
+        layoutRenderer.deactivate(viewer, state.layoutState, restoreListed = restoreListed)
+        removeObjectiveIfCreated(viewer, state)
     }
 
     private class TabState(
@@ -325,5 +508,20 @@ class TablistSurface(
         var lastBatch: CachedRenderedBatch? = null,
         @Volatile var pendingResync: ConcurrentHashMap.KeySetView<UUID, Boolean>? = null,
         var lastSortTeams: MutableMap<UUID, String>? = null,
+        val layoutState: TabLayoutRenderer.LayoutViewerState = TabLayoutRenderer.LayoutViewerState(),
+        var objectiveCreated: Boolean = false,
+        var objectiveNeedsDisplayResync: Boolean = false,
+        var lastObjectiveFormat: ScoreNumberFormat? = null,
+        var lastObjectiveRenderType: ObjectiveRenderType? = null,
+        var lastObjectiveConfig: TabObjectiveConfig? = null,
+        var compiledObjectiveValue: Template? = null,
+        var staticObjectiveFormat: ScoreNumberFormat? = null,
+        var fixedObjectiveFormatTemplate: Template? = null,
+        var lastObjectiveBatch: CachedTabObjectiveBatch? = null,
     )
+
+    private companion object {
+        const val OBJECTIVE_NAME = "placard_tab"
+        const val PLAYER_LIST_SLOT = 0
+    }
 }
