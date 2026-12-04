@@ -34,12 +34,14 @@ class TablistSurface(
         states.computeIfAbsent(viewer.uuid) { TabState() }
         batchCache.markStale()
         objectiveCache.markStale()
+        layoutRenderer.onRosterChange()
     }
 
     override fun onViewerQuit(viewer: ViewerSession) {
         val state = states.remove(viewer.uuid)
         batchCache.onViewerQuit(viewer.uuid)
         objectiveCache.markStale()
+        layoutRenderer.onRosterChange()
         if (state != null) {
             synchronized(state) {
                 clearViewerState(viewer, state, restoreListed = false)
