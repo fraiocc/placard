@@ -23,35 +23,63 @@ internal class PacketEventsTabPackets(
 
     override fun sendPlayerInfoBatch(viewer: UUID, updates: List<TabPlayerUpdate>) {
         if (updates.isEmpty()) return
-        val grouped = HashMap<Int, MutableList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>>(4)
 
-        for (u in updates) {
-            var mask = 0
-            if (u.updateDisplayName) mask = mask or 1
-            if (u.updateListOrder) mask = mask or 2
-            if (u.updateLatency) mask = mask or 4
-            if (mask == 0) continue
+        var singleMask = -1
+        for (i in updates.indices) {
+            val m = actionMask(updates[i])
+            if (m == 0) continue
+            if (singleMask == -1) {
+                singleMask = m
+            } else if (singleMask != m) {
+                singleMask = -2
+                break
+            }
+        }
+        if (singleMask == -1) return
 
-            val info = WrapperPlayServerPlayerInfoUpdate.PlayerInfo(
-                UserProfile(u.target, null),
-                true,
-                u.latency,
-                GameMode.SURVIVAL,
-                u.displayName,
-                null,
-                u.listOrder,
-            )
-            grouped.computeIfAbsent(mask) { mutableListOf() } += info
+        if (singleMask > 0) {
+            val list = ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>(updates.size)
+            for (i in updates.indices) {
+                val u = updates[i]
+                if (actionMask(u) == 0) continue
+                list += toPlayerInfo(u)
+            }
+            send(viewer, WrapperPlayServerPlayerInfoUpdate(ACTION_SETS[singleMask], list))
+            return
         }
 
-        for ((mask, list) in grouped) {
-            val actions = EnumSet.noneOf(WrapperPlayServerPlayerInfoUpdate.Action::class.java)
-            if ((mask and 1) != 0) actions += WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME
-            if ((mask and 2) != 0) actions += WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LIST_ORDER
-            if ((mask and 4) != 0) actions += WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LATENCY
-            send(viewer, WrapperPlayServerPlayerInfoUpdate(actions, list))
+        val buckets = arrayOfNulls<ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>>(8)
+        for (i in updates.indices) {
+            val u = updates[i]
+            val mask = actionMask(u)
+            if (mask == 0) continue
+            val bucket = buckets[mask] ?: ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>().also { buckets[mask] = it }
+            bucket += toPlayerInfo(u)
+        }
+        for (mask in 1..7) {
+            val list = buckets[mask] ?: continue
+            send(viewer, WrapperPlayServerPlayerInfoUpdate(ACTION_SETS[mask], list))
         }
     }
+
+    private fun actionMask(u: TabPlayerUpdate): Int {
+        var mask = 0
+        if (u.updateDisplayName) mask = mask or 1
+        if (u.updateListOrder) mask = mask or 2
+        if (u.updateLatency) mask = mask or 4
+        return mask
+    }
+
+    private fun toPlayerInfo(u: TabPlayerUpdate): WrapperPlayServerPlayerInfoUpdate.PlayerInfo =
+        WrapperPlayServerPlayerInfoUpdate.PlayerInfo(
+            UserProfile(u.target, null),
+            true,
+            u.latency,
+            GameMode.SURVIVAL,
+            u.displayName,
+            null,
+            u.listOrder,
+        )
 
     override fun addFakeEntries(viewer: UUID, entries: List<TabFakeEntry>) {
         if (entries.isEmpty()) return
@@ -75,16 +103,7 @@ internal class PacketEventsTabPackets(
         }
         send(
             viewer,
-            WrapperPlayServerPlayerInfoUpdate(
-                EnumSet.of(
-                    WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER,
-                    WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LISTED,
-                    WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LATENCY,
-                    WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME,
-                    WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LIST_ORDER,
-                ),
-                infos,
-            ),
+            WrapperPlayServerPlayerInfoUpdate(ADD_FAKE_ACTIONS, infos),
         )
     }
 
@@ -106,12 +125,26 @@ internal class PacketEventsTabPackets(
                 null,
             )
         }
-        send(
-            viewer,
-            WrapperPlayServerPlayerInfoUpdate(
-                EnumSet.of(WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LISTED),
-                infos,
-            ),
+        send(viewer, WrapperPlayServerPlayerInfoUpdate(LISTED_ACTIONS, infos))
+    }
+
+    private companion object {
+        val ACTION_SETS: Array<EnumSet<WrapperPlayServerPlayerInfoUpdate.Action>> = Array(8) { mask ->
+            val set = EnumSet.noneOf(WrapperPlayServerPlayerInfoUpdate.Action::class.java)
+            if ((mask and 1) != 0) set.add(WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME)
+            if ((mask and 2) != 0) set.add(WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LIST_ORDER)
+            if ((mask and 4) != 0) set.add(WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LATENCY)
+            set
+        }
+        val ADD_FAKE_ACTIONS: EnumSet<WrapperPlayServerPlayerInfoUpdate.Action> = EnumSet.of(
+            WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LISTED,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LATENCY,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LIST_ORDER,
+        )
+        val LISTED_ACTIONS: EnumSet<WrapperPlayServerPlayerInfoUpdate.Action> = EnumSet.of(
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LISTED,
         )
     }
 }

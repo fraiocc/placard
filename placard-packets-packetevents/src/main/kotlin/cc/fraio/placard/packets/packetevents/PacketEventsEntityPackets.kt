@@ -15,6 +15,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDe
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
+import java.util.Collections
 import java.util.Optional
 import java.util.UUID
 
@@ -34,7 +35,7 @@ internal class PacketEventsEntityPackets(
             spec.yaw,
             spec.yaw,
             0,
-            Optional.of(Vector3d.zero()),
+            ZERO_VELOCITY,
         )
         send(viewer, spawn)
         if (spec.metadata.isNotEmpty()) {
@@ -64,20 +65,29 @@ internal class PacketEventsEntityPackets(
     }
 
     override fun updateMetadata(viewer: UUID, entityId: Int, metadata: List<MetadataEntry>) {
-        val data = metadata.map { entry ->
-            when (entry) {
-                is MetadataEntry.ByteVal -> EntityData(entry.index, EntityDataTypes.BYTE, entry.value)
-                is MetadataEntry.IntVal -> EntityData(entry.index, EntityDataTypes.INT, entry.value)
-                is MetadataEntry.FloatVal -> EntityData(entry.index, EntityDataTypes.FLOAT, entry.value)
-                is MetadataEntry.ComponentVal -> EntityData(entry.index, EntityDataTypes.ADV_COMPONENT, entry.value)
-                is MetadataEntry.Vector3Val -> EntityData(
-                    entry.index,
-                    EntityDataTypes.VECTOR3F,
-                    Vector3f(entry.x, entry.y, entry.z),
-                )
+        if (metadata.isEmpty()) return
+        val data = if (metadata.size == 1) {
+            Collections.singletonList(toEntityData(metadata[0]))
+        } else {
+            val list = ArrayList<EntityData<*>>(metadata.size)
+            for (i in metadata.indices) {
+                list.add(toEntityData(metadata[i]))
             }
+            list
         }
         send(viewer, WrapperPlayServerEntityMetadata(entityId, data))
+    }
+
+    private fun toEntityData(entry: MetadataEntry): EntityData<*> = when (entry) {
+        is MetadataEntry.ByteVal -> EntityData(entry.index, EntityDataTypes.BYTE, entry.value)
+        is MetadataEntry.IntVal -> EntityData(entry.index, EntityDataTypes.INT, entry.value)
+        is MetadataEntry.FloatVal -> EntityData(entry.index, EntityDataTypes.FLOAT, entry.value)
+        is MetadataEntry.ComponentVal -> EntityData(entry.index, EntityDataTypes.ADV_COMPONENT, entry.value)
+        is MetadataEntry.Vector3Val -> EntityData(
+            entry.index,
+            EntityDataTypes.VECTOR3F,
+            Vector3f(entry.x, entry.y, entry.z),
+        )
     }
 
     override fun destroy(viewer: UUID, entityIds: IntArray) {
@@ -87,5 +97,9 @@ internal class PacketEventsEntityPackets(
 
     override fun setPassengers(viewer: UUID, vehicleId: Int, passengerIds: IntArray) {
         send(viewer, WrapperPlayServerSetPassengers(vehicleId, passengerIds))
+    }
+
+    private companion object {
+        val ZERO_VELOCITY: Optional<Vector3d> = Optional.of(Vector3d.zero())
     }
 }

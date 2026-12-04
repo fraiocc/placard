@@ -140,44 +140,45 @@ class TemplateEngine(
         val cache = template.getOrCreateMemoCache()
         val prev = cache[subject.uuid]
         val total = plan.phKeys.size + plan.animIds.size
-        val prevValues = prev?.key as? Array<*>
-        if (prev != null && prevValues != null && prevValues.size == total) {
-            var unchanged = true
-            var idx = 0
-            for (phKey in plan.phKeys) {
-                val resolved = placeholders.resolve(subject, phKey)?.text
-                if (prevValues[idx] != resolved) {
-                    unchanged = false
-                    break
-                }
-                idx++
-            }
-            if (unchanged) {
-                for (animId in plan.animIds) {
-                    val frame = animations.get(animId)?.frameAt(context.tick)
-                    if (frame != null && (frame.contains("<ph") || frame.contains('%'))) {
-                        unchanged = false
-                        break
+        val validPrev = (prev?.key as? Array<*>)?.takeIf { it.size == total }
+        var currentValues: Array<String?>? = if (validPrev != null) null else arrayOfNulls(total)
+        var idx = 0
+
+        for (phKey in plan.phKeys) {
+            val resolved = placeholders.resolve(subject, phKey)?.text
+            if (currentValues == null && validPrev != null) {
+                if (validPrev[idx] != resolved) {
+                    currentValues = arrayOfNulls(total)
+                    for (j in 0 until idx) {
+                        currentValues[j] = validPrev[j] as? String
                     }
-                    if (prevValues[idx] != frame) {
-                        unchanged = false
-                        break
-                    }
-                    idx++
+                    currentValues[idx] = resolved
                 }
+            } else {
+                currentValues?.set(idx, resolved)
             }
-            if (unchanged) {
-                return prev.component
-            }
+            idx++
         }
 
-        val currentValues = arrayOfNulls<String>(total)
-        var idx = 0
-        for (phKey in plan.phKeys) {
-            currentValues[idx++] = placeholders.resolve(subject, phKey)?.text
-        }
         for (animId in plan.animIds) {
-            currentValues[idx++] = animations.get(animId)?.frameAt(context.tick)
+            val frame = animations.get(animId)?.frameAt(context.tick)
+            if (currentValues == null && validPrev != null) {
+                val dynamicFrame = frame != null && (frame.contains("<ph") || frame.contains('%'))
+                if (dynamicFrame || validPrev[idx] != frame) {
+                    currentValues = arrayOfNulls(total)
+                    for (j in 0 until idx) {
+                        currentValues[j] = validPrev[j] as? String
+                    }
+                    currentValues[idx] = frame
+                }
+            } else {
+                currentValues?.set(idx, frame)
+            }
+            idx++
+        }
+
+        if (currentValues == null && prev != null) {
+            return prev.component
         }
 
         val rendered = renderDynamic(segments, context)
