@@ -27,10 +27,10 @@ class HologramRegistryImpl : HologramRegistry {
     override fun all(): Collection<HologramDefinition> = snapshot
 
     fun inWorld(world: String): List<HologramDefinition> =
-        byWorldSnapshot[world.lowercase()] ?: emptyList()
+        byWorldSnapshot[world] ?: byWorldSnapshot[world.lowercase()] ?: emptyList()
 
     fun nearby(world: String, x: Double, z: Double): List<HologramDefinition> =
-        worldGrids[world.lowercase()]?.query(x, z) ?: emptyList()
+        (worldGrids[world] ?: worldGrids[world.lowercase()])?.query(x, z) ?: emptyList()
 
     override fun register(definition: HologramDefinition) {
         synchronized(this) {
@@ -62,15 +62,26 @@ class HologramRegistryImpl : HologramRegistry {
         val all = holograms.values.toList()
         snapshot = all
         val grouped = HashMap<String, MutableList<HologramDefinition>>()
+        val canonicalNames = HashMap<String, String>()
         for (def in all) {
-            val world = def.location?.world?.lowercase() ?: continue
-            grouped.computeIfAbsent(world) { mutableListOf() }.add(def)
+            val rawWorld = def.location?.world ?: continue
+            val lower = rawWorld.lowercase()
+            canonicalNames.putIfAbsent(lower, rawWorld)
+            grouped.computeIfAbsent(lower) { mutableListOf() }.add(def)
         }
-        byWorldSnapshot = grouped
-        val grids = HashMap<String, WorldHologramGrid>(grouped.size * 2)
-        for ((world, list) in grouped) {
-            grids[world] = WorldHologramGrid.build(list)
+        val byWorld = HashMap<String, List<HologramDefinition>>(grouped.size * 4)
+        val grids = HashMap<String, WorldHologramGrid>(grouped.size * 4)
+        for ((lower, list) in grouped) {
+            val grid = WorldHologramGrid.build(list)
+            byWorld[lower] = list
+            grids[lower] = grid
+            val canonical = canonicalNames[lower]
+            if (canonical != null && canonical != lower) {
+                byWorld[canonical] = list
+                grids[canonical] = grid
+            }
         }
+        byWorldSnapshot = byWorld
         worldGrids = grids
         versionCounter.incrementAndGet()
     }
@@ -82,13 +93,7 @@ class HologramRegistryImpl : HologramRegistry {
     ) {
         fun query(x: Double, z: Double): List<HologramDefinition> {
             if (flat != null) return flat
-            val bucket = cells[cellKey(x, z)]
-            if (globalFallback.isEmpty()) return bucket ?: emptyList()
-            if (bucket == null) return globalFallback
-            val merged = ArrayList<HologramDefinition>(bucket.size + globalFallback.size)
-            merged.addAll(bucket)
-            merged.addAll(globalFallback)
-            return merged
+            return cells[cellKey(x, z)] ?: globalFallback
         }
 
         companion object {
@@ -117,6 +122,11 @@ class HologramRegistryImpl : HologramRegistry {
                         for (cz in minCz..maxCz) {
                             cells.computeIfAbsent(packCell(cx, cz)) { mutableListOf() }.add(def)
                         }
+                    }
+                }
+                if (fallback.isNotEmpty()) {
+                    for (bucket in cells.values) {
+                        bucket.addAll(fallback)
                     }
                 }
                 return WorldHologramGrid(null, cells, fallback)

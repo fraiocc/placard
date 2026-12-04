@@ -84,9 +84,8 @@ class HologramSurface(
 
             val maxDist = if (existing == null) def.viewDistance else def.viewDistance + HYSTERESIS_BLOCKS
             val inRange = distSq <= maxDist * maxDist
-            val conditionPassed = def.condition?.evaluate(viewer) != false
 
-            if (!inRange || !conditionPassed) {
+            if (!inRange || def.condition?.evaluate(viewer) == false) {
                 if (existing != null) {
                     destroySingle(viewer, existing)
                     viewerMap.remove(def.id)
@@ -94,13 +93,14 @@ class HologramSurface(
                 continue
             }
 
-            if (existing != null && existing.lastLocation != loc) {
-                destroySingle(viewer, existing)
+            var current = existing
+            if (current != null && current.lastLocation !== loc && current.lastLocation != loc) {
+                destroySingle(viewer, current)
                 viewerMap.remove(def.id)
+                current = null
             }
-            val current = viewerMap[def.id]
-            val rendered = renderer.renderLines(def, ctx, current)
             if (current == null) {
+                val initial = renderer.renderInitial(def, ctx)
                 val entityId = engine.packetBackend.nextEntityId()
                 viewer.trackEntity(entityId)
                 engine.packetBackend.entities.spawnDisplay(
@@ -114,25 +114,25 @@ class HologramSurface(
                         z = loc.z,
                         yaw = loc.yaw,
                         pitch = loc.pitch,
-                        metadata = renderer.buildMetadata(rendered, def.style),
+                        metadata = renderer.buildMetadata(initial.text, def.style),
                     ),
                 )
-                val compiled = renderer.compiled(def.lines)
                 viewerMap[def.id] = SpawnedHologram(
                     displayEntityId = entityId,
                     interactionEntityId = null,
-                    lastText = rendered,
+                    lastText = initial.text,
                     lastLocation = loc,
                     lastStyle = def.style,
                     lastRawLines = def.lines,
-                    compiled = compiled,
-                    lastLineComponents = arrayOfNulls(def.lines.size),
+                    compiled = initial.compiled,
+                    lastLineComponents = initial.lineComponents,
                 )
                 if (def.clickActions.isNotEmpty()) {
                     attachClickInteraction(viewer, def.id, renderer.interactionWidth(def), renderer.interactionHeight(def))
                 }
             } else {
-                if (current.lastStyle != def.style) {
+                val rendered = renderer.renderLines(def, ctx, current)
+                if (current.lastStyle !== def.style && current.lastStyle != def.style) {
                     current.lastText = rendered
                     current.lastStyle = def.style
                     engine.packetBackend.entities.updateMetadata(
@@ -149,16 +149,18 @@ class HologramSurface(
                     )
                 }
                 if (def.clickActions.isNotEmpty()) {
-                    val targetWidth = renderer.interactionWidth(def)
-                    val targetHeight = renderer.interactionHeight(def)
                     val translationChanged = current.lastInteractionTx != def.style.translationX ||
                         current.lastInteractionTy != def.style.translationY ||
                         current.lastInteractionTz != def.style.translationZ
                     if (current.interactionEntityId == null) {
-                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
-                    } else if (current.lastInteractionWidth != targetWidth || current.lastInteractionHeight != targetHeight || translationChanged) {
-                        detachClickInteraction(viewer, current)
-                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
+                        attachClickInteraction(viewer, def.id, renderer.interactionWidth(def), renderer.interactionHeight(def))
+                    } else if (translationChanged || current.lastRawLines !== def.lines || current.lastStyle !== def.style) {
+                        val targetWidth = renderer.interactionWidth(def)
+                        val targetHeight = renderer.interactionHeight(def)
+                        if (current.lastInteractionWidth != targetWidth || current.lastInteractionHeight != targetHeight || translationChanged) {
+                            detachClickInteraction(viewer, current)
+                            attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
+                        }
                     }
                 } else if (current.interactionEntityId != null) {
                     detachClickInteraction(viewer, current)
@@ -297,7 +299,7 @@ class HologramSurface(
 
         fun defaultLocationProvider(): (UUID) -> ViewerPosition? = { uuid ->
             val player = Bukkit.getPlayer(uuid)
-            player?.let { ViewerPosition(it.world.name, it.location.x, it.location.y, it.location.z) }
+            player?.let { ViewerPosition(it.world.name, it.x, it.y, it.z) }
         }
     }
 }

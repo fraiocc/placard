@@ -31,8 +31,51 @@ internal class HologramRenderer(
         compiledCache[rawLines]?.takeIf { it.generation == gen }?.let { return it }
         if (compiledCache.size >= 512) compiledCache.clear()
         val templates = Array(rawLines.size) { engine.templates.compile(rawLines[it]) }
-        val entry = CompiledHologramLines(templates, templates.all { it.isStatic }, gen)
+        val allStatic = templates.all { it.isStatic }
+        val entry = CompiledHologramLines(templates, allStatic, gen)
         return compiledCache.putIfAbsent(rawLines, entry) ?: entry
+    }
+
+    fun renderInitial(
+        def: HologramDefinition,
+        ctx: RenderContext,
+    ): InitialHologramRender {
+        val rawLines = def.lines
+        if (rawLines.isEmpty()) {
+            return InitialHologramRender(Component.empty(), null, emptyArray())
+        }
+        val compiledEntry = compiled(rawLines)
+        if (compiledEntry.allStatic) {
+            val cached = compiledEntry.staticComponent
+            if (cached != null) {
+                return InitialHologramRender(cached, compiledEntry, emptyArray())
+            }
+            val joined = joinRendered(compiledEntry.templates, ctx, null)
+            compiledEntry.staticComponent = joined
+            return InitialHologramRender(joined, compiledEntry, emptyArray())
+        }
+        val parts = arrayOfNulls<Component>(compiledEntry.templates.size)
+        val joined = joinRendered(compiledEntry.templates, ctx, parts)
+        return InitialHologramRender(joined, compiledEntry, parts)
+    }
+
+    private fun joinRendered(
+        templates: Array<Template>,
+        ctx: RenderContext,
+        partsOut: Array<Component?>?,
+    ): Component {
+        if (templates.size == 1) {
+            val rendered = templates[0].render(ctx)
+            if (partsOut != null) partsOut[0] = rendered
+            return rendered
+        }
+        val components = ArrayList<Component>(templates.size)
+        for (i in templates.indices) {
+            val rendered = templates[i].render(ctx)
+            if (partsOut != null) partsOut[i] = rendered
+            components.add(rendered)
+        }
+        return Component.join(JoinConfiguration.newlines(), components)
     }
 
     fun renderLines(
@@ -135,6 +178,13 @@ internal class CompiledHologramLines(
     val templates: Array<Template>,
     val allStatic: Boolean,
     val generation: Long,
+    @Volatile var staticComponent: Component? = null,
+)
+
+internal class InitialHologramRender(
+    val text: Component,
+    val compiled: CompiledHologramLines?,
+    val lineComponents: Array<Component?>,
 )
 
 internal class SpawnedHologram(
