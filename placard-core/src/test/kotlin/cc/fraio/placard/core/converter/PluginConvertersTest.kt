@@ -81,7 +81,25 @@ class PluginConvertersTest {
               number: "%health%"
               text: "&c❤"
               fancy-display-players: "&c%health% ❤"
+            playerlist-objective:
+              enabled: true
+              value: "%ping%"
+              fancy-value: "&7%ping%ms"
+              render-type: INTEGER
             layout:
+              enabled: true
+              direction: COLUMNS
+              empty-slot-ping-value: 1000
+              remaining-players-text: "... and %s more"
+              layouts:
+                default:
+                  fixed-slots:
+                    - "1|&6Server|self|0"
+                  groups:
+                    players:
+                      slots:
+                        - "21-40"
+            global-playerlist:
               enabled: true
             """.trimIndent(),
         )
@@ -109,7 +127,7 @@ class PluginConvertersTest {
         assertTrue(result.errors.isEmpty())
         assertEquals(listOf("imported_tab"), result.importedProfiles)
         assertEquals(1, result.importedAnimations)
-        assertTrue(result.warnings.any { it.contains("layout", ignoreCase = true) })
+        assertTrue(result.warnings.any { it.contains("global-playerlist", ignoreCase = true) })
         assertTrue(result.warnings.any { it.contains("%tps%", ignoreCase = true) })
         assertTrue(result.warnings.any { it.contains("%memory-used-gb%", ignoreCase = true) })
 
@@ -122,6 +140,13 @@ class PluginConvertersTest {
         assertEquals("<ph:health>", profileNode.node("belowname", "number").string)
         assertEquals("&c❤", profileNode.node("belowname", "text").string)
         assertEquals("&c<ph:health> ❤", profileNode.node("belowname", "fancy-display").string)
+        assertEquals(true, profileNode.node("tablist", "objective", "enabled").getBoolean(false))
+        assertEquals("<ph:ping>", profileNode.node("tablist", "objective", "value").string)
+        assertEquals("&7<ph:ping>ms", profileNode.node("tablist", "objective", "fancy-value").string)
+        assertEquals("COLUMNS", profileNode.node("tablist", "layouts", "default", "direction").string)
+        assertEquals("&6Server", profileNode.node("tablist", "layouts", "default", "fixed-slots", "1", "text").string)
+        assertEquals("self", profileNode.node("tablist", "layouts", "default", "fixed-slots", "1", "skin").string)
+        assertEquals(listOf("21-40"), profileNode.node("tablist", "layouts", "default", "groups", "players", "slots").getList(String::class.java))
         assertEquals("DISPLAY", profileNode.node("nametag", "mode").string)
         assertEquals("NEVER", profileNode.node("nametag", "collision").string)
         assertEquals("world:world", profileNode.node("sidebar", "boards", "main", "condition").string)

@@ -132,6 +132,38 @@ tablist:
   footer:
     - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
   player-format: "<icon:self_head> <white><ph:player_name></white>"
+  objective: # optional playerlist objective (scoreboard slot 0)
+    enabled: false
+    condition: "true"
+    value: "<ph:ping>"
+    fancy-value: "<gray><ph:ping>ms" # optional 1.20.3+ ScoreNumberFormat.Fixed
+    # number-format: default # default, blank, or fixed:<template>
+    render-type: INTEGER # INTEGER or HEARTS
+  layouts: # optional custom tablist grid (replaces vanilla list when a layout matches)
+    default:
+      enabled: false
+      priority: 0
+      condition: "true"
+      direction: COLUMNS # COLUMNS or ROWS
+      slots: 80 # 1..80
+      default-skin: "" # optional: self, player:<name>, texture:<base64>
+      empty-slot-ping: 1000
+      fixed-slots:
+        1: "<gold><bold>SERVER"
+        2:
+          text: "<gray>Online: <white><ph:online>"
+          skin: "self"
+          ping: 0
+      groups:
+        staff:
+          condition: "permission:group.staff"
+          slots: ["21-40"]
+          format: "<red>[Staff] <white><ph:player_name>"
+          overflow-text: "<gray>... +<ph:remaining> more"
+        players:
+          condition: "true"
+          slots: ["41-80"]
+          overflow-text: "<gray>... +<ph:remaining> more"
 ```
 
 ### `bossbar`
@@ -219,4 +251,4 @@ Root command: `/placard` (alias `/plcd`, permission `placard.command`).
 | `/placard debug` | `placard.command.debug` | Toggle runtime debug mode |
 
 ## Importing From Other Plugins
-Run `/placard import <tab|featherboard|decentholograms|fancyholograms>` to convert existing configs into `profiles/imported_<source>.yml`, `holograms/*.yml`, and `animations.yml` without overwriting `default.yml`. Unsupported features (such as TAB playerlist objectives, custom tab grids, DecentHolograms multi-page/icon lines, or FancyHolograms `ITEM`/`BLOCK` types) are skipped and reported as warnings.
+Run `/placard import <tab|featherboard|decentholograms|fancyholograms>` to convert existing configs into `profiles/imported_<source>.yml`, `holograms/*.yml`, and `animations.yml` without overwriting `default.yml`. Unsupported features (such as TAB `global-playerlist`/`ping-spoof`, DecentHolograms multi-page/icon lines, or FancyHolograms `ITEM`/`BLOCK` types) are skipped and reported as warnings.

@@ -22,8 +22,6 @@ class TabConverter : PluginConverter {
         val importedAnimations = importAnimations(sourceDir.resolve("animations.yml"), targetDataDir, warnings)
 
         val unsupportedSections = listOf(
-            "playerlist-objective" to "TAB playerlist-objective is not supported in Placard (skipped).",
-            "layout" to "TAB layout is not supported in Placard (skipped).",
             "global-playerlist" to "TAB global-playerlist is not supported in Placard (skipped).",
             "ping-spoof" to "TAB ping-spoof is not supported in Placard (skipped).",
             "per-world-playerlist" to "TAB per-world-playerlist is not supported in Placard (skipped).",
@@ -191,6 +189,115 @@ class TabConverter : PluginConverter {
             }
             firstUpper.isNotEmpty() -> tablist.node("sort-mode").set("ALPHABETICAL")
             else -> tablist.node("sort-mode").set("NONE")
+        }
+
+        val poNode = configRoot.node("playerlist-objective")
+        if (!poNode.virtual() && poNode.node("enabled").getBoolean(false)) {
+            val obj = tablist.node("objective")
+            obj.node("enabled").set(true)
+            val displayCond = poNode.node("display-condition").getString("")?.trim().orEmpty()
+            val disableCond = poNode.node("disable-condition").getString("")?.trim().orEmpty()
+            val condExpr = when {
+                displayCond.isNotEmpty() -> convertTabCondition(displayCond, warnings)
+                disableCond.isNotEmpty() -> {
+                    val converted = convertTabCondition(disableCond, warnings)
+                    if (converted == "true") "true" else "not ($converted)"
+                }
+                else -> "true"
+            }
+            obj.node("condition").set(condExpr)
+            val value = convertTabText(poNode.node("value").getString("<ph:ping>") ?: "<ph:ping>", warnings)
+            obj.node("value").set(value)
+            val fancy = poNode.node("fancy-value").string?.trim().orEmpty()
+            if (fancy.isNotEmpty()) {
+                obj.node("fancy-value").set(convertTabText(fancy, warnings))
+            }
+            val renderType = poNode.node("render-type").getString("INTEGER")?.trim()?.uppercase() ?: "INTEGER"
+            obj.node("render-type").set(if (renderType == "HEARTS") "HEARTS" else "INTEGER")
+        }
+
+        val layoutRoot = configRoot.node("layout")
+        if (!layoutRoot.virtual() && layoutRoot.node("enabled").getBoolean(false)) {
+            val layoutsNode = layoutRoot.node("layouts")
+            if (!layoutsNode.virtual() && layoutsNode.isMap) {
+                val direction = layoutRoot.node("direction").getString("COLUMNS")?.trim()?.uppercase() ?: "COLUMNS"
+                val emptyPing = layoutRoot.node("empty-slot-ping-value").getInt(1000)
+                val enableRemaining = layoutRoot.node("enable-remaining-players-text").getBoolean(true)
+                val remainingRaw = layoutRoot.node("remaining-players-text").getString("... and %s more") ?: "... and %s more"
+                val remainingText = if (enableRemaining) {
+                    convertTabText(remainingRaw.replace("%s", "<ph:remaining>"), warnings)
+                } else {
+                    null
+                }
+                val defaultSkinRaw = layoutRoot.node("default-skin").string?.trim().orEmpty()
+                val defaultSkin = convertTabSkin(defaultSkinRaw, warnings)
+
+                val outLayouts = tablist.node("layouts")
+                var priority = layoutsNode.childrenMap().size
+                for ((key, srcLayout) in layoutsNode.childrenMap()) {
+                    val layoutId = ConverterYaml.sanitizeId(key.toString())
+                    val dst = outLayouts.node(layoutId)
+                    dst.node("priority").set(priority--)
+                    val condRaw = srcLayout.node("condition").getString("") ?: ""
+                    dst.node("condition").set(convertTabCondition(condRaw, warnings))
+                    dst.node("direction").set(if (direction == "ROWS") "ROWS" else "COLUMNS")
+                    dst.node("empty-slot-ping").set(emptyPing)
+                    if (defaultSkin != null) {
+                        dst.node("default-skin").set(defaultSkin)
+                    }
+
+                    val fixedList = srcLayout.node("fixed-slots").getList(String::class.java, emptyList()) ?: emptyList()
+                    if (fixedList.isNotEmpty()) {
+                        val fixedOut = dst.node("fixed-slots")
+                        for (raw in fixedList) {
+                            val parts = raw.split('|')
+                            val slot = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: continue
+                            val text = convertTabText(parts.getOrNull(1) ?: "", warnings)
+                            val skin = convertTabSkin(parts.getOrNull(2)?.trim().orEmpty(), warnings)
+                            val ping = parts.getOrNull(3)?.trim()?.toIntOrNull()
+                            val slotNode = fixedOut.node(slot.toString())
+                            if (skin == null && ping == null) {
+                                slotNode.set(text)
+                            } else {
+                                slotNode.node("text").set(text)
+                                if (skin != null) slotNode.node("skin").set(skin)
+                                if (ping != null) slotNode.node("ping").set(ping)
+                            }
+                        }
+                    }
+
+                    val srcGroups = srcLayout.node("groups")
+                    if (!srcGroups.virtual() && srcGroups.isMap) {
+                        val groupsOut = dst.node("groups")
+                        for ((gKey, gNode) in srcGroups.childrenMap()) {
+                            val gId = ConverterYaml.sanitizeId(gKey.toString())
+                            val gDst = groupsOut.node(gId)
+                            val gCond = gNode.node("condition").getString("") ?: ""
+                            gDst.node("condition").set(convertTabCondition(gCond, warnings))
+                            val slots = gNode.node("slots").childrenList().mapNotNull { it.string }
+                            gDst.node("slots").setList(String::class.java, slots)
+                            if (remainingText != null) {
+                                gDst.node("overflow-text").set(remainingText)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun convertTabSkin(raw: String, warnings: MutableList<String>): String? {
+        if (raw.isBlank()) return null
+        val lower = raw.lowercase()
+        return when {
+            lower.startsWith("mineskin:") -> {
+                warnings += "TAB mineskin '$raw' is not fetched automatically; replace with texture:<base64> or player:<name>."
+                null
+            }
+            lower.startsWith("player:") -> raw
+            lower.startsWith("texture:") -> raw
+            lower == "self" || lower == "%player%" -> "self"
+            else -> raw
         }
     }
 
