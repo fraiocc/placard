@@ -12,15 +12,36 @@ import java.util.UUID
 internal class NametagTeams(
     private val engine: PlacardEngine,
 ) {
-    fun ensureVanillaTagHidden(viewer: ViewerSession, target: TargetPlayerState, entry: TrackedTarget) {
-        if (entry.hideTeamSent) return
+    fun ensureVanillaTagHidden(
+        viewer: ViewerSession,
+        target: TargetPlayerState,
+        entry: TrackedTarget,
+        collision: CollisionRule,
+    ) {
+        if (entry.hideTeamSent) {
+            if (entry.lastHideCollision != collision) {
+                entry.lastHideCollision = collision
+                engine.packetBackend.scoreboard.sendTeam(
+                    viewer.uuid,
+                    TeamSpec(
+                        name = entry.hideTeamName(),
+                        action = TeamAction.UPDATE,
+                        visibility = NameTagVisibility.NEVER,
+                        collision = collision,
+                    ),
+                )
+            }
+            return
+        }
         entry.hideTeamSent = true
+        entry.lastHideCollision = collision
         engine.packetBackend.scoreboard.sendTeam(
             viewer.uuid,
             TeamSpec(
                 name = entry.hideTeamName(),
                 action = TeamAction.CREATE,
                 visibility = NameTagVisibility.NEVER,
+                collision = collision,
                 entries = listOf(target.name),
             ),
         )
@@ -84,6 +105,7 @@ internal class NametagTeams(
     fun removeHideTeam(viewer: UUID, entry: TrackedTarget): Boolean {
         if (!entry.hideTeamSent) return false
         entry.hideTeamSent = false
+        entry.lastHideCollision = null
         engine.packetBackend.scoreboard.sendTeam(
             viewer,
             TeamSpec(name = entry.hideTeamName(), action = TeamAction.REMOVE),

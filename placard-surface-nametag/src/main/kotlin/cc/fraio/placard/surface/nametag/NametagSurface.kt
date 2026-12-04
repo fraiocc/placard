@@ -46,6 +46,7 @@ internal class TrackedTarget(
     var attached: AttachedNametag? = null
     var realPassengers: IntArray? = null
     var hideTeamSent: Boolean = false
+    var lastHideCollision: CollisionRule? = null
     var displayTeamSent: Boolean = false
     var lastTeamPrefix: Component? = null
     var lastTeamSuffix: Component? = null
@@ -168,8 +169,8 @@ class NametagSurface(
             }
             val existing = entry.attached
             val rendered = renderCache.renderLines(slot, config, compiled, viewer, targetUuid, tick)
+            teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
             if (existing == null) {
-                teams.ensureVanillaTagHidden(viewer, target, entry)
                 spawnAndAttach(viewer, target, entry, config, rendered)
             } else {
                 val styleChanged = existing.wasSneaking != target.sneaking ||
