@@ -38,6 +38,7 @@ class PacketEventsBackend(
     private val logger: Logger = Logger.getLogger("Placard"),
 ) : PacketBackend {
     private val listeners = CopyOnWriteArrayList<PacketListener>()
+    private val userCache = java.util.concurrent.ConcurrentHashMap<UUID, User>()
     private val fallbackEntityId = AtomicInteger(1_500_000_000)
     private var registeredHook: PacketListenerCommon? = null
 
@@ -148,9 +149,23 @@ class PacketEventsBackend(
         listeners.remove(listener)
     }
 
+    fun evictUser(uuid: UUID) {
+        userCache.remove(uuid)
+    }
+
+    fun clearUsers() {
+        userCache.clear()
+    }
+
     internal fun userFor(uuid: UUID): User? {
+        userCache[uuid]?.let { cached ->
+            if (cached.connectionState != null) return cached
+            userCache.remove(uuid, cached)
+        }
         val player = Bukkit.getPlayer(uuid) ?: return null
-        return PacketEvents.getAPI().playerManager.getUser(player)
+        val user = PacketEvents.getAPI().playerManager.getUser(player) ?: return null
+        userCache[uuid] = user
+        return user
     }
 
     internal fun send(viewer: UUID, wrapper: PacketWrapper<*>) {

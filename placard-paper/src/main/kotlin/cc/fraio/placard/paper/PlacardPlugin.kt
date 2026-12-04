@@ -87,7 +87,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }
         }
         if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
-            val hook = PlaceholderApiHook()
+            val hook = PlaceholderApiHook(engine::currentTick)
             papiHook = hook
             engine.placeholders.externalResolver = hook::resolve
             logger.info("Hooked into PlaceholderAPI.")
@@ -156,6 +156,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         if (packetBackend.isAvailable()) {
             packetBackend.uninstallHooks()
         }
+        packetBackend.clearUsers()
     }
 
     @EventHandler
@@ -200,14 +201,18 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
-        viewerTimers.remove(event.player.uniqueId)?.cancel()
-        playerSnapshots.remove(event.player.uniqueId)
-        papiHook?.clear(event.player.uniqueId)
-        engine.handleViewerQuit(event.player.uniqueId)
+        val uuid = event.player.uniqueId
+        viewerTimers.remove(uuid)?.cancel()
+        playerSnapshots.remove(uuid)
+        papiHook?.clear(uuid)
+        packetBackend.evictUser(uuid)
+        engine.handleViewerQuit(uuid)
     }
 
     private fun capturePlayerSnapshot(player: Player) {
-        val loc = player.location
+        val x = player.x
+        val y = player.y
+        val z = player.z
         val worldName = player.world.name
         val entityId = player.entityId
         val sneaking = player.isSneaking
@@ -217,9 +222,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val prev = playerSnapshots[player.uniqueId]
         if (prev != null &&
             prev.entityId == entityId &&
-            prev.x == loc.x &&
-            prev.y == loc.y &&
-            prev.z == loc.z &&
+            prev.x == x &&
+            prev.y == y &&
+            prev.z == z &&
             prev.sneaking == sneaking &&
             prev.invisible == invisible &&
             prev.spectator == spectator &&
@@ -233,9 +238,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
             uuid = player.uniqueId,
             name = player.name,
             world = worldName,
-            x = loc.x,
-            y = loc.y,
-            z = loc.z,
+            x = x,
+            y = y,
+            z = z,
             sneaking = sneaking,
             invisible = invisible,
             spectator = spectator,
