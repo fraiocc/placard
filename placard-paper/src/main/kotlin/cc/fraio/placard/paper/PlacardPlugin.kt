@@ -269,8 +269,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
             override val id: String = "command"
             override fun execute(viewer: ViewerSession, context: ActionContext) {
                 val payload = context.arguments.trim().removePrefix("/")
-                if (payload.isBlank()) return
-                val cmd = replacePlayerPlaceholders(payload, viewer.name)
+                if (payload.isBlank() || containsControlChars(payload)) return
+                val cmd = replacePlayerPlaceholders(payload, sanitizeCommandArg(viewer.name))
+                if (cmd.isBlank() || containsControlChars(cmd)) return
                 scheduler.runGlobal {
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd)
                 }
@@ -280,8 +281,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
             override val id: String = "player_command"
             override fun execute(viewer: ViewerSession, context: ActionContext) {
                 val payload = context.arguments.trim().removePrefix("/")
-                if (payload.isBlank()) return
-                val cmd = replacePlayerPlaceholders(payload, viewer.name)
+                if (payload.isBlank() || containsControlChars(payload)) return
+                val cmd = replacePlayerPlaceholders(payload, sanitizeCommandArg(viewer.name))
+                if (cmd.isBlank() || containsControlChars(cmd)) return
                 val player = Bukkit.getPlayer(viewer.uuid) ?: return
                 if (Bukkit.isOwnedByCurrentRegion(player)) {
                     player.performCommand(cmd)
@@ -298,6 +300,16 @@ class PlacardPlugin : JavaPlugin(), Listener {
         input.replace("%player%", playerName)
             .replace("%player_name%", playerName)
             .replace("<ph:player_name>", playerName)
+
+    private fun sanitizeCommandArg(raw: String): String =
+        buildString(raw.length) {
+            for (ch in raw) {
+                if (ch > ' ' && ch != '\u007F') append(ch)
+            }
+        }
+
+    private fun containsControlChars(raw: String): Boolean =
+        raw.any { it == '\r' || it == '\n' || it == '\u0000' }
 
     private fun detectConflictingPlugins() {
         val suspects = listOf("TAB", "FancyHolograms", "DecentHolograms", "AnimatedScoreboard", "FeatherBoard")

@@ -152,7 +152,7 @@ class PlacardCommands(
                         return@executes Command.SINGLE_SUCCESS
                     }
                     val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
-                    val raw = StringArgumentType.getString(ctx, "template")
+                    val raw = StringArgumentType.getString(ctx, "template").take(MAX_PREVIEW_LENGTH)
                     val rendered = engine.templates.renderUncached(raw, RenderContext(session, engine.currentTick()))
                     player.sendMessage(rendered)
                     Command.SINGLE_SUCCESS
@@ -304,4 +304,8 @@ class PlacardCommands(
                 messages.send(ctx.source.sender, "debug.changed", "state" to state)
                 Command.SINGLE_SUCCESS
             }
+
+    private companion object {
+        const val MAX_PREVIEW_LENGTH = 512
+    }
 }

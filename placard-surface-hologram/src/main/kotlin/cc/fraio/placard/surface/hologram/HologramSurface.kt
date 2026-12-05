@@ -24,6 +24,7 @@ class HologramSurface(
 
     private val viewerStates = ConcurrentHashMap<UUID, HologramViewerState>()
     private val interactionTargets = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, String>>()
+    private val lastClickMillis = ConcurrentHashMap<UUID, Long>()
     private val renderer = HologramRenderer(engine)
 
     override fun onViewerJoin(viewer: ViewerSession) {
@@ -38,6 +39,7 @@ class HologramSurface(
             }
         }
         interactionTargets.remove(viewer.uuid)
+        lastClickMillis.remove(viewer.uuid)
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -243,6 +245,17 @@ class HologramSurface(
     override fun onInteractEntity(viewer: UUID, entityId: Int) {
         val hologramId = interactionTargets[viewer]?.get(entityId) ?: return
         val session = engine.viewers.get(viewer) ?: return
+        val now = System.currentTimeMillis()
+        var allowed = false
+        lastClickMillis.compute(viewer) { _, prev ->
+            if (prev == null || now - prev >= CLICK_COOLDOWN_MS) {
+                allowed = true
+                now
+            } else {
+                prev
+            }
+        }
+        if (!allowed) return
         engine.scheduler.runPlayer(viewer) {
             engine.actions.get("hologram_click")?.execute(session, ActionContext(id, hologramId))
             val def = engine.holograms.get(hologramId) ?: return@runPlayer
@@ -296,6 +309,7 @@ class HologramSurface(
 
     companion object {
         private const val HYSTERESIS_BLOCKS = 4.0
+        private const val CLICK_COOLDOWN_MS = 250L
 
         fun defaultLocationProvider(): (UUID) -> ViewerPosition? = { uuid ->
             val player = Bukkit.getPlayer(uuid)

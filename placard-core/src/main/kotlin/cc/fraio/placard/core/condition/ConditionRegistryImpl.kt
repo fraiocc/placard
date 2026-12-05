@@ -74,17 +74,28 @@ class ConditionRegistryImpl(
         val patterns = ArrayList<Regex>()
         for (entry in entries) {
             if (entry.contains('*')) {
+                var stars = 0
+                var prevStar = false
                 val regexStr = buildString {
                     append('^')
                     for (ch in entry) {
-                        when (ch) {
-                            '*' -> append(".*")
-                            else -> append(Regex.escape(ch.toString()))
+                        if (ch == '*') {
+                            if (!prevStar) {
+                                stars++
+                                if (stars > MAX_WORLD_WILDCARDS) break
+                                append(".*")
+                                prevStar = true
+                            }
+                        } else {
+                            prevStar = false
+                            append(Regex.escape(ch.toString()))
                         }
                     }
                     append('$')
                 }
-                patterns += Regex(regexStr, RegexOption.IGNORE_CASE)
+                if (stars <= MAX_WORLD_WILDCARDS) {
+                    patterns += Regex(regexStr, RegexOption.IGNORE_CASE)
+                }
             } else {
                 exact += entry.lowercase()
             }
@@ -151,10 +162,16 @@ class ConditionRegistryImpl(
             val dynamicExpectedKey = extractPercentKey(rawExpected)
 
             if (op == "matches" || op == "regex") {
+                if (rawExpected.length > MAX_REGEX_LENGTH) return Condition { false }
                 val regex = runCatching { Regex(rawExpected) }.getOrNull() ?: return Condition { false }
                 return Condition { viewer ->
                     val actual = placeholders.resolve(viewer, rawKey)?.text ?: ""
-                    regex.containsMatchIn(actual)
+                    val boundedInput = if (actual.length > MAX_REGEX_INPUT) actual.substring(0, MAX_REGEX_INPUT) else actual
+                    try {
+                        regex.containsMatchIn(BoundedCharSequence(boundedInput, MAX_REGEX_STEPS))
+                    } catch (_: RegexStepLimitExceeded) {
+                        false
+                    }
                 }
             }
             if (op == "in") {
@@ -285,7 +302,32 @@ class ConditionRegistryImpl(
 
     private class OpMatch(val start: Int, val end: Int, val op: String)
 
+    private class RegexStepLimitExceeded : RuntimeException(null, null, false, false)
+
+    private class BoundedCharSequence(
+        private val delegate: CharSequence,
+        private val maxOps: Int,
+    ) : CharSequence {
+        private var ops = 0
+
+        override val length: Int get() = delegate.length
+
+        override fun get(index: Int): Char {
+            if (++ops > maxOps) throw RegexStepLimitExceeded()
+            return delegate[index]
+        }
+
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+            BoundedCharSequence(delegate.subSequence(startIndex, endIndex), (maxOps - ops).coerceAtLeast(0))
+
+        override fun toString(): String = delegate.toString()
+    }
+
     private companion object {
+        const val MAX_WORLD_WILDCARDS = 8
+        const val MAX_REGEX_LENGTH = 128
+        const val MAX_REGEX_INPUT = 256
+        const val MAX_REGEX_STEPS = 4096
         val SYMBOL_OPS = arrayOf("==", "!=", ">=", "<=", "~=", "^=", "$=", ">", "<")
         val KEYWORD_OPS = arrayOf("contains", "startswith", "endswith", "matches", "regex", "between", "in")
     }

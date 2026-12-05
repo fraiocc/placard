@@ -108,4 +108,28 @@ class ConditionAndProfileTest {
         assertFalse(conditions.parse("protocol:>=775").evaluate(viewer))
         assertTrue(conditions.parse("client:objects and client:display and !client:nametag_distance").evaluate(viewer))
     }
+
+    @Test
+    fun `aborts catastrophic ReDoS patterns and caps condition nesting depth`() {
+        val placeholders = PlaceholderRegistryImpl()
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "evil"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue =
+                PlaceholderValue("a".repeat(32) + "!")
+        })
+        val conditions = ConditionRegistryImpl(placeholders, { _, _ -> false }, { "world" })
+        val viewer = ViewerSessionImpl(UUID.randomUUID(), "Tester", ViewerCapabilities(773, true, true, true, true, false))
+
+        val startMs = System.currentTimeMillis()
+        assertFalse(conditions.parse("%evil% matches ^(a+)+$").evaluate(viewer))
+        val elapsedMs = System.currentTimeMillis() - startMs
+        assertTrue(elapsedMs < 500L, "ReDoS pattern should abort quickly, took ${elapsedMs}ms")
+
+        val deeplyNested = "(".repeat(200) + "true" + ")".repeat(200)
+        assertFalse(conditions.parse(deeplyNested).evaluate(viewer))
+
+        val deepNegation = "!".repeat(200) + "true"
+        assertFalse(conditions.parse(deepNegation).evaluate(viewer))
+    }
 }

@@ -7,6 +7,7 @@ internal class ConditionExpressionParser(
     private val registry: ConditionRegistryImpl,
 ) {
     private var pos = 0
+    private var depth = 0
 
     fun parse(): Condition = parseOr()
 
@@ -29,7 +30,11 @@ internal class ConditionExpressionParser(
     private fun parseNot(): Condition {
         skipWhitespace()
         if (consumeSymbol("!") || consumeKeyword("not")) {
-            return !parseNot()
+            if (depth >= MAX_DEPTH) return Condition { false }
+            depth++
+            val inner = parseNot()
+            depth--
+            return !inner
         }
         return parsePrimary()
     }
@@ -37,8 +42,11 @@ internal class ConditionExpressionParser(
     private fun parsePrimary(): Condition {
         skipWhitespace()
         if (pos < input.length && input[pos] == '(') {
+            if (depth >= MAX_DEPTH) return Condition { false }
             pos++
+            depth++
             val inner = parseOr()
+            depth--
             skipWhitespace()
             if (pos < input.length && input[pos] == ')') pos++
             return inner
@@ -107,5 +115,9 @@ internal class ConditionExpressionParser(
 
     private fun skipWhitespace() {
         while (pos < input.length && input[pos].isWhitespace()) pos++
+    }
+
+    private companion object {
+        const val MAX_DEPTH = 32
     }
 }
