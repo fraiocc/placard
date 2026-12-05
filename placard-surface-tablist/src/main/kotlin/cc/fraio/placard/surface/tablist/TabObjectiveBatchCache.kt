@@ -146,7 +146,10 @@ internal class TabObjectiveBatchCache(
             val targetCtx = RenderContext(viewer, tick, target.uuid)
             scores[i] = parseScore(compiledValue.render(targetCtx))
             formats[i] = if (supportsNumberFormat && fixedFormatTemplate != null) {
-                ScoreNumberFormat.Fixed(fixedFormatTemplate.render(targetCtx))
+                val renderedComp = fixedFormatTemplate.render(targetCtx)
+                val prevIdx = existing?.indexByUuid?.get(target.uuid)
+                val prevFmt = if (prevIdx != null) existing.formats[prevIdx] as? ScoreNumberFormat.Fixed else null
+                if (prevFmt != null && prevFmt.text === renderedComp) prevFmt else ScoreNumberFormat.Fixed(renderedComp)
             } else {
                 defaultFormat
             }

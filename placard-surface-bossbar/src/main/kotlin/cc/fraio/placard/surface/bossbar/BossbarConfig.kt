@@ -27,7 +27,8 @@ data class BossbarConfig(
             if (!node.node("enabled").getBoolean(true)) return null
             val barsNode = node.node("bars")
             if (!barsNode.virtual() && barsNode.isMap) {
-                val bars = barsNode.childrenMap().map { (k, child) ->
+                val bars = barsNode.childrenMap().mapNotNull { (k, child) ->
+                    if (!child.node("enabled").getBoolean(true)) return@mapNotNull null
                     parseBar(k.toString(), child, conditions)
                 }.sortedByDescending { it.priority }
                 return BossbarConfig(bars)

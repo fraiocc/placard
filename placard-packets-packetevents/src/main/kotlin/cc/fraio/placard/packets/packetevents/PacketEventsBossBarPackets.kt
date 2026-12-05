@@ -76,6 +76,7 @@ internal class PacketEventsBossBarPackets(
     }
 
     private fun mapFlags(flags: Set<BossBarFlag>): EnumSet<BossBar.Flag> {
+        if (flags.isEmpty()) return EMPTY_FLAGS
         val set = EnumSet.noneOf(BossBar.Flag::class.java)
         for (flag in flags) {
             when (flag) {
@@ -85,5 +86,9 @@ internal class PacketEventsBossBarPackets(
             }
         }
         return set
+    }
+
+    private companion object {
+        val EMPTY_FLAGS: EnumSet<BossBar.Flag> = EnumSet.noneOf(BossBar.Flag::class.java)
     }
 }

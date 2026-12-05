@@ -74,12 +74,17 @@ class TablistSurface(
 
     override fun onExternalPlayerListObjectiveConflict(viewer: UUID, pluginHint: String?) {
         if (pluginHint == OBJECTIVE_NAME) return
+        var resync = false
         states[viewer]?.let { state ->
             synchronized(state) {
                 if (state.objectiveCreated) {
                     state.objectiveNeedsDisplayResync = true
+                    resync = true
                 }
             }
+        }
+        if (resync) {
+            engine.viewers.get(viewer)?.markDirty(id)
         }
     }
 

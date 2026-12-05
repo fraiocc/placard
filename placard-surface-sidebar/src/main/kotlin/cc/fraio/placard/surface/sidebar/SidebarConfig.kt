@@ -24,7 +24,8 @@ data class SidebarConfig(
             if (!node.node("enabled").getBoolean(true)) return null
             val boardsNode = node.node("boards")
             if (!boardsNode.virtual() && boardsNode.isMap) {
-                val boards = boardsNode.childrenMap().map { (k, child) ->
+                val boards = boardsNode.childrenMap().mapNotNull { (k, child) ->
+                    if (!child.node("enabled").getBoolean(true)) return@mapNotNull null
                     parseBoard(k.toString(), child, conditions)
                 }.sortedByDescending { it.priority }
                 return SidebarConfig(boards)

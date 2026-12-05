@@ -80,19 +80,41 @@ class BossbarSurface(
                     visibleSet.add(bar.id)
                 }
 
+                val existing = activeBars?.get(bar.id)
                 val title = compiled.titleTemplate.render(ctx)
+
+                val progressComp = compiled.progressTemplate?.render(ctx)
                 val progress = compiled.staticProgress
-                    ?: compiled.progressTemplate?.let { parseProgress(renderPlainTemplate(it, ctx)) }
-                    ?: 1f
+                    ?: if (existing != null && progressComp != null && existing.lastProgressComp === progressComp) {
+                        existing.lastProgress
+                    } else if (progressComp != null) {
+                        parseProgress(progressComp.plainText().trim())
+                    } else {
+                        1f
+                    }
+
+                val colorComp = compiled.colorTemplate?.render(ctx)
                 val color = compiled.staticColor
-                    ?: compiled.colorTemplate?.let { COLOR_MAP[renderPlainTemplate(it, ctx).uppercase()] }
-                    ?: BossBarColor.PURPLE
+                    ?: if (existing != null && colorComp != null && existing.lastColorComp === colorComp) {
+                        existing.lastColor
+                    } else if (colorComp != null) {
+                        COLOR_MAP[colorComp.plainText().trim().uppercase()] ?: BossBarColor.PURPLE
+                    } else {
+                        BossBarColor.PURPLE
+                    }
+
+                val overlayComp = compiled.overlayTemplate?.render(ctx)
                 val overlay = compiled.staticOverlay
-                    ?: compiled.overlayTemplate?.let { OVERLAY_MAP[renderPlainTemplate(it, ctx).uppercase()] }
-                    ?: BossBarOverlay.PROGRESS
+                    ?: if (existing != null && overlayComp != null && existing.lastOverlayComp === overlayComp) {
+                        existing.lastOverlay
+                    } else if (overlayComp != null) {
+                        OVERLAY_MAP[overlayComp.plainText().trim().uppercase()] ?: BossBarOverlay.PROGRESS
+                    } else {
+                        BossBarOverlay.PROGRESS
+                    }
+
                 val flags = bar.flags
 
-                val existing = activeBars?.get(bar.id)
                 if (existing == null) {
                     val uuid = UUID.randomUUID()
                     engine.packetBackend.bossbars.add(
@@ -110,8 +132,11 @@ class BossbarSurface(
                         activeBars = LinkedHashMap(4)
                         state.activeBars = activeBars
                     }
-                    activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags)
+                    activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags, progressComp, colorComp, overlayComp)
                 } else {
+                    existing.lastProgressComp = progressComp
+                    existing.lastColorComp = colorComp
+                    existing.lastOverlayComp = overlayComp
                     if (existing.lastTitle !== title && existing.lastTitle != title) {
                         existing.lastTitle = title
                         engine.packetBackend.bossbars.updateTitle(viewer.uuid, existing.uuid, title)
@@ -209,9 +234,6 @@ class BossbarSurface(
         return normalized.coerceIn(0f, 1f)
     }
 
-    private fun renderPlainTemplate(template: Template, ctx: RenderContext): String =
-        template.render(ctx).plainText().trim()
-
     private class CompiledBar(
         val bar: BossbarDefinition,
         val titleTemplate: Template,
@@ -234,6 +256,9 @@ class BossbarSurface(
         var lastColor: BossBarColor,
         var lastOverlay: BossBarOverlay,
         var lastFlags: Set<BossBarFlag>,
+        var lastProgressComp: Component? = null,
+        var lastColorComp: Component? = null,
+        var lastOverlayComp: Component? = null,
     )
 
     private companion object {

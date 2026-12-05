@@ -51,16 +51,27 @@ class SidebarSurface(
 
     fun clearCaches() {
         compiledBoards.clear()
+        for (state in states.values) {
+            synchronized(state) {
+                state.lastBoard = null
+                state.lastCompiled = null
+            }
+        }
     }
 
     override fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {
         if (pluginHint == OBJECTIVE_NAME) return
+        var resync = false
         states[viewer]?.let { state ->
             synchronized(state) {
                 if (state.created) {
                     state.needsDisplayResync = true
+                    resync = true
                 }
             }
+        }
+        if (resync) {
+            engine.viewers.get(viewer)?.markDirty(id)
         }
     }
 
@@ -82,7 +93,14 @@ class SidebarSurface(
                 return
             }
 
-            val compiled = compiledBoard(board)
+            val compiled = if (state.lastBoard === board && state.lastCompiled != null) {
+                state.lastCompiled!!
+            } else {
+                compiledBoard(board).also {
+                    state.lastBoard = board
+                    state.lastCompiled = it
+                }
+            }
             val ctx = RenderContext(viewer, engine.currentTick())
             val renderedTitle = compiled.title.render(ctx)
             val compiledLines = compiled.lines
@@ -122,7 +140,7 @@ class SidebarSurface(
                 }
             }
 
-            val formatChanged = state.lastLineFormat != numberFormat
+            val formatChanged = state.lastLineFormat !== numberFormat && state.lastLineFormat != numberFormat
             state.lastLineFormat = numberFormat
 
             val lastLines = state.lastLines
@@ -204,6 +222,8 @@ class SidebarSurface(
     private class SidebarState(
         var created: Boolean = false,
         var needsDisplayResync: Boolean = false,
+        var lastBoard: SidebarBoard? = null,
+        var lastCompiled: CompiledBoard? = null,
         var lastTitle: Component? = null,
         var lastNumberFormat: ScoreNumberFormat? = null,
         var lastLineFormat: ScoreNumberFormat? = null,
