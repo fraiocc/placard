@@ -14,7 +14,10 @@ internal sealed interface TemplateSegment {
 internal class TemplateSegmentParser(
     private val conditions: ConditionRegistryImpl,
 ) {
-    fun parse(input: String, start: Int = 0, end: Int = input.length): List<TemplateSegment> {
+    fun parse(input: String, start: Int = 0, end: Int = input.length, depth: Int = 0): List<TemplateSegment> {
+        if (depth >= MAX_SEGMENT_DEPTH) {
+            return if (start < end) listOf(TemplateSegment.Literal(input.substring(start, end))) else emptyList()
+        }
         val segments = mutableListOf<TemplateSegment>()
         var pos = start
         while (pos < end) {
@@ -39,7 +42,7 @@ internal class TemplateSegmentParser(
                     segments += TemplateSegment.Literal(FALLBACK_OPEN)
                     pos = bodyStart
                 } else {
-                    segments += TemplateSegment.Fallback(parse(input, bodyStart, closeIdx))
+                    segments += TemplateSegment.Fallback(parse(input, bodyStart, closeIdx, depth + 1))
                     pos = closeIdx + FALLBACK_CLOSE.length
                 }
             } else {
@@ -53,7 +56,7 @@ internal class TemplateSegmentParser(
                     val (expr, gtIdx) = tagEnd
                     segments += TemplateSegment.Conditional(
                         condition = conditions.parse(expr),
-                        segments = parse(input, gtIdx + 1, closeIdx),
+                        segments = parse(input, gtIdx + 1, closeIdx, depth + 1),
                     )
                     pos = closeIdx + COND_CLOSE.length
                 }
@@ -193,6 +196,7 @@ internal class TemplateSegmentParser(
     }
 
     private companion object {
+        const val MAX_SEGMENT_DEPTH = 16
         const val COND_OPEN = "<cond:"
         const val COND_CLOSE = "</cond>"
         const val FALLBACK_OPEN = "<fallback>"

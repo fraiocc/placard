@@ -26,11 +26,23 @@ internal class TemplateTagResolver(
     private val extraTagResolver: () -> ((ViewerSession) -> TagResolver?)?,
 ) {
     fun build(context: RenderContext, subject: ViewerSession): TagResolver {
+        var animDepth = 0
         val builder = TagResolver.builder()
             .resolver(TagResolver.resolver("ph") { args, _ -> resolvePlaceholder(args, subject, raw = false) })
             .resolver(TagResolver.resolver("ph_raw") { args, _ -> resolvePlaceholder(args, subject, raw = true) })
             .resolver(TagResolver.resolver("icon") { args, _ -> resolveIcon(args, context, subject) })
-            .resolver(TagResolver.resolver("anim") { args, ctx -> resolveAnimation(args, ctx, context) })
+            .resolver(TagResolver.resolver("anim") { args, ctx ->
+                if (animDepth >= MAX_ANIM_DEPTH) {
+                    Tag.selfClosingInserting(Component.empty())
+                } else {
+                    animDepth++
+                    try {
+                        resolveAnimation(args, ctx, context)
+                    } finally {
+                        animDepth--
+                    }
+                }
+            })
         extraTagResolver()?.invoke(subject)?.let(builder::resolver)
         return builder.build()
     }
@@ -129,6 +141,7 @@ internal class TemplateTagResolver(
         runCatching { Key.key(raw) }.getOrNull()
 
     private companion object {
+        const val MAX_ANIM_DEPTH = 4
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val INLINE_PH = Regex("^<ph:([^>]+)>$")
     }

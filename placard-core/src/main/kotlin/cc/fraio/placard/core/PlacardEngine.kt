@@ -132,11 +132,34 @@ class PlacardEngine(
         surfaceConfigParsers[surfaceId] = parser
     }
 
-    override fun reload(): ReloadResult {
+    private val reloadLock = Any()
+
+    override fun reload(): ReloadResult = synchronized(reloadLock) {
         val start = System.nanoTime()
         val (loaded, errors) = configLoader.loadAll()
         if (loaded == null) {
-            return ReloadResult.Failure(errors)
+            return@synchronized ReloadResult.Failure(errors)
+        }
+
+        val nextProfiles = loaded.profiles.map { p ->
+            val parsedSurfaces = mutableMapOf<String, SurfaceConfig>()
+            for ((surfaceId, parser) in surfaceConfigParsers) {
+                val node = p.rawNode.node(surfaceId)
+                if (!node.virtual()) {
+                    runCatching { parser(node) }
+                        .onFailure { err ->
+                            logger.log(Level.WARNING, "Failed to parse '$surfaceId' in profile '${p.id}'", err)
+                        }
+                        .getOrNull()
+                        ?.let { parsedSurfaces[surfaceId] = it }
+                }
+            }
+            SimpleProfile(
+                id = p.id,
+                priority = p.priority,
+                condition = conditions.parse(p.conditionExpression),
+                surfaces = parsedSurfaces,
+            )
         }
 
         mainConfig = loaded.main
@@ -148,22 +171,6 @@ class PlacardEngine(
 
         icons.replaceAll(loaded.icons)
         animations.replaceAll(loaded.animations)
-
-        val nextProfiles = loaded.profiles.map { p ->
-            val parsedSurfaces = mutableMapOf<String, SurfaceConfig>()
-            for ((surfaceId, parser) in surfaceConfigParsers) {
-                val node = p.rawNode.node(surfaceId)
-                if (!node.virtual()) {
-                    parser(node)?.let { parsedSurfaces[surfaceId] = it }
-                }
-            }
-            SimpleProfile(
-                id = p.id,
-                priority = p.priority,
-                condition = conditions.parse(p.conditionExpression),
-                surfaces = parsedSurfaces,
-            )
-        }
         profiles.replaceAll(nextProfiles)
 
         hologramStorage.loadAll()
@@ -185,7 +192,7 @@ class PlacardEngine(
 
         modules.reloadAll()
         val elapsedMs = (System.nanoTime() - start) / 1_000_000L
-        return ReloadResult.Success(elapsedMs)
+        ReloadResult.Success(elapsedMs)
     }
 
     fun handleViewerJoin(
@@ -274,6 +281,7 @@ class PlacardEngine(
             }
         }
         modules.disableAll()
+        templates.clearCache()
         playerStorage.close()
     }
 }
