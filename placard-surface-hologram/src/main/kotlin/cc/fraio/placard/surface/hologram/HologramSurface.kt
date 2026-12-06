@@ -154,15 +154,16 @@ class HologramSurface(
                     val translationChanged = current.lastInteractionTx != def.style.translationX ||
                         current.lastInteractionTy != def.style.translationY ||
                         current.lastInteractionTz != def.style.translationZ
+                    val targetWidth = renderer.interactionWidth(def)
+                    val targetHeight = renderer.interactionHeight(def)
                     if (current.interactionEntityId == null) {
-                        attachClickInteraction(viewer, def.id, renderer.interactionWidth(def), renderer.interactionHeight(def))
-                    } else if (translationChanged || current.lastRawLines !== def.lines || current.lastStyle !== def.style) {
-                        val targetWidth = renderer.interactionWidth(def)
-                        val targetHeight = renderer.interactionHeight(def)
-                        if (current.lastInteractionWidth != targetWidth || current.lastInteractionHeight != targetHeight || translationChanged) {
-                            detachClickInteraction(viewer, current)
-                            attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
-                        }
+                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
+                    } else if (translationChanged ||
+                        current.lastInteractionWidth != targetWidth ||
+                        current.lastInteractionHeight != targetHeight
+                    ) {
+                        detachClickInteraction(viewer, current)
+                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
                     }
                 } else if (current.interactionEntityId != null) {
                     detachClickInteraction(viewer, current)
@@ -257,11 +258,22 @@ class HologramSurface(
         }
         if (!allowed) return
         engine.scheduler.runPlayer(viewer) {
-            engine.actions.get("hologram_click")?.execute(session, ActionContext(id, hologramId))
+            if (engine.viewers.get(viewer) !== session) return@runPlayer
+            if (interactionTargets[viewer]?.get(entityId) != hologramId) return@runPlayer
             val def = engine.holograms.get(hologramId) ?: return@runPlayer
+            if (def.condition?.evaluate(session) == false) return@runPlayer
+            runCatching {
+                engine.actions.get("hologram_click")?.execute(session, ActionContext(id, hologramId))
+            }.onFailure { err ->
+                engine.logger.log(java.util.logging.Level.WARNING, "Hologram click hook failed for '$hologramId'", err)
+            }
             for (raw in def.clickActions) {
                 val (actionId, payload) = renderer.parseClickAction(raw) ?: continue
-                engine.actions.get(actionId)?.execute(session, ActionContext(id, hologramId, payload))
+                runCatching {
+                    engine.actions.get(actionId)?.execute(session, ActionContext(id, hologramId, payload))
+                }.onFailure { err ->
+                    engine.logger.log(java.util.logging.Level.WARNING, "Hologram click action '$actionId' failed for '$hologramId'", err)
+                }
             }
         }
     }
