@@ -27,28 +27,45 @@ class PlaceholderApiHook(
         if (!Bukkit.isOwnedByCurrentRegion(player)) {
             return existing?.value
         }
-        val token = tokenCache.computeIfAbsent(rawKey) { "%$it%" }
+        val token = tokenCache[rawKey] ?: "%$rawKey%".also {
+            if (tokenCache.size < MAX_TOKEN_CACHE_SIZE) {
+                tokenCache.putIfAbsent(rawKey, it)
+            }
+        }
         val result = runCatching { PlaceholderAPI.setPlaceholders(player, token) }.getOrNull()
             ?: return existing?.value
         if (result == token) {
             if (tick >= 0L) {
-                val map = viewerCache ?: cache.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }
-                map[rawKey] = CachedPapiEntry(tick, null)
+                putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, null, null))
             }
             return null
         }
 
-        val hasLegacy = result.indexOf('§') >= 0 || result.indexOf('&') >= 0
-        val value = if (existing?.value != null && existing.value.text == result && !hasLegacy) {
+        val value = if (existing?.value != null && existing.rawResult == result) {
             existing.value
-        } else if (hasLegacy) {
-            PlaceholderValue(miniMessage.escapeTags(result), trustedMiniMessage = true)
         } else {
-            PlaceholderValue(result, trustedMiniMessage = false)
+            val hasLegacy = result.indexOf('§') >= 0 || result.indexOf('&') >= 0
+            if (hasLegacy) {
+                PlaceholderValue(miniMessage.escapeTags(result), trustedMiniMessage = true)
+            } else {
+                PlaceholderValue(result, trustedMiniMessage = false)
+            }
         }
-        val map = viewerCache ?: cache.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }
-        map[rawKey] = CachedPapiEntry(tick, value)
+        putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, result, value))
         return value
+    }
+
+    private fun putViewerEntry(
+        uuid: UUID,
+        existingMap: ConcurrentHashMap<String, CachedPapiEntry>?,
+        key: String,
+        entry: CachedPapiEntry,
+    ) {
+        val map = existingMap ?: cache.computeIfAbsent(uuid) { ConcurrentHashMap(4) }
+        if (map.size >= MAX_VIEWER_ENTRIES && !map.containsKey(key)) {
+            map.clear()
+        }
+        map[key] = entry
     }
 
     fun clear(uuid: UUID) {
@@ -62,6 +79,12 @@ class PlaceholderApiHook(
 
     private class CachedPapiEntry(
         val tick: Long,
+        val rawResult: String?,
         val value: PlaceholderValue?,
     )
+
+    private companion object {
+        const val MAX_TOKEN_CACHE_SIZE = 512
+        const val MAX_VIEWER_ENTRIES = 256
+    }
 }

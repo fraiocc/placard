@@ -315,7 +315,8 @@ class HologramCommands(
                         messages.send(ctx.source.sender, "hologram.background-invalid", "value" to raw)
                         return@executes Command.SINGLE_SUCCESS
                     }
-                    if (updateStyle(ctx.source.sender, id) { it.copy(backgroundColor = argb, defaultBackground = false) }) {
+                    val isDefault = raw.equals("default", ignoreCase = true)
+                    if (updateStyle(ctx.source.sender, id) { it.copy(backgroundColor = argb, defaultBackground = isDefault) }) {
                         messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.background"), "id" to id, "value" to raw)
                     }
                     Command.SINGLE_SUCCESS
@@ -332,7 +333,7 @@ class HologramCommands(
                 .executes { ctx ->
                     val id = StringArgumentType.getString(ctx, "id")
                     val mode = StringArgumentType.getString(ctx, "mode").uppercase()
-                    if (mode !in setOf("CENTER", "FIXED", "HORIZONTAL", "VERTICAL")) {
+                    if (mode !in BILLBOARDS) {
                         messages.send(ctx.source.sender, "hologram.billboard-invalid", "value" to mode)
                         return@executes Command.SINGLE_SUCCESS
                     }
@@ -353,7 +354,7 @@ class HologramCommands(
                 .executes { ctx ->
                     val id = StringArgumentType.getString(ctx, "id")
                     val align = StringArgumentType.getString(ctx, "align").uppercase()
-                    if (align !in setOf("CENTER", "LEFT", "RIGHT")) {
+                    if (align !in ALIGNMENTS) {
                         messages.send(ctx.source.sender, "hologram.alignment-invalid", "value" to align)
                         return@executes Command.SINGLE_SUCCESS
                     }
@@ -540,7 +541,11 @@ class HologramCommands(
             messages.send(
                 sender,
                 "hologram.info.colors",
-                "background" to if (s.backgroundColor == 0) "transparent" else String.format("#%08X", s.backgroundColor),
+                "background" to when {
+                    s.defaultBackground -> "default"
+                    s.backgroundColor == 0 -> "transparent"
+                    else -> String.format("#%08X", s.backgroundColor)
+                },
                 "opacity" to s.textOpacity,
                 "shadow" to s.shadow,
                 "see-through" to s.seeThrough,
@@ -650,5 +655,7 @@ class HologramCommands(
     private companion object {
         const val MAX_LINES = 64
         val VALID_ID = Regex("^[a-zA-Z0-9_-]{1,48}$")
+        val BILLBOARDS = setOf("CENTER", "FIXED", "HORIZONTAL", "VERTICAL")
+        val ALIGNMENTS = setOf("CENTER", "LEFT", "RIGHT")
     }
 }
