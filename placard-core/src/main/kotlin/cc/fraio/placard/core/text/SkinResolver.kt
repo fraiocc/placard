@@ -30,6 +30,7 @@ class SkinResolver(
     private val inflight = ConcurrentHashMap.newKeySet<String>()
 
     fun resolveOrSchedule(key: String, onResolved: (() -> Unit)? = null): SkinProfile? {
+        if (key.isBlank()) return null
         cache[key]?.let { return it }
         lookupBackend?.lookupImmediate(key)?.let { immediate ->
             failedAt.remove(key)
@@ -46,22 +47,27 @@ class SkinResolver(
         val backend = lookupBackend ?: return null
         if (!inflight.add(key)) return null
 
-        scheduler.runAsync {
-            try {
-                val resolved = runCatching {
-                    parseUuid(key)?.let { backend.lookupByUuid(it) }
-                        ?: backend.lookupByName(key)
-                }.getOrNull()
-                if (resolved != null) {
-                    failedAt.remove(key)
-                    putBounded(key, resolved)
-                    onResolved?.invoke()
-                } else {
-                    recordFailure(key)
+        try {
+            scheduler.runAsync {
+                try {
+                    val resolved = runCatching {
+                        parseUuid(key)?.let { backend.lookupByUuid(it) }
+                            ?: backend.lookupByName(key)
+                    }.getOrNull()
+                    if (resolved != null) {
+                        failedAt.remove(key)
+                        putBounded(key, resolved)
+                        onResolved?.invoke()
+                    } else {
+                        recordFailure(key)
+                    }
+                } finally {
+                    inflight.remove(key)
                 }
-            } finally {
-                inflight.remove(key)
             }
+        } catch (t: Throwable) {
+            inflight.remove(key)
+            throw t
         }
         return null
     }

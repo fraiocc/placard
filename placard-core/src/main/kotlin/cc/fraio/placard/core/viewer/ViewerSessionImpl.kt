@@ -22,6 +22,9 @@ class ViewerSessionImpl(
     @Volatile
     var profileOverride: String? = null
 
+    @Volatile
+    var settingsLoaded: Boolean = false
+
     private val disabledBits = AtomicInteger(0)
     private val dirtyBits = AtomicInteger(0)
 

@@ -176,6 +176,9 @@ class PlacardEngine(
         hologramStorage.loadAll()
             .thenAccept { loadedHolograms ->
                 holograms.replaceConfigHolograms(loadedHolograms)
+                for (viewer in viewers.all()) {
+                    viewer.markDirty("hologram")
+                }
             }
             .exceptionally { err ->
                 logger.log(Level.WARNING, "Failed to load holograms", err)
@@ -216,9 +219,12 @@ class PlacardEngine(
                     for (surfaceId in settings.disabledSurfaces) {
                         session.setSurfaceEnabled(surfaceId, false)
                     }
+                    session.settingsLoaded = true
                     reevaluateProfile(session)
                     for (surface in surfaceSnapshot) {
-                        surface.onViewerJoin(session)
+                        runCatching { surface.onViewerJoin(session) }.onFailure { err ->
+                            logger.log(Level.WARNING, "Surface '${surface.id}' join error for ${session.uuid}", err)
+                        }
                     }
                     onReady(session)
                 }
@@ -229,7 +235,9 @@ class PlacardEngine(
     fun handleViewerQuit(uuid: UUID): CompletableFuture<Void> {
         val session = viewers.remove(uuid) ?: return CompletableFuture.completedFuture(null)
         for (surface in surfaceSnapshot) {
-            surface.onViewerQuit(session)
+            runCatching { surface.onViewerQuit(session) }.onFailure { err ->
+                logger.log(Level.WARNING, "Surface '${surface.id}' quit error for $uuid", err)
+            }
         }
         val tracked = session.drainTrackedEntities()
         if (tracked.isNotEmpty()) {
@@ -237,6 +245,9 @@ class PlacardEngine(
         }
         placeholders.clearViewer(uuid)
         templates.evictViewer(uuid)
+        if (!session.settingsLoaded) {
+            return CompletableFuture.completedFuture(null)
+        }
         return playerStorage.save(
             PlayerSettings(
                 uuid = uuid,
@@ -251,7 +262,9 @@ class PlacardEngine(
         if (force || viewer.activeProfile !== next) {
             viewer.activeProfile = next
             for (surface in surfaceSnapshot) {
-                surface.onProfileChange(viewer, next)
+                runCatching { surface.onProfileChange(viewer, next) }.onFailure { err ->
+                    logger.log(Level.WARNING, "Surface '${surface.id}' profile change error for ${viewer.uuid}", err)
+                }
             }
         }
     }
@@ -260,7 +273,9 @@ class PlacardEngine(
         for (viewer in viewers.all()) {
             val session = viewers.remove(viewer.uuid) ?: continue
             for (surface in surfaceSnapshot) {
-                surface.onViewerQuit(session)
+                runCatching { surface.onViewerQuit(session) }.onFailure { err ->
+                    logger.log(Level.WARNING, "Surface '${surface.id}' shutdown quit error for ${viewer.uuid}", err)
+                }
             }
             val tracked = session.drainTrackedEntities()
             if (tracked.isNotEmpty()) {
@@ -268,6 +283,7 @@ class PlacardEngine(
             }
             placeholders.clearViewer(viewer.uuid)
             templates.evictViewer(viewer.uuid)
+            if (!session.settingsLoaded) continue
             runCatching {
                 playerStorage.saveSync(
                     PlayerSettings(
