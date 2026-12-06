@@ -36,6 +36,14 @@ class FancyHologramsConverter : PluginConverter {
                 continue
             }
 
+            val x = locNode.node("x").getDouble(0.0)
+            val y = locNode.node("y").getDouble(64.0)
+            val z = locNode.node("z").getDouble(0.0)
+            if (!x.isFinite() || !y.isFinite() || !z.isFinite()) {
+                warnings += "FancyHolograms '$holoId' has non-numeric coordinates (skipped)."
+                continue
+            }
+
             val linkedNpc = node.node("linkedNpc").string ?: node.node("linkedNpcName").string
             if (!linkedNpc.isNullOrBlank()) {
                 warnings += "FancyHolograms '$holoId': linkedNpc ('$linkedNpc') is not supported in Placard (imported at static coordinates)."
@@ -47,19 +55,21 @@ class FancyHologramsConverter : PluginConverter {
 
             out.node("id").set(finalId)
             val visDist = node.node("visibility_distance").getDouble(-1.0)
-            out.node("view-distance").set(if (visDist > 0.0) visDist else 48.0)
+            out.node("view-distance").set(if (visDist.isFinite() && visDist > 0.0) visDist else 48.0)
 
             when (node.node("visibility").getString("ALL")?.uppercase()) {
                 "PERMISSION_NEEDED" -> out.node("condition").set("permission:fancyholograms.viewhologram.$holoId")
                 "MANUAL" -> warnings += "FancyHolograms '$holoId': visibility 'MANUAL' is not supported in Placard (defaulted to always visible)."
             }
 
+            val yaw = locNode.node("yaw").getFloat(0f)
+            val pitch = locNode.node("pitch").getFloat(0f)
             out.node("location", "world").set(locNode.node("world").getString("world") ?: "world")
-            out.node("location", "x").set(locNode.node("x").getDouble(0.0))
-            out.node("location", "y").set(locNode.node("y").getDouble(64.0))
-            out.node("location", "z").set(locNode.node("z").getDouble(0.0))
-            out.node("location", "yaw").set(locNode.node("yaw").getFloat(0f))
-            out.node("location", "pitch").set(locNode.node("pitch").getFloat(0f))
+            out.node("location", "x").set(x)
+            out.node("location", "y").set(y)
+            out.node("location", "z").set(z)
+            out.node("location", "yaw").set(if (yaw.isFinite()) yaw else 0f)
+            out.node("location", "pitch").set(if (pitch.isFinite()) pitch else 0f)
 
             val lines = node.node("text").getList(String::class.java, emptyList()) ?: emptyList()
             out.node("lines").setList(String::class.java, lines)

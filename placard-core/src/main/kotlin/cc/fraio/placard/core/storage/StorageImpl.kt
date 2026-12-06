@@ -30,7 +30,9 @@ class YamlHologramStorage(
             runCatching {
                 Files.createDirectories(hologramsDir)
                 val files = Files.list(hologramsDir).use { stream ->
-                    stream.filter { it.toString().endsWith(".yml") || it.toString().endsWith(".yaml") }.toList()
+                    stream.filter { Files.isRegularFile(it) && (it.toString().endsWith(".yml") || it.toString().endsWith(".yaml")) }
+                        .sorted()
+                        .toList()
                 }
                 files.mapNotNull { file ->
                     runCatching { loadFile(file) }
@@ -94,18 +96,20 @@ class YamlHologramStorage(
         val future = CompletableFuture<Boolean>()
         scheduler.runAsync {
             runCatching {
-                Files.deleteIfExists(resolveHologramFile(id))
+                val deletedYml = Files.deleteIfExists(resolveHologramFile(id, "yml"))
+                val deletedYaml = Files.deleteIfExists(resolveHologramFile(id, "yaml"))
+                deletedYml || deletedYaml
             }.onSuccess(future::complete).onFailure(future::completeExceptionally)
         }
         return future
     }
 
-    private fun resolveHologramFile(id: String): Path {
+    private fun resolveHologramFile(id: String, ext: String = "yml"): Path {
         require(id.isNotBlank() && !id.contains('/') && !id.contains('\\') && !id.contains("..")) {
             "Invalid hologram id: $id"
         }
         val base = hologramsDir.toAbsolutePath().normalize()
-        val resolved = base.resolve("$id.yml").normalize()
+        val resolved = base.resolve("$id.$ext").normalize()
         require(resolved.startsWith(base)) { "Hologram path escapes storage directory: $id" }
         return resolved
     }
@@ -148,15 +152,15 @@ class YamlHologramStorage(
             HologramStyle(
                 billboard = styleNode.node("billboard").getString("CENTER") ?: "CENTER",
                 alignment = styleNode.node("alignment").getString("CENTER") ?: "CENTER",
-                scaleX = styleNode.node("scale", "x").getFloat(1f),
-                scaleY = styleNode.node("scale", "y").getFloat(1f),
-                scaleZ = styleNode.node("scale", "z").getFloat(1f),
-                translationX = styleNode.node("translation", "x").getFloat(0f),
-                translationY = styleNode.node("translation", "y").getFloat(0f),
-                translationZ = styleNode.node("translation", "z").getFloat(0f),
+                scaleX = finiteFloat(styleNode.node("scale", "x").getFloat(1f), 1f).coerceIn(0.05f, 64f),
+                scaleY = finiteFloat(styleNode.node("scale", "y").getFloat(1f), 1f).coerceIn(0.05f, 64f),
+                scaleZ = finiteFloat(styleNode.node("scale", "z").getFloat(1f), 1f).coerceIn(0.05f, 64f),
+                translationX = finiteFloat(styleNode.node("translation", "x").getFloat(0f), 0f).coerceIn(-64f, 64f),
+                translationY = finiteFloat(styleNode.node("translation", "y").getFloat(0f), 0f).coerceIn(-64f, 64f),
+                translationZ = finiteFloat(styleNode.node("translation", "z").getFloat(0f), 0f).coerceIn(-64f, 64f),
                 backgroundColor = styleNode.node("background-color").getInt(0x40000000),
-                textOpacity = styleNode.node("text-opacity").getInt(255),
-                lineWidth = styleNode.node("line-width").getInt(200),
+                textOpacity = styleNode.node("text-opacity").getInt(255).coerceIn(0, 255),
+                lineWidth = styleNode.node("line-width").getInt(200).coerceIn(1, 2000),
                 shadow = styleNode.node("shadow").getBoolean(false),
                 seeThrough = styleNode.node("see-through").getBoolean(false),
                 defaultBackground = styleNode.node("default-background").getBoolean(false),
@@ -176,6 +180,9 @@ class YamlHologramStorage(
             clickActions = clickActions,
         )
     }
+
+    private fun finiteFloat(value: Float, fallback: Float): Float =
+        if (value.isFinite()) value else fallback
 }
 
 class SqlitePlayerStorage(

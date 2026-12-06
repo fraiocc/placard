@@ -102,7 +102,8 @@ class DecentHologramsConverter : PluginConverter {
             val finalId = outPath.fileName.toString().substringBeforeLast('.')
             val out = ConverterYaml.newRoot(outPath)
             out.node("id").set(finalId)
-            out.node("view-distance").set(root.node("display-range").getDouble(64.0))
+            val displayRange = root.node("display-range").getDouble(64.0)
+            out.node("view-distance").set(if (displayRange.isFinite() && displayRange > 0.0) displayRange else 64.0)
             val perm = root.node("permission").getString("")?.trim().orEmpty()
             if (perm.isNotEmpty()) {
                 out.node("condition").set("permission:$perm")
@@ -114,7 +115,8 @@ class DecentHologramsConverter : PluginConverter {
             out.node("location", "x").set(x)
             out.node("location", "y").set(y)
             out.node("location", "z").set(z)
-            out.node("location", "yaw").set(root.node("facing").getFloat(0.0f))
+            val facing = root.node("facing").getFloat(0.0f)
+            out.node("location", "yaw").set(if (facing.isFinite()) facing else 0.0f)
             out.node("location", "pitch").set(0.0f)
             out.node("lines").setList(String::class.java, lines)
 

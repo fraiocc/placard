@@ -210,7 +210,9 @@ class ConfigLoader(private val dataDir: Path) {
     private fun loadProfiles(errors: MutableList<ConfigError>): List<LoadedProfileData> {
         val dir = dataDir.resolve("profiles")
         val files = Files.list(dir).use { stream ->
-            stream.filter { it.toString().endsWith(".yml") || it.toString().endsWith(".yaml") }.toList()
+            stream.filter { Files.isRegularFile(it) && (it.toString().endsWith(".yml") || it.toString().endsWith(".yaml")) }
+                .sorted()
+                .toList()
         }
         if (files.isEmpty()) {
             val defaultProfile = dir.resolve("default.yml")
