@@ -55,9 +55,9 @@ data class NametagConfig(
             val lines = node.node("lines").getList(String::class.java, listOf("<ph:player_name>"))
                 ?: listOf("<ph:player_name>")
             val offsetNode = node.node("offset")
-            val ox = offsetNode.node("x").getFloat(0f)
-            val oy = offsetNode.node("y").getFloat(0.25f)
-            val oz = offsetNode.node("z").getFloat(0f)
+            val ox = offsetNode.node("x").getFloat(0f).let { if (it.isFinite()) it else 0f }
+            val oy = offsetNode.node("y").getFloat(0.25f).let { if (it.isFinite()) it else 0.25f }
+            val oz = offsetNode.node("z").getFloat(0f).let { if (it.isFinite()) it else 0f }
             val prefix = node.node("prefix").getString("") ?: ""
             val suffix = node.node("suffix").getString("") ?: ""
             val collisionStr = node.node("collision").getString("ALWAYS") ?: "ALWAYS"
