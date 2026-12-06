@@ -97,17 +97,22 @@ internal class TablistBatchCache(
     ) {
         if (!buildingBatch.compareAndSet(false, true)) return
         val gen = generation.get()
-        engine.scheduler.runAsync {
-            try {
-                val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
-                if (generation.get() == gen) {
-                    val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
-                    renderedBatchCache[key] = rebuilt
-                    hotBatch = rebuilt
+        try {
+            engine.scheduler.runAsync {
+                try {
+                    val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
+                    if (generation.get() == gen) {
+                        val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
+                        renderedBatchCache[key] = rebuilt
+                        hotBatch = rebuilt
+                    }
+                } finally {
+                    buildingBatch.set(false)
                 }
-            } finally {
-                buildingBatch.set(false)
             }
+        } catch (t: Throwable) {
+            buildingBatch.set(false)
+            throw t
         }
     }
 

@@ -223,6 +223,7 @@ class TablistSurface(
             val prevTotal = prevBatch?.entries?.size ?: 0
             val prevHadOrder = prevBatch != null && prevBatch.sortMode != TabSortMode.NONE && viewer.capabilities.supportsListOrder
             val updates = ArrayList<TabPlayerUpdate>()
+            var legacyTeamCreates: ArrayList<Pair<String, String>>? = null
 
             for (i in entries.indices) {
                 val target = entries[i]
@@ -252,14 +253,8 @@ class TablistSurface(
                             )
                         }
                         sortTeams[target.uuid] = teamName
-                        engine.packetBackend.scoreboard.sendTeam(
-                            viewer.uuid,
-                            TeamSpec(
-                                name = teamName,
-                                action = TeamAction.CREATE,
-                                entries = listOf(target.name),
-                            ),
-                        )
+                        if (legacyTeamCreates == null) legacyTeamCreates = ArrayList(4)
+                        legacyTeamCreates.add(teamName to target.name)
                     }
                 }
 
@@ -274,11 +269,24 @@ class TablistSurface(
                 }
             }
 
+            pruneOfflineSortTeams(viewer, state, batch)
+            if (legacyTeamCreates != null) {
+                for ((teamName, playerName) in legacyTeamCreates) {
+                    engine.packetBackend.scoreboard.sendTeam(
+                        viewer.uuid,
+                        TeamSpec(
+                            name = teamName,
+                            action = TeamAction.CREATE,
+                            entries = listOf(playerName),
+                        ),
+                    )
+                }
+            }
+
             if (updates.isNotEmpty()) {
                 engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, updates)
             }
 
-            pruneOfflineSortTeams(viewer, state, batch)
             state.lastBatch = batch
         }
     }

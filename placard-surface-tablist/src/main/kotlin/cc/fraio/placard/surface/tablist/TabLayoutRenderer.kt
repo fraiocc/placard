@@ -7,6 +7,7 @@ import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.TabFakeEntry
 import cc.fraio.placard.core.packet.TabPlayerUpdate
 import cc.fraio.placard.core.text.SkinProfile
+import cc.fraio.placard.core.viewer.ViewerSessionImpl
 import net.kyori.adventure.text.Component
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -252,7 +253,7 @@ internal class TabLayoutRenderer(
     ): CachedGroupSnapshot {
         val ver = rosterVersion.get()
         val supportsObjects = viewer.capabilities.supportsObjectComponents
-        val key = SnapshotKey(layout, config.sortMode, config.playerFormat, supportsObjects)
+        val key = SnapshotKey(layout, config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
         val existing = groupSnapshots[key]
         if (existing != null && existing.tick == tick && existing.rosterVersion == ver) {
             return existing
@@ -327,6 +328,9 @@ internal class TabLayoutRenderer(
             }
 
             if (hasOverflow) {
+                for (i in playerSlots until matching.size) {
+                    assigned.add(matching[i].uuid)
+                }
                 val overflowTemplate = overflowRaw
                 val remaining = matching.size - playerSlots
                 val visual = visualSlots[visualSlots.size - 1]
@@ -380,22 +384,39 @@ internal class TabLayoutRenderer(
 
     private fun sortedPlayers(config: TablistConfig): List<ViewerSession> {
         val raw = engine.viewers.all()
-        val list = if (raw is List<*>) {
-            @Suppress("UNCHECKED_CAST")
-            ArrayList(raw as List<ViewerSession>)
-        } else {
-            ArrayList(raw)
-        }
+        val list = ArrayList<ViewerSession>(raw.size)
+        list.addAll(raw)
         when (config.sortMode) {
-            TabSortMode.ALPHABETICAL -> list.sortBy { it.name.lowercase() }
+            TabSortMode.ALPHABETICAL -> list.sortBy(::lowerNameOf)
             TabSortMode.PROFILE_PRIORITY -> list.sortWith(
                 compareByDescending<ViewerSession> { it.activeProfile?.priority ?: Int.MIN_VALUE }
-                    .thenBy { it.name.lowercase() },
+                    .thenBy(::lowerNameOf),
             )
-            TabSortMode.NONE, TabSortMode.PLACEHOLDER -> list.sortBy { it.name.lowercase() }
+            TabSortMode.PLACEHOLDER -> {
+                val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
+                if (phKey.isEmpty()) {
+                    list.sortBy(::lowerNameOf)
+                } else {
+                    val scored = ArrayList<Pair<ViewerSession, Double>>(list.size)
+                    for (session in list) {
+                        val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+                        scored.add(session to score)
+                    }
+                    scored.sortWith(
+                        compareByDescending<Pair<ViewerSession, Double>> { it.second }
+                            .thenBy { lowerNameOf(it.first) },
+                    )
+                    list.clear()
+                    for (pair in scored) list.add(pair.first)
+                }
+            }
+            TabSortMode.NONE -> list.sortBy(::lowerNameOf)
         }
         return list
     }
+
+    private fun lowerNameOf(session: ViewerSession): String =
+        (session as? ViewerSessionImpl)?.nameLower ?: session.name.lowercase()
 
     private fun resolveSkin(spec: String?, viewer: ViewerSession, target: ViewerSession?): SkinProfile? {
         if (target != null) {
@@ -440,6 +461,7 @@ internal class TabLayoutRenderer(
     private data class SnapshotKey(
         val layout: TabLayoutConfig,
         val sortMode: TabSortMode,
+        val sortPlaceholder: String,
         val playerFormat: String,
         val supportsObjects: Boolean,
     )
