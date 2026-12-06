@@ -163,7 +163,7 @@ class TemplateEngine(
         for (animId in plan.animIds) {
             val frame = animations.get(animId)?.frameAt(context.tick)
             if (currentValues == null && validPrev != null) {
-                val dynamicFrame = frame != null && (frame.contains("<ph") || frame.contains('%'))
+                val dynamicFrame = frame != null && isDynamicAnimFrame(frame)
                 if (dynamicFrame || validPrev[idx] != frame) {
                     currentValues = arrayOfNulls(total)
                     for (j in 0 until idx) {
@@ -205,7 +205,7 @@ class TemplateEngine(
         }
         for (animId in plan.animIds) {
             val frame = animations.get(animId)?.frameAt(context.tick)
-            if (frame != null && (frame.contains("<ph") || frame.contains('%'))) {
+            if (frame != null && isDynamicAnimFrame(frame)) {
                 return null
             }
             values[idx++] = frame
@@ -253,6 +253,9 @@ class TemplateEngine(
             miniMessage.deserialize(evaluated, resolver)
         }
     }
+
+    private fun isDynamicAnimFrame(frame: String): Boolean =
+        frame.contains("<ph") || frame.contains('%') || frame.contains("<icon:") || frame.contains("<anim:")
 
     private fun resolveSubject(context: RenderContext): ViewerSession =
         context.targetUuid?.let(viewerLookup) ?: context.viewer

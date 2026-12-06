@@ -69,7 +69,9 @@ internal object ConverterYaml {
         if (!Files.exists(second)) return second
         var suffix = 2
         while (true) {
-            val candidate = dir.resolve("${sanitizeId("${prefixed}_$suffix")}.yml")
+            val suffixStr = "_$suffix"
+            val stem = prefixed.take((48 - suffixStr.length).coerceAtLeast(1))
+            val candidate = dir.resolve("${stem}${suffixStr}.yml")
             if (!Files.exists(candidate)) return candidate
             suffix++
         }

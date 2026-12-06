@@ -124,9 +124,16 @@ internal class TemplateTagResolver(
     }
 
     private fun expandInlinePlaceholders(source: String, subject: ViewerSession): String {
-        val phMatch = INLINE_PH.matchEntire(source.trim()) ?: return source
-        val key = phMatch.groupValues[1]
-        return placeholders.resolve(subject, key)?.text ?: source
+        val trimmed = source.trim()
+        val phMatch = INLINE_PH.matchEntire(trimmed)
+        if (phMatch != null) {
+            return placeholders.resolve(subject, phMatch.groupValues[1])?.text.orEmpty()
+        }
+        val pctMatch = INLINE_PERCENT_PH.matchEntire(trimmed)
+        if (pctMatch != null) {
+            return placeholders.resolve(subject, pctMatch.groupValues[1])?.text.orEmpty()
+        }
+        return source
     }
 
     private fun collectRemainingArgs(args: ArgumentQueue): String {
@@ -144,5 +151,6 @@ internal class TemplateTagResolver(
         const val MAX_ANIM_DEPTH = 4
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val INLINE_PH = Regex("^<ph:([^>]+)>$")
+        val INLINE_PERCENT_PH = Regex("^%([a-zA-Z0-9_.:-]+)%$")
     }
 }
