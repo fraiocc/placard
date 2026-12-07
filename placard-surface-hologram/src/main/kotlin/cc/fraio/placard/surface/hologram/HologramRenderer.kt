@@ -138,7 +138,7 @@ internal class HologramRenderer(
         return Component.join(JoinConfiguration.newlines(), list)
     }
 
-    fun buildMetadata(text: Component, style: HologramStyle) = DisplayMetadata.textDisplay(
+    fun buildMetadata(text: Component, style: HologramStyle, viewDistance: Double = 48.0) = DisplayMetadata.textDisplay(
         text = text,
         billboard = BillboardMode.entries.firstOrNull { it.name.equals(style.billboard, ignoreCase = true) } ?: BillboardMode.CENTER,
         translationX = style.translationX,
@@ -154,6 +154,7 @@ internal class HologramRenderer(
         seeThrough = style.seeThrough,
         defaultBackground = style.defaultBackground,
         alignment = TextAlignment.entries.firstOrNull { it.name.equals(style.alignment, ignoreCase = true) } ?: TextAlignment.CENTER,
+        viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
     )
 
     fun interactionWidth(def: HologramDefinition): Float =
@@ -193,6 +194,7 @@ internal class SpawnedHologram(
     var lastText: Component,
     var lastLocation: HologramLocation,
     var lastStyle: HologramStyle,
+    var lastViewDistance: Double = 48.0,
     var lastRawLines: List<String> = emptyList(),
     var compiled: CompiledHologramLines? = null,
     var lastLineComponents: Array<Component?> = emptyArray(),

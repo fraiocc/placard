@@ -116,7 +116,7 @@ class HologramSurface(
                         z = loc.z,
                         yaw = loc.yaw,
                         pitch = loc.pitch,
-                        metadata = renderer.buildMetadata(initial.text, def.style),
+                        metadata = renderer.buildMetadata(initial.text, def.style, def.viewDistance),
                     ),
                 )
                 viewerMap[def.id] = SpawnedHologram(
@@ -125,6 +125,7 @@ class HologramSurface(
                     lastText = initial.text,
                     lastLocation = loc,
                     lastStyle = def.style,
+                    lastViewDistance = def.viewDistance,
                     lastRawLines = def.lines,
                     compiled = initial.compiled,
                     lastLineComponents = initial.lineComponents,
@@ -134,13 +135,15 @@ class HologramSurface(
                 }
             } else {
                 val rendered = renderer.renderLines(def, ctx, current)
-                if (current.lastStyle !== def.style && current.lastStyle != def.style) {
+                val viewDistanceChanged = current.lastViewDistance != def.viewDistance
+                if (viewDistanceChanged || (current.lastStyle !== def.style && current.lastStyle != def.style)) {
                     current.lastText = rendered
                     current.lastStyle = def.style
+                    current.lastViewDistance = def.viewDistance
                     engine.packetBackend.entities.updateMetadata(
                         viewer.uuid,
                         current.displayEntityId,
-                        renderer.buildMetadata(rendered, def.style),
+                        renderer.buildMetadata(rendered, def.style, def.viewDistance),
                     )
                 } else if (current.lastText !== rendered && current.lastText != rendered) {
                     current.lastText = rendered
