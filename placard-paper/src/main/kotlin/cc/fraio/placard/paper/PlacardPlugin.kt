@@ -47,6 +47,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private var updateChecker: UpdateChecker? = null
     private var papiHook: PlaceholderApiHook? = null
     private var luckPermsHook: LuckPermsHook? = null
+    private var proxyBridgeHook: ProxyBridgeHook? = null
     private lateinit var motdManager: MotdManager
 
     override fun onEnable() {
@@ -90,7 +91,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
             permissionChecker = { viewer, perm ->
                 Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.hasPermission(perm) == true
             },
+            serverNameLookup = { proxyBridgeHook?.snapshot?.serverName },
         )
+        proxyBridgeHook = ProxyBridgeHook(this, engine).also { it.install() }
         engine.placeholders.isSameRegion = { viewer ->
             Bukkit.getPlayer(viewer.uuid)?.let(Bukkit::isOwnedByCurrentRegion) ?: false
         }
@@ -173,6 +176,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
         papiHook?.clearAll()
         luckPermsHook?.uninstall()
         luckPermsHook = null
+        proxyBridgeHook?.uninstall()
+        proxyBridgeHook = null
         if (::engine.isInitialized) {
             PlacardProvider.unregister(engine)
             engine.shutdown()
@@ -193,6 +198,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         updateChecker?.notifyIfOutdated(player)
         capturePlayerSnapshot(player)
         luckPermsHook?.refreshPlayer(player.uniqueId)
+        proxyBridgeHook?.requestSyncIfNeeded(player)
         val caps = packetBackend.buildCapabilities(player.uniqueId)
         viewerTimers.remove(player.uniqueId)?.cancel()
         engine.handleViewerJoin(player.uniqueId, player.name, caps) { session ->

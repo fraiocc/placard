@@ -18,4 +18,5 @@ include(
     "placard-surface-bossbar",
     "placard-surface-belowname",
     "placard-paper",
+    "placard-velocity",
 )

@@ -1,0 +1,8 @@
+{
+  "id": "placard",
+  "name": "Placard",
+  "version": "${version}",
+  "description": "Velocity companion for Placard — modern 1.21.9+ sprite MOTD and zero-config network placeholder bridge.",
+  "authors": ["fraio"],
+  "main": "cc.fraio.placard.velocity.PlacardVelocityPlugin"
+}

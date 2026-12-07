@@ -12,6 +12,7 @@ object BuiltinConditions {
         snapshotLookup: (UUID) -> TargetPlayerState?,
         rankLookup: (UUID) -> PlayerRankSnapshot? = { null },
         permissionChecker: (ViewerSession, String) -> Boolean = { _, _ -> false },
+        serverNameLookup: () -> String? = { null },
     ) {
         registry.register("sneaking") {
             Condition { viewer -> snapshotLookup(viewer.uuid)?.sneaking == true }
@@ -35,6 +36,14 @@ object BuiltinConditions {
         registry.register("in_group") { raw -> parseGroupCondition(raw, primaryOnly = false, rankLookup, permissionChecker) }
         registry.register("weight") { raw -> parseWeightCondition(raw, rankLookup) }
         registry.register("meta") { raw -> parseMetaCondition(raw, rankLookup) }
+        registry.register("server") { raw ->
+            val servers = raw.split(',').mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
+            if (servers.isEmpty()) Condition { false }
+            else Condition {
+                val current = serverNameLookup()?.lowercase() ?: return@Condition false
+                current in servers
+            }
+        }
     }
 
     private fun parseGroupCondition(
