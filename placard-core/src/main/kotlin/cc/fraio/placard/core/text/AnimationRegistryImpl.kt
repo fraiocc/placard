@@ -28,6 +28,8 @@ class AnimationRegistryImpl : AnimationRegistry {
         animations[animation.id] = animation
     }
 
+    override fun unregister(id: String): Boolean = animations.remove(id) != null
+
     fun clear() {
         animations.clear()
     }

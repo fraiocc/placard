@@ -8,6 +8,7 @@ interface ViewerSession {
     val name: String
     val capabilities: ViewerCapabilities
     val activeProfile: Profile?
+    val profileOverride: String?
 
     fun isSurfaceEnabled(surfaceId: String): Boolean
     fun markDirty(surfaceId: String)

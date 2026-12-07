@@ -42,7 +42,7 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         return !provider.perViewer
     }
 
-    fun all(): Collection<PlaceholderProvider> = providers.values.toList()
+    override fun all(): Collection<PlaceholderProvider> = providers.values.toList()
 
     fun resolve(viewer: ViewerSession, rawKey: String): PlaceholderValue? {
         val direct = providers[rawKey]

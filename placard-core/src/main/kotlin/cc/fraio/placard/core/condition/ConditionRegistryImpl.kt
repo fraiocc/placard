@@ -58,10 +58,12 @@ class ConditionRegistryImpl(
         factories[id.lowercase()] = factory
     }
 
+    override fun unregister(id: String): Boolean = factories.remove(id.lowercase()) != null
+
     override fun create(id: String, args: String): Condition? =
         factories[id.lowercase()]?.invoke(args)
 
-    fun parse(expression: String): Condition {
+    override fun parse(expression: String): Condition {
         val trimmed = expression.trim()
         if (trimmed.isEmpty()) return Condition { true }
         return ConditionExpressionParser(trimmed, this).parse()

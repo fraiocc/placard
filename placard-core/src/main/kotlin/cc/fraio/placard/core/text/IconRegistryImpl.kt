@@ -26,6 +26,8 @@ class IconRegistryImpl(
         icons[icon.alias] = icon
     }
 
+    override fun unregister(alias: String): Boolean = icons.remove(alias) != null
+
     fun clear() {
         icons.clear()
     }

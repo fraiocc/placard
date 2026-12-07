@@ -15,5 +15,7 @@ data class ActionContext(
 
 interface ActionRegistry {
     fun register(action: Action)
+    fun unregister(id: String): Boolean
     fun get(id: String): Action?
+    fun all(): Collection<Action>
 }

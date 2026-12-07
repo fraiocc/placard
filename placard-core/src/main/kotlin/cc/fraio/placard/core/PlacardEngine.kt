@@ -79,7 +79,7 @@ class PlacardEngine(
 
     val hologramStorage: HologramStorage = hologramStorageFactory(conditions)
     val skinResolver = SkinResolver(scheduler, skinLookupBackend)
-    val templates = TemplateEngine(icons, animations, placeholders, conditions, skinResolver, viewers::get, viewers::all)
+    override val templates = TemplateEngine(icons, animations, placeholders, conditions, skinResolver, viewers::get, viewers::all)
 
     private val surfaces = ConcurrentHashMap<String, Surface>()
     @Volatile
@@ -104,7 +104,37 @@ class PlacardEngine(
         surfaceSnapshot = surfaces.values.toList()
     }
 
-    fun currentTick(): Long = tickCounter.get()
+    override fun currentTick(): Long = tickCounter.get()
+
+    override fun setProfileOverride(viewer: UUID, profileId: String?): Boolean {
+        val session = viewers.get(viewer) ?: return false
+        if (profileId != null && profiles.get(profileId) == null) return false
+        session.profileOverride = profileId
+        scheduler.runPlayer(viewer) {
+            if (viewers.get(viewer) === session) {
+                reevaluateProfile(session)
+            }
+        }
+        return true
+    }
+
+    override fun setSurfaceEnabled(viewer: UUID, surfaceId: String, enabled: Boolean): Boolean {
+        val session = viewers.get(viewer) ?: return false
+        session.setSurfaceEnabled(surfaceId, enabled)
+        session.markDirty(surfaceId)
+        return true
+    }
+
+    override fun refreshViewer(viewer: UUID) {
+        val session = viewers.get(viewer) ?: return
+        scheduler.runPlayer(viewer) {
+            if (viewers.get(viewer) !== session) return@runPlayer
+            reevaluateProfile(session, force = true)
+            for (surface in surfaceSnapshot) {
+                session.markDirty(surface.id)
+            }
+        }
+    }
 
     fun incrementTick(): Long = tickCounter.incrementAndGet()
 

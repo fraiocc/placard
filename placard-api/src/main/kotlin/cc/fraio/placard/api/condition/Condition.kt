@@ -20,5 +20,7 @@ fun interface Condition {
 
 interface ConditionRegistry {
     fun register(id: String, factory: (args: String) -> Condition)
+    fun unregister(id: String): Boolean
     fun create(id: String, args: String): Condition?
+    fun parse(expression: String): Condition
 }

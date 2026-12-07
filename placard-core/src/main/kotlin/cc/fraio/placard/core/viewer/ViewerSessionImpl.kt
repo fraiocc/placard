@@ -20,7 +20,7 @@ class ViewerSessionImpl(
     override var activeProfile: Profile? = null
 
     @Volatile
-    var profileOverride: String? = null
+    override var profileOverride: String? = null
 
     @Volatile
     var settingsLoaded: Boolean = false

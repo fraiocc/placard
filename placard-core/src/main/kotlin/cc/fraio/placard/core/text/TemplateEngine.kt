@@ -2,6 +2,7 @@ package cc.fraio.placard.core.text
 
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
+import cc.fraio.placard.api.text.TemplateCompiler
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.condition.ConditionRegistryImpl
 import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
@@ -25,7 +26,7 @@ class TemplateEngine(
     @Volatile var audienceProvider: ((ViewerSession) -> Pointered?)? = null,
     @Volatile var extraTagResolver: ((ViewerSession) -> TagResolver?)? = null,
     maxCacheSize: Int = 2048,
-) {
+) : TemplateCompiler {
     private val miniMessage: MiniMessage = MiniMessage.miniMessage()
     private val segmentParser = TemplateSegmentParser(conditions)
     private val tagResolver = TemplateTagResolver(
@@ -43,7 +44,7 @@ class TemplateEngine(
     private val maxCacheSize: Int = maxCacheSize.coerceAtLeast(16)
     private val templateCache = ConcurrentHashMap<String, Template>(128)
 
-    fun compile(raw: String): Template {
+    override fun compile(raw: String): Template {
         templateCache[raw]?.let { return it }
         val compiled = compileUncached(raw)
         if (templateCache.size >= maxCacheSize) {
@@ -52,7 +53,7 @@ class TemplateEngine(
         return templateCache.putIfAbsent(raw, compiled) ?: compiled
     }
 
-    fun renderUncached(raw: String, context: RenderContext): Component =
+    override fun renderUncached(raw: String, context: RenderContext): Component =
         compileUncached(raw).render(context)
 
     private fun compileUncached(raw: String): Template {

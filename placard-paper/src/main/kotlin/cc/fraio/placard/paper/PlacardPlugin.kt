@@ -1,6 +1,7 @@
 package cc.fraio.placard.paper
 
 import cc.fraio.placard.api.Placard
+import cc.fraio.placard.api.PlacardProvider
 import cc.fraio.placard.api.ReloadResult
 import cc.fraio.placard.api.action.Action
 import cc.fraio.placard.api.action.ActionContext
@@ -100,6 +101,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         }
 
         server.servicesManager.register(Placard::class.java, engine, this, ServicePriority.Normal)
+        PlacardProvider.register(engine)
 
         val initialMain = engine.loadMainConfig()
         engine.modules.register(NametagModule(playerSnapshots::get))
@@ -149,6 +151,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         playerSnapshots.clear()
         papiHook?.clearAll()
         if (::engine.isInitialized) {
+            PlacardProvider.unregister(engine)
             engine.shutdown()
         }
         if (::scheduler.isInitialized) {

@@ -8,7 +8,9 @@ import cc.fraio.placard.api.placeholder.PlaceholderRegistry
 import cc.fraio.placard.api.profile.ProfileRegistry
 import cc.fraio.placard.api.text.AnimationRegistry
 import cc.fraio.placard.api.text.IconRegistry
+import cc.fraio.placard.api.text.TemplateCompiler
 import cc.fraio.placard.api.viewer.ViewerRegistry
+import java.util.UUID
 
 interface Placard {
     val profiles: ProfileRegistry
@@ -20,8 +22,27 @@ interface Placard {
     val actions: ActionRegistry
     val modules: ModuleManager
     val viewers: ViewerRegistry
+    val templates: TemplateCompiler
 
+    fun currentTick(): Long
     fun reload(): ReloadResult
+
+    /**
+     * Forces a specific profile ID for [viewer], or passes `null` to restore automatic condition-based selection.
+     * Returns `false` if [viewer] is not online or [profileId] does not exist.
+     */
+    fun setProfileOverride(viewer: UUID, profileId: String?): Boolean
+
+    /**
+     * Enables or disables a surface (e.g. `"sidebar"`, `"tablist"`, `"bossbar"`) for [viewer] at runtime.
+     * Returns `false` if [viewer] is not online.
+     */
+    fun setSurfaceEnabled(viewer: UUID, surfaceId: String, enabled: Boolean): Boolean
+
+    /**
+     * Re-evaluates [viewer]'s active profile and marks all registered surfaces dirty.
+     */
+    fun refreshViewer(viewer: UUID)
 }
 
 sealed interface ReloadResult {

@@ -11,5 +11,9 @@ class ActionRegistryImpl : ActionRegistry {
         actions[action.id.lowercase()] = action
     }
 
+    override fun unregister(id: String): Boolean = actions.remove(id.lowercase()) != null
+
     override fun get(id: String): Action? = actions[id.lowercase()]
+
+    override fun all(): Collection<Action> = actions.values.toList()
 }

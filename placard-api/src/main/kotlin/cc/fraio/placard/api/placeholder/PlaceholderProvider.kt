@@ -27,4 +27,5 @@ interface PlaceholderRegistry {
     fun register(provider: PlaceholderProvider)
     fun unregister(id: String)
     fun get(id: String): PlaceholderProvider?
+    fun all(): Collection<PlaceholderProvider>
 }

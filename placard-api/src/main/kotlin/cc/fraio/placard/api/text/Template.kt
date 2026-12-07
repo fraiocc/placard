@@ -9,6 +9,11 @@ interface Template {
     fun render(context: RenderContext): Component
 }
 
+interface TemplateCompiler {
+    fun compile(raw: String): Template
+    fun renderUncached(raw: String, context: RenderContext): Component
+}
+
 data class RenderContext(
     val viewer: ViewerSession,
     val tick: Long,
@@ -38,6 +43,7 @@ interface IconRegistry {
     fun get(alias: String): IconDefinition?
     fun all(): Collection<IconDefinition>
     fun register(icon: IconDefinition)
+    fun unregister(alias: String): Boolean
 }
 
 interface Animation {
@@ -50,4 +56,5 @@ interface AnimationRegistry {
     fun get(id: String): Animation?
     fun all(): Collection<Animation>
     fun register(animation: Animation)
+    fun unregister(id: String): Boolean
 }
