@@ -2,7 +2,7 @@
 
 All notable changes to Placard are documented in this file.
 
-## [Unreleased]
+## [1.0.0]
 
 ### Added
 - `PlacardProvider` static entry point (`get()`, `getOrNull()`, `isLoaded()`) alongside Bukkit `ServicesManager`.
@@ -10,8 +10,12 @@ All notable changes to Placard are documented in this file.
 - Full Kotlin DSL builders in `placard-api` (`hologram`, `spriteIcon`, `headIcon`, `animation`, `placeholder`, `condition`, `action`, `profile`).
 - `ConditionRegistry.parse(expression)` and `unregister` / `all` methods across all API registries.
 - `Surface.onViewerRespawn(viewer)` lifecycle hook for re-spawning client-wiped entities after `PlayerRespawnEvent`.
-- `maven-publish` sources JAR + POM metadata on `placard-api` and GitHub Actions CI workflow.
+- JitPack (`jitpack.yml`) + `maven-publish` sources JAR & POM metadata on `placard-api`, and GitHub Actions CI workflow.
 - Comprehensive Developer API & Wiki guide in `docs/api-guide.md`.
+
+### Performance
+- Reduced 5,000-viewer heap usage by 39.2% (`68.5 MB → 41.6 MB`, `8.5 KB/player`) and 5,000-viewer surface CPU by 45% by inlining `AttachedNametag` into `TrackedTarget`, sharing nametag team names on `TargetRenderSlot`, making `TabState.layoutState` lazy, caching `BossbarConfig` by reference, and short-circuiting empty `HologramSurface` ticks.
+- Worst-case 500-viewer Folia benchmark (10,000 active dynamic hologram pairs + 10,000 nametags @ 20 Hz): `2.94 ms` wall tick (`36.9×` faster than `v0.5.2`, `5.9%` of 50 ms budget).
 
 ### Fixed
 - **Respawn**: Same-world `PlayerRespawnEvent` now cleanly re-spawns client-wiped holograms and nametag displays.

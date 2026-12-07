@@ -34,7 +34,7 @@
       <text x="757" y="52.5" class="mono" font-size="12" fill="#B4BAC9">v0.5.2</text>
       <text x="811" y="52.5" class="mono" font-size="12" fill="#7D8394">→</text>
       <rect x="832" y="43" width="10" height="10" rx="2" fill="#7f9eff" />
-      <text x="892" y="52.5" class="mono" font-size="12" font-weight="600" fill="#F3F4F6" text-anchor="end">v0.9.6</text>
+      <text x="892" y="52.5" class="mono" font-size="12" font-weight="600" fill="#F3F4F6" text-anchor="end">v1.0.0</text>
     </g>
 
     <line x1="48" y1="74" x2="892" y2="74" stroke="#222228" stroke-width="1" />
@@ -93,7 +93,7 @@
     <rect x="48" y="356" width="844" height="36" rx="4" fill="#151519" />
     <rect x="48" y="356" width="23" height="36" rx="4" fill="#7f9eff" />
     <text x="85" y="379" class="mono" font-size="12.5" font-weight="600" fill="#F3F4F6">
-      2.94 ms <tspan fill="#7f9eff">· v0.9.6</tspan>
+      2.94 ms <tspan fill="#7f9eff">· v1.0.0</tspan>
       <tspan fill="#9CA2B3" font-weight="400">  (5.9%)</tspan>
     </text>
 
