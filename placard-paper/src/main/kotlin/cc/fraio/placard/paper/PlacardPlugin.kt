@@ -46,6 +46,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private lateinit var scheduler: PaperScheduler
     private var updateChecker: UpdateChecker? = null
     private var papiHook: PlaceholderApiHook? = null
+    private var luckPermsHook: LuckPermsHook? = null
 
     override fun onEnable() {
         if (!server.pluginManager.isPluginEnabled("packetevents") || !packetBackend.isAvailable()) {
@@ -100,6 +101,13 @@ class PlacardPlugin : JavaPlugin(), Listener {
             engine.templates.extraTagResolver = mpHook::resolverFor
             logger.info("Hooked into MiniPlaceholders.")
         }
+        if (server.pluginManager.isPluginEnabled("LuckPerms")) {
+            LuckPermsHook.tryCreate(engine)?.let { hook ->
+                hook.install()
+                luckPermsHook = hook
+                logger.info("Hooked into LuckPerms.")
+            }
+        }
 
         server.servicesManager.register(Placard::class.java, engine, this, ServicePriority.Normal)
         PlacardProvider.register(engine)
@@ -152,6 +160,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
         playerSnapshots.clear()
         playerPings.clear()
         papiHook?.clearAll()
+        luckPermsHook?.uninstall()
+        luckPermsHook = null
         if (::engine.isInitialized) {
             PlacardProvider.unregister(engine)
             engine.shutdown()
@@ -171,6 +181,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         packetBackend.evictUser(player.uniqueId)
         updateChecker?.notifyIfOutdated(player)
         capturePlayerSnapshot(player)
+        luckPermsHook?.refreshPlayer(player.uniqueId)
         val caps = packetBackend.buildCapabilities(player.uniqueId)
         viewerTimers.remove(player.uniqueId)?.cancel()
         engine.handleViewerJoin(player.uniqueId, player.name, caps) { session ->
@@ -230,6 +241,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         playerSnapshots.remove(uuid)
         playerPings.remove(uuid)
         papiHook?.clear(uuid)
+        luckPermsHook?.clear(uuid)
         packetBackend.evictUser(uuid)
         engine.handleViewerQuit(uuid)
     }

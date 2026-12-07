@@ -17,6 +17,7 @@ dependencies {
     compileOnly(libs.sqlite.jdbc)
     compileOnly(libs.placeholderapi)
     compileOnly(libs.miniplaceholders)
+    compileOnly(libs.luckperms)
     implementation(libs.bstats.bukkit)
 }
 

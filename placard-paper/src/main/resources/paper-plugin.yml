@@ -17,3 +17,6 @@ dependencies:
     MiniPlaceholders:
       load: BEFORE
       required: false
+    LuckPerms:
+      load: BEFORE
+      required: false
