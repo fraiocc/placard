@@ -1,37 +1,33 @@
 package cc.fraio.placard.velocity
 
-import com.google.inject.Inject
 import com.velocitypowered.api.command.SimpleCommand
-import com.velocitypowered.api.event.Subscribe
-import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
-import com.velocitypowered.api.plugin.annotation.DataDirectory
 import com.velocitypowered.api.proxy.ProxyServer
 import net.kyori.adventure.text.minimessage.MiniMessage
 import org.slf4j.Logger
 import java.nio.file.Path
 
-class PlacardVelocityPlugin @Inject constructor(
+internal class PlacardVelocityBootstrap(
+    private val plugin: Any,
     private val server: ProxyServer,
     private val logger: Logger,
-    @param:DataDirectory private val dataDir: Path,
+    private val dataDir: Path,
 ) {
     private val miniMessage = MiniMessage.miniMessage()
     private lateinit var motdManager: VelocityMotdManager
     private lateinit var bridge: VelocityBridge
 
-    @Subscribe
-    fun onProxyInitialize(event: ProxyInitializeEvent) {
+    fun start() {
         motdManager = VelocityMotdManager(server, dataDir, logger)
         motdManager.reload()
-        server.eventManager.register(this, motdManager)
+        server.eventManager.register(plugin, motdManager)
 
-        bridge = VelocityBridge(this, server)
+        bridge = VelocityBridge(plugin, server)
         bridge.register()
-        server.eventManager.register(this, bridge)
+        server.eventManager.register(plugin, bridge)
 
         val meta = server.commandManager.metaBuilder("vplacard")
             .aliases("placardproxy")
-            .plugin(this)
+            .plugin(plugin)
             .build()
         server.commandManager.register(meta, VelocityCommand())
 

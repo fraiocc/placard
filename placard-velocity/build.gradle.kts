@@ -1,13 +1,11 @@
-plugins {
-    alias(libs.plugins.shadow)
-}
-
 dependencies {
     compileOnly(libs.velocity.api)
-    implementation(libs.kotlin.stdlib)
-    implementation(libs.configurate.yaml)
+    compileOnly(libs.kotlin.stdlib)
+    compileOnly(libs.configurate.yaml)
 
     testImplementation(libs.velocity.api)
+    testImplementation(libs.kotlin.stdlib)
+    testImplementation(libs.configurate.yaml)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
@@ -20,17 +18,6 @@ tasks.processResources {
     }
 }
 
-tasks.shadowJar {
+tasks.jar {
     archiveBaseName.set("placard-velocity")
-    archiveClassifier.set("")
-
-    relocate("org.spongepowered.configurate", "cc.fraio.placard.velocity.libs.configurate")
-    relocate("org.yaml.snakeyaml", "cc.fraio.placard.velocity.libs.snakeyaml")
-    relocate("io.leangen.geantyref", "cc.fraio.placard.velocity.libs.geantyref")
-    relocate("kotlin", "cc.fraio.placard.velocity.libs.kotlin")
-    mergeServiceFiles()
-}
-
-tasks.build {
-    dependsOn(tasks.shadowJar)
 }
