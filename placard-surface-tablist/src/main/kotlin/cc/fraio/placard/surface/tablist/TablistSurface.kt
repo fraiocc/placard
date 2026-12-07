@@ -90,10 +90,14 @@ class TablistSurface(
 
     override fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {
         val state = states[viewer] ?: return
-        val realTargets = targets.filter { it !in TabLayoutRenderer.SLOT_UUID_SET }
-        if (realTargets.isEmpty()) return
-        val pending = state.pendingResync ?: ConcurrentHashMap.newKeySet<UUID>(realTargets.size).also { state.pendingResync = it }
-        pending.addAll(realTargets)
+        val pending = state.pendingResync
+        val layoutActive = state.layoutState.active
+        for (target in targets) {
+            if (target in TabLayoutRenderer.SLOT_UUID_SET) continue
+            if (!layoutActive && engine.viewers.get(target) == null) continue
+            if (pending.size >= MAX_PENDING_RESYNC) break
+            pending.add(target)
+        }
     }
 
     override fun tick(viewer: ViewerSession) {
@@ -162,11 +166,11 @@ class TablistSurface(
             val prevBatch = state.lastBatch
             val pending = state.pendingResync
 
-            if (prevBatch === batch && pending.isNullOrEmpty()) {
+            if (prevBatch === batch && pending.isEmpty()) {
                 return
             }
 
-            if (prevBatch === batch && !pending.isNullOrEmpty()) {
+            if (prevBatch === batch && pending.isNotEmpty()) {
                 val resyncUpdates = ArrayList<TabPlayerUpdate>(pending.size)
                 val total = batch.entries.size
                 val sendOrder = config.sortMode != TabSortMode.NONE && viewer.capabilities.supportsListOrder
@@ -200,16 +204,12 @@ class TablistSurface(
                 if (full.isNotEmpty()) {
                     engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, full)
                 }
-                if (pending != null && pending.isNotEmpty()) {
-                    for (entry in entries) {
-                        pending.remove(entry.uuid)
-                    }
-                }
+                pending.clear()
                 state.lastBatch = batch
                 return
             }
 
-            if (prevBatch != null && prevBatch.id == batch.prevBatchId && pending.isNullOrEmpty() && !useLegacySortTeams) {
+            if (prevBatch != null && prevBatch.id == batch.prevBatchId && pending.isEmpty() && !useLegacySortTeams) {
                 val delta = batch.deltaUpdates(useListOrder)
                 if (delta != null) {
                     if (delta.isNotEmpty()) {
@@ -228,7 +228,7 @@ class TablistSurface(
             for (i in entries.indices) {
                 val target = entries[i]
                 val displayName = names[i]
-                val forced = pending != null && pending.remove(target.uuid)
+                val forced = pending.remove(target.uuid)
                 val prevIdx = prevBatch?.indexByUuid?.get(target.uuid)
                 val prevName = if (prevIdx != null) prevBatch.names[prevIdx] else null
                 val nameChanged = forced || prevName == null || (prevName !== displayName && prevName != displayName)
@@ -287,6 +287,7 @@ class TablistSurface(
                 engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, updates)
             }
 
+            pending.clear()
             state.lastBatch = batch
         }
     }
@@ -506,7 +507,7 @@ class TablistSurface(
             engine.packetBackend.tab.sendPlayerInfoBatch(viewer.uuid, resetUpdates)
         }
         state.lastBatch = null
-        state.pendingResync?.clear()
+        state.pendingResync.clear()
         clearSortTeams(viewer, state)
         layoutRenderer.deactivate(viewer, state.layoutState, restoreListed = restoreListed)
         removeObjectiveIfCreated(viewer, state)
@@ -521,7 +522,7 @@ class TablistSurface(
         var lastHeaderLines: Array<Component?> = emptyArray(),
         var lastFooterLines: Array<Component?> = emptyArray(),
         var lastBatch: CachedRenderedBatch? = null,
-        @Volatile var pendingResync: ConcurrentHashMap.KeySetView<UUID, Boolean>? = null,
+        val pendingResync: ConcurrentHashMap.KeySetView<UUID, Boolean> = ConcurrentHashMap.newKeySet(4),
         var lastSortTeams: MutableMap<UUID, String>? = null,
         val layoutState: TabLayoutRenderer.LayoutViewerState = TabLayoutRenderer.LayoutViewerState(),
         var objectiveCreated: Boolean = false,
@@ -538,5 +539,6 @@ class TablistSurface(
     private companion object {
         const val OBJECTIVE_NAME = "placard_tab"
         const val PLAYER_LIST_SLOT = 0
+        const val MAX_PENDING_RESYNC = 512
     }
 }
