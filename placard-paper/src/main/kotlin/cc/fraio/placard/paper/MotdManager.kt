@@ -9,6 +9,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.ObjectComponent
 import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.Tag
@@ -255,7 +256,7 @@ class MotdManager(
         }
         val atlasKey = parseKeyOrNull(def.atlas) ?: return Tag.selfClosingInserting(miniMessage.deserialize(def.fallback))
         val spriteKey = parseKeyOrNull(def.sprite) ?: return Tag.selfClosingInserting(miniMessage.deserialize(def.fallback))
-        return Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)))
+        return Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)).color(NamedTextColor.WHITE))
     }
 
     private fun resolveInlineSprite(args: ArgumentQueue, ctx: MotdPingContext): Tag {
@@ -275,7 +276,7 @@ class MotdManager(
         }
         val atlasKey = parseKeyOrNull(atlasRaw) ?: return Tag.selfClosingInserting(Component.empty())
         val spriteKey = parseKeyOrNull(spriteRaw) ?: return Tag.selfClosingInserting(Component.empty())
-        return Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)))
+        return Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)).color(NamedTextColor.WHITE))
     }
 
     private fun parseKeyOrNull(raw: String): Key? =

@@ -6,6 +6,7 @@ import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.minimessage.Context
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.Tag
@@ -71,7 +72,7 @@ internal class TemplateTagResolver(
             is IconDefinition.Sprite -> {
                 val atlasKey = parseKeyOrNull(def.atlas) ?: return Tag.selfClosingInserting(miniMessage.deserialize(def.fallback))
                 val spriteKey = parseKeyOrNull(def.sprite) ?: return Tag.selfClosingInserting(miniMessage.deserialize(def.fallback))
-                Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)))
+                Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)).color(NamedTextColor.WHITE))
             }
             is IconDefinition.Head -> {
                 val resolvedSource = expandInlinePlaceholders(def.source, subject)
@@ -95,7 +96,7 @@ internal class TemplateTagResolver(
                     }
                     builder.profileProperty(prop)
                 }
-                Tag.selfClosingInserting(Component.`object`(builder.build()))
+                Tag.selfClosingInserting(Component.`object`(builder.build()).color(NamedTextColor.WHITE))
             }
         }
     }
