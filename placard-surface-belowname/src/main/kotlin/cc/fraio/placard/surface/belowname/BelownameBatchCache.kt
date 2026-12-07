@@ -102,20 +102,25 @@ internal class BelownameBatchCache(
     ) {
         if (!buildingBatch.compareAndSet(false, true)) return
         val gen = generation.get()
-        engine.scheduler.runAsync {
-            try {
-                val rebuilt = buildBatch(
-                    viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
-                    supportsObjects, supportsNumberFormat, tick, existing,
-                )
-                if (generation.get() == gen) {
-                    val key = BatchKey(config.number, config.numberFormat, supportsObjects, supportsNumberFormat)
-                    batchCache[key] = rebuilt
-                    hotBatch = rebuilt
+        try {
+            engine.scheduler.runAsync {
+                try {
+                    val rebuilt = buildBatch(
+                        viewer, config, compiledNumber, staticFormat, fixedFormatTemplate,
+                        supportsObjects, supportsNumberFormat, tick, existing,
+                    )
+                    if (generation.get() == gen) {
+                        val key = BatchKey(config.number, config.numberFormat, supportsObjects, supportsNumberFormat)
+                        batchCache[key] = rebuilt
+                        hotBatch = rebuilt
+                    }
+                } finally {
+                    buildingBatch.set(false)
                 }
-            } finally {
-                buildingBatch.set(false)
             }
+        } catch (t: Throwable) {
+            buildingBatch.set(false)
+            throw t
         }
     }
 
