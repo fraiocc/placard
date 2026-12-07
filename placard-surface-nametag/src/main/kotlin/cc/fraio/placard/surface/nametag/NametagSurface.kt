@@ -208,17 +208,33 @@ class NametagSurface(
 
     override fun onEntitySpawn(viewer: UUID, entityId: Int, entityUuid: UUID) {
         if (entityUuid == viewer) return
-        val state = viewerStates[viewer] ?: return
+        val state = viewerStates[viewer] ?: run {
+            if (engine.viewers.get(viewer) == null) return
+            val created = viewerStates.computeIfAbsent(viewer) { ViewerState() }
+            if (engine.viewers.get(viewer) == null) {
+                viewerStates.remove(viewer, created)
+                return
+            }
+            created
+        }
         engine.scheduler.runPlayer(viewer) {
-            val session = engine.viewers.get(viewer) ?: return@runPlayer
+            val session = engine.viewers.get(viewer) ?: run {
+                viewerStates.remove(viewer, state)
+                return@runPlayer
+            }
             if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) return@runPlayer
             synchronized(state) {
                 if (viewerStates[viewer] !== state) return@runPlayer
                 val existing = state.tracked[entityId]
                 if (existing != null) {
+                    existing.attached?.let { tag ->
+                        existing.attached = null
+                        destroyTag(session, existing, tag)
+                    }
                     if (existing.targetUuid != entityUuid) {
-                        existing.targetUuid = entityUuid
-                        existing.targetSlot = null
+                        teams.removeAllForEntry(viewer, existing)
+                        state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
+                        state.invalidateSnapshot()
                     }
                 } else {
                     state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
