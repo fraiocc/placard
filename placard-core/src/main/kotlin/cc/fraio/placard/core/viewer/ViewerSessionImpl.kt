@@ -1,5 +1,6 @@
 package cc.fraio.placard.core.viewer
 
+import cc.fraio.placard.api.placeholder.PlaceholderValue
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.viewer.ViewerCapabilities
 import cc.fraio.placard.api.viewer.ViewerRegistry
@@ -15,6 +16,7 @@ class ViewerSessionImpl(
     override val capabilities: ViewerCapabilities,
 ) : ViewerSession {
     val nameLower: String = name.lowercase()
+    val namePlaceholderValue: PlaceholderValue = PlaceholderValue(name)
 
     @Volatile
     override var activeProfile: Profile? = null
@@ -104,13 +106,18 @@ class ViewerSessionImpl(
         set.add(surfaceId)
     }
 
+    fun hasDirty(): Boolean =
+        dirtyBits.get() != 0 || (extraDirty?.isNotEmpty() == true)
+
     fun consumeDirty(surfaceId: String): Boolean {
         val bit = surfaceBit(surfaceId)
         if (bit != 0) {
+            if ((dirtyBits.get() and bit) == 0) return false
             val prev = dirtyBits.getAndUpdate { it and bit.inv() }
             return (prev and bit) != 0
         }
-        return extraDirty?.remove(surfaceId) == true
+        val extra = extraDirty ?: return false
+        return extra.remove(surfaceId)
     }
 
     override fun trackEntity(entityId: Int) {

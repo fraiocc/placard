@@ -57,30 +57,49 @@ class PacketEventsBackend(
         registeredHook = PacketEvents.getAPI().eventManager.registerListener(
             object : PacketListenerAbstract(PacketListenerPriority.MONITOR) {
                 override fun onPacketSend(event: PacketSendEvent) {
-                    if (event.isCancelled) return
+                    val type = event.packetType
+                    if (type !== PacketType.Play.Server.SPAWN_ENTITY &&
+                        type !== PacketType.Play.Server.DESTROY_ENTITIES &&
+                        type !== PacketType.Play.Server.SET_PASSENGERS &&
+                        type !== PacketType.Play.Server.DISPLAY_SCOREBOARD &&
+                        type !== PacketType.Play.Server.PLAYER_INFO_UPDATE
+                    ) {
+                        return
+                    }
+                    if (event.isCancelled || listeners.isEmpty()) return
                     val uuid = event.user.uuid ?: return
-                    runCatching {
-                        when (event.packetType) {
+                    try {
+                        when (type) {
                             PacketType.Play.Server.SPAWN_ENTITY -> {
                                 val packet = WrapperPlayServerSpawnEntity(event)
                                 if (packet.entityType != EntityTypes.PLAYER) return
                                 val entityUuid = packet.uuid.orElse(null) ?: return
-                                listeners.forEach { it.onEntitySpawn(uuid, packet.entityId, entityUuid) }
+                                for (i in listeners.indices) {
+                                    listeners[i].onEntitySpawn(uuid, packet.entityId, entityUuid)
+                                }
                             }
                             PacketType.Play.Server.DESTROY_ENTITIES -> {
                                 val packet = WrapperPlayServerDestroyEntities(event)
-                                listeners.forEach { it.onEntitiesDestroy(uuid, packet.entityIds) }
+                                val ids = packet.entityIds
+                                for (i in listeners.indices) {
+                                    listeners[i].onEntitiesDestroy(uuid, ids)
+                                }
                             }
                             PacketType.Play.Server.SET_PASSENGERS -> {
                                 val packet = WrapperPlayServerSetPassengers(event)
-                                listeners.forEach { it.onPassengersSet(uuid, packet.entityId, packet.passengers) }
+                                val entityId = packet.entityId
+                                val passengers = packet.passengers
+                                for (i in listeners.indices) {
+                                    listeners[i].onPassengersSet(uuid, entityId, passengers)
+                                }
                             }
                             PacketType.Play.Server.DISPLAY_SCOREBOARD -> {
                                 val packet = WrapperPlayServerDisplayScoreboard(event)
+                                val name = packet.scoreName
                                 when (packet.position) {
-                                    0 -> listeners.forEach { it.onExternalPlayerListObjectiveConflict(uuid, packet.scoreName) }
-                                    1 -> listeners.forEach { it.onExternalScoreboardConflict(uuid, packet.scoreName) }
-                                    2 -> listeners.forEach { it.onExternalBelowNameConflict(uuid, packet.scoreName) }
+                                    0 -> for (i in listeners.indices) listeners[i].onExternalPlayerListObjectiveConflict(uuid, name)
+                                    1 -> for (i in listeners.indices) listeners[i].onExternalScoreboardConflict(uuid, name)
+                                    2 -> for (i in listeners.indices) listeners[i].onExternalBelowNameConflict(uuid, name)
                                 }
                             }
                             PacketType.Play.Server.PLAYER_INFO_UPDATE -> {
@@ -88,34 +107,37 @@ class PacketEventsBackend(
                                 if (WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER in packet.actions) {
                                     val targets = packet.entries.mapNotNull { it.profileId }
                                     if (targets.isNotEmpty()) {
-                                        listeners.forEach { it.onPlayerInfoAdded(uuid, targets) }
+                                        for (i in listeners.indices) {
+                                            listeners[i].onPlayerInfoAdded(uuid, targets)
+                                        }
                                     }
                                 }
                             }
-                            else -> Unit
                         }
-                    }.onFailure { err ->
-                        logger.log(Level.FINE, "PacketEvents send hook error for ${event.packetType}", err)
+                    } catch (err: Throwable) {
+                        logger.log(Level.FINE, "PacketEvents send hook error for $type", err)
                     }
                 }
 
                 override fun onPacketReceive(event: PacketReceiveEvent) {
-                    if (event.isCancelled) return
+                    if (event.packetType !== PacketType.Play.Client.INTERACT_ENTITY) return
+                    if (event.isCancelled || listeners.isEmpty()) return
                     val uuid = event.user.uuid ?: return
-                    if (event.packetType == PacketType.Play.Client.INTERACT_ENTITY) {
-                        runCatching {
-                            val packet = WrapperPlayClientInteractEntity(event)
-                            val shouldTrigger = when (packet.action) {
-                                WrapperPlayClientInteractEntity.InteractAction.ATTACK -> true
-                                WrapperPlayClientInteractEntity.InteractAction.INTERACT -> packet.hand == InteractionHand.MAIN_HAND
-                                else -> false
-                            }
-                            if (shouldTrigger) {
-                                listeners.forEach { it.onInteractEntity(uuid, packet.entityId) }
-                            }
-                        }.onFailure { err ->
-                            logger.log(Level.FINE, "PacketEvents receive hook error for ${event.packetType}", err)
+                    try {
+                        val packet = WrapperPlayClientInteractEntity(event)
+                        val shouldTrigger = when (packet.action) {
+                            WrapperPlayClientInteractEntity.InteractAction.ATTACK -> true
+                            WrapperPlayClientInteractEntity.InteractAction.INTERACT -> packet.hand == InteractionHand.MAIN_HAND
+                            else -> false
                         }
+                        if (shouldTrigger) {
+                            val entityId = packet.entityId
+                            for (i in listeners.indices) {
+                                listeners[i].onInteractEntity(uuid, entityId)
+                            }
+                        }
+                    } catch (err: Throwable) {
+                        logger.log(Level.FINE, "PacketEvents receive hook error for ${event.packetType}", err)
                     }
                 }
             },
@@ -171,6 +193,6 @@ class PacketEventsBackend(
     }
 
     internal fun send(viewer: UUID, wrapper: PacketWrapper<*>) {
-        userFor(viewer)?.sendPacket(wrapper)
+        userFor(viewer)?.sendPacketSilently(wrapper)
     }
 }

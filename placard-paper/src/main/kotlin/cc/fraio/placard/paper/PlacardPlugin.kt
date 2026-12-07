@@ -42,6 +42,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private val packetBackend = PacketEventsBackend()
     private val viewerTimers = ConcurrentHashMap<UUID, ScheduledTask>()
     private val playerSnapshots = ConcurrentHashMap<UUID, TargetPlayerState>()
+    private val playerPings = ConcurrentHashMap<UUID, Int>()
     private lateinit var scheduler: PaperScheduler
     private var updateChecker: UpdateChecker? = null
     private var papiHook: PlaceholderApiHook? = null
@@ -79,7 +80,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             },
         )
 
-        BuiltinPlaceholders.registerAll(engine.placeholders, playerSnapshots::get)
+        BuiltinPlaceholders.registerAll(engine.placeholders, playerSnapshots::get, playerPings::get)
         BuiltinConditions.registerAll(engine.conditions, playerSnapshots::get)
         engine.placeholders.isSameRegion = { viewer ->
             Bukkit.getPlayer(viewer.uuid)?.let(Bukkit::isOwnedByCurrentRegion) ?: false
@@ -149,6 +150,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         viewerTimers.values.forEach { it.cancel() }
         viewerTimers.clear()
         playerSnapshots.clear()
+        playerPings.clear()
         papiHook?.clearAll()
         if (::engine.isInitialized) {
             PlacardProvider.unregister(engine)
@@ -183,14 +185,31 @@ class PlacardPlugin : JavaPlugin(), Listener {
                     viewerTimers.remove(player.uniqueId, timerHandle)
                     return@runPlayerTimer
                 }
+                val tick = engine.currentTick()
+                val surfaces = engine.registeredSurfaces()
+                val intervals = engine.mainConfig.surfaceIntervalsTicks
+                val hasDirty = session.hasDirty()
+                if (!hasDirty) {
+                    var anyDue = false
+                    for (i in surfaces.indices) {
+                        val interval = (intervals[surfaces[i].id] ?: 1).coerceAtLeast(1)
+                        if (tick % interval == 0L) {
+                            anyDue = true
+                            break
+                        }
+                    }
+                    if (!anyDue) return@runPlayerTimer
+                }
                 capturePlayerSnapshot(player)
                 engine.placeholders.refreshEntitySnapshots(session)
-                val tick = engine.currentTick()
-                for (surface in engine.registeredSurfaces()) {
-                    val interval = (engine.mainConfig.surfaceIntervalsTicks[surface.id] ?: 1).coerceAtLeast(1)
-                    val dirty = session.consumeDirty(surface.id)
+                for (i in surfaces.indices) {
+                    val surface = surfaces[i]
+                    val interval = (intervals[surface.id] ?: 1).coerceAtLeast(1)
+                    val dirty = hasDirty && session.consumeDirty(surface.id)
                     if (dirty || tick % interval == 0L) {
-                        runCatching { surface.tick(session) }.onFailure { err ->
+                        try {
+                            surface.tick(session)
+                        } catch (err: Throwable) {
                             logger.log(java.util.logging.Level.WARNING, "Surface '${surface.id}' tick error", err)
                         }
                     }
@@ -209,12 +228,18 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val uuid = event.player.uniqueId
         viewerTimers.remove(uuid)?.cancel()
         playerSnapshots.remove(uuid)
+        playerPings.remove(uuid)
         papiHook?.clear(uuid)
         packetBackend.evictUser(uuid)
         engine.handleViewerQuit(uuid)
     }
 
     private fun capturePlayerSnapshot(player: Player) {
+        val uuid = player.uniqueId
+        val ping = player.ping
+        if (playerPings[uuid] != ping) {
+            playerPings[uuid] = ping
+        }
         val x = player.x
         val y = player.y
         val z = player.z
@@ -224,7 +249,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val invisible = player.isInvisible
         val gameMode = player.gameMode.name
         val spectator = player.gameMode == GameMode.SPECTATOR
-        val prev = playerSnapshots[player.uniqueId]
+        val prev = playerSnapshots[uuid]
         if (prev != null &&
             prev.entityId == entityId &&
             prev.x == x &&

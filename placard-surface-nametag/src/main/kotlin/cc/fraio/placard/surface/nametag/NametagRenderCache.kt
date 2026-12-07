@@ -58,8 +58,8 @@ internal class NametagRenderCache(
         if (prev != null &&
             prev.tick == tick &&
             prev.supportsObjects == supportsObjects &&
-            prev.prefixRaw == config.prefix &&
-            prev.suffixRaw == config.suffix
+            (prev.prefixRaw === config.prefix || prev.prefixRaw == config.prefix) &&
+            (prev.suffixRaw === config.suffix || prev.suffixRaw == config.suffix)
         ) {
             return prev
         }
@@ -68,8 +68,8 @@ internal class NametagRenderCache(
         val rawSuffix = compiled.suffix.render(ctx)
         if (prev != null &&
             prev.supportsObjects == supportsObjects &&
-            prev.prefixRaw == config.prefix &&
-            prev.suffixRaw == config.suffix
+            (prev.prefixRaw === config.prefix || prev.prefixRaw == config.prefix) &&
+            (prev.suffixRaw === config.suffix || prev.suffixRaw == config.suffix)
         ) {
             val samePrefix = prev.prefix === rawPrefix || prev.prefix == rawPrefix
             val sameSuffix = prev.suffix === rawSuffix || prev.suffix == rawSuffix

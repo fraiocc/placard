@@ -238,12 +238,15 @@ internal class TablistBatchCache(
         }
         val rendered = compiledFormat.render(RenderContext(viewer, tick, target.uuid))
         val sameKey = cached != null && cached.supportsObjects == supportsObjects && (cached.format === format || cached.format == format)
-        val stableComponent = if (sameKey && cached.component == rendered) cached.component else rendered
+        if (sameKey && (cached.component === rendered || cached.component == rendered)) {
+            cached.tick = tick
+            return cached.component
+        }
         if (renderedNameCache.size >= cacheCap) {
             renderedNameCache.clear()
         }
-        renderedNameCache[target.uuid] = CachedName(tick, format, supportsObjects, stableComponent)
-        return stableComponent
+        renderedNameCache[target.uuid] = CachedName(tick, format, supportsObjects, rendered)
+        return rendered
     }
 
     private fun getSortedEntries(config: TablistConfig, tick: Long): List<ViewerSession> {
@@ -264,10 +267,9 @@ internal class TablistBatchCache(
         when (config.sortMode) {
             TabSortMode.NONE -> all.toList()
             TabSortMode.ALPHABETICAL -> {
-                val indexed = ArrayList<Pair<ViewerSession, String>>(all.size)
-                for (session in all) indexed.add(session to lowerNameOf(session))
-                indexed.sortBy { it.second }
-                indexed.map { it.first }
+                val sorted = ArrayList<ViewerSession>(all)
+                sorted.sortWith(ALPHABETICAL_COMPARATOR)
+                sorted
             }
             TabSortMode.PROFILE_PRIORITY -> {
                 val indexed = ArrayList<Triple<ViewerSession, Int, String>>(all.size)
@@ -295,7 +297,7 @@ internal class TablistBatchCache(
         }
 
     private class CachedName(
-        val tick: Long,
+        @Volatile var tick: Long,
         val format: String,
         val supportsObjects: Boolean,
         val component: Component,
@@ -323,6 +325,11 @@ internal class TablistBatchCache(
 
     private companion object {
         const val MIN_NAME_CACHE_SIZE = 4096
+        val ALPHABETICAL_COMPARATOR = Comparator<ViewerSession> { a, b ->
+            val la = (a as? ViewerSessionImpl)?.nameLower ?: a.name.lowercase()
+            val lb = (b as? ViewerSessionImpl)?.nameLower ?: b.name.lowercase()
+            la.compareTo(lb)
+        }
     }
 }
 

@@ -5,10 +5,12 @@ import cc.fraio.placard.api.placeholder.PlaceholderValue
 import cc.fraio.placard.api.placeholder.ThreadAffinity
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
+import cc.fraio.placard.core.viewer.ViewerSessionImpl
 import cc.fraio.placard.surface.nametag.TargetPlayerState
 import org.bukkit.Bukkit
 import org.bukkit.attribute.Attribute
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -16,12 +18,13 @@ object BuiltinPlaceholders {
     fun registerAll(
         registry: PlaceholderRegistryImpl,
         snapshotLookup: (UUID) -> TargetPlayerState? = { null },
+        pingLookup: (UUID) -> Int? = { null },
     ) {
         registry.register(provider("player_name", ThreadAffinity.ANY) { viewer, _ ->
-            PlaceholderValue(viewer.name)
+            (viewer as? ViewerSessionImpl)?.namePlaceholderValue ?: PlaceholderValue(viewer.name)
         })
         registry.register(provider("player", ThreadAffinity.ANY) { viewer, _ ->
-            PlaceholderValue(viewer.name)
+            (viewer as? ViewerSessionImpl)?.namePlaceholderValue ?: PlaceholderValue(viewer.name)
         })
         registry.register(provider("player_uuid", ThreadAffinity.ANY) { viewer, _ ->
             PlaceholderValue(viewer.uuid.toString())
@@ -30,13 +33,13 @@ object BuiltinPlaceholders {
             intValue(Bukkit.getOnlinePlayers().size)
         })
         registry.register(provider("ping", ThreadAffinity.ANY) { viewer, _ ->
-            intValue(Bukkit.getPlayer(viewer.uuid)?.ping ?: 0)
+            intValue(pingLookup(viewer.uuid) ?: Bukkit.getPlayer(viewer.uuid)?.ping ?: 0)
         })
         registry.register(provider("world", ThreadAffinity.ANY) { viewer, _ ->
             val world = snapshotLookup(viewer.uuid)?.world
                 ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.world?.name
                 ?: ""
-            PlaceholderValue(world)
+            worldValue(world)
         })
         registry.register(provider("health", ThreadAffinity.ENTITY) { viewer, _ ->
             intValue(Bukkit.getPlayer(viewer.uuid)?.health?.roundToInt() ?: 0)
@@ -69,9 +72,17 @@ object BuiltinPlaceholders {
     }
 
     private val INT_VALUES = Array(1025) { PlaceholderValue(it.toString()) }
+    private val WORLD_VALUES = ConcurrentHashMap<String, PlaceholderValue>(8)
 
     private fun intValue(value: Int): PlaceholderValue =
         if (value in 0 until INT_VALUES.size) INT_VALUES[value] else PlaceholderValue(value.toString())
+
+    private fun worldValue(world: String): PlaceholderValue {
+        WORLD_VALUES[world]?.let { return it }
+        if (WORLD_VALUES.size >= 64) WORLD_VALUES.clear()
+        val created = PlaceholderValue(world)
+        return WORLD_VALUES.putIfAbsent(world, created) ?: created
+    }
 
     private fun provider(
         id: String,

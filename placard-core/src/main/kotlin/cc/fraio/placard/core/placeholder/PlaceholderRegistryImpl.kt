@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 class PlaceholderRegistryImpl : PlaceholderRegistry {
     private val providers = ConcurrentHashMap<String, PlaceholderProvider>()
     private val snapshots = ConcurrentHashMap<UUID, ConcurrentHashMap<String, PlaceholderValue>>()
+    private val activeEntityKeys = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var entityProviders: List<Pair<String, PlaceholderProvider>> = emptyList()
@@ -50,10 +51,15 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
             if (direct.affinity == ThreadAffinity.ANY) {
                 return direct.resolve(viewer, "")
             }
+            markEntityKeyActive(rawKey)
             val cached = snapshots[viewer.uuid]?.get(rawKey)
             if (cached != null) return cached
             if (isSameRegion?.invoke(viewer) == false) return null
-            return direct.resolve(viewer, "")
+            val resolved = direct.resolve(viewer, "")
+            if (resolved != null) {
+                snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }[rawKey] = resolved
+            }
+            return resolved
         }
 
         val colonIdx = rawKey.indexOf(':')
@@ -64,10 +70,18 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         if (provider.affinity == ThreadAffinity.ANY) {
             return provider.resolve(viewer, args)
         }
-        val cached = snapshots[viewer.uuid]?.get(rawKey.lowercase())
+        if (args.isEmpty()) {
+            markEntityKeyActive(id)
+        }
+        val lowerKey = rawKey.lowercase()
+        val cached = snapshots[viewer.uuid]?.get(lowerKey)
         if (cached != null) return cached
         if (isSameRegion?.invoke(viewer) == false) return null
-        return provider.resolve(viewer, args)
+        val resolved = provider.resolve(viewer, args)
+        if (resolved != null && args.isEmpty()) {
+            snapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }[lowerKey] = resolved
+        }
+        return resolved
     }
 
     fun refreshEntitySnapshots(viewer: ViewerSession) {
@@ -90,9 +104,15 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         snapshots.remove(uuid)
     }
 
+    private fun markEntityKeyActive(key: String) {
+        if (activeEntityKeys.add(key)) {
+            rebuildEntityProviders()
+        }
+    }
+
     private fun rebuildEntityProviders() {
         entityProviders = providers.entries
-            .filter { it.value.affinity == ThreadAffinity.ENTITY }
+            .filter { it.value.affinity == ThreadAffinity.ENTITY && it.key in activeEntityKeys }
             .map { it.key to it.value }
     }
 }

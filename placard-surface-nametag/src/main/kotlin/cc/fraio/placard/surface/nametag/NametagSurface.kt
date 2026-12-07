@@ -184,6 +184,16 @@ class NametagSurface(
             }
 
             if (!isDisplayMode) {
+                val teamSnap = renderCache.renderTeam(slot, config, compiled, viewer, targetUuid, tick)
+                if (entry.displayTeamSent &&
+                    !entry.hasAttached &&
+                    !entry.hideTeamSent &&
+                    entry.lastTeamPrefix === teamSnap.prefix &&
+                    entry.lastTeamSuffix === teamSnap.suffix &&
+                    entry.lastTeamCollision == config.collision
+                ) {
+                    continue
+                }
                 if (entry.hasAttached) destroyTag(viewer, entry)
                 if (entry.hideTeamSent && teams.removeHideTeam(viewer.uuid, entry)) {
                     if (viewer.capabilities.supportsNameTagDistanceAttribute) {
@@ -195,7 +205,6 @@ class NametagSurface(
                         )
                     }
                 }
-                val teamSnap = renderCache.renderTeam(slot, config, compiled, viewer, targetUuid, tick)
                 teams.updateTeamMode(viewer, target, entry, config, teamSnap.prefix, teamSnap.suffix)
                 continue
             }
@@ -254,8 +263,9 @@ class NametagSurface(
 
     override fun onEntitySpawn(viewer: UUID, entityId: Int, entityUuid: UUID) {
         if (entityUuid == viewer) return
+        val session = engine.viewers.get(viewer) ?: return
+        if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) return
         val state = viewerStates[viewer] ?: run {
-            if (engine.viewers.get(viewer) == null) return
             val created = viewerStates.computeIfAbsent(viewer) { ViewerState() }
             if (engine.viewers.get(viewer) == null) {
                 viewerStates.remove(viewer, created)
@@ -263,8 +273,26 @@ class NametagSurface(
             }
             created
         }
+        var needsPlayerThreadCleanup = false
+        synchronized(state) {
+            if (viewerStates[viewer] !== state) return
+            val existing = state.tracked[entityId]
+            if (existing == null) {
+                state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
+                state.trackedIds.add(entityId)
+                state.invalidateSnapshot()
+            } else if (!existing.hasAttached && existing.targetUuid == entityUuid) {
+                state.trackedIds.add(entityId)
+            } else {
+                needsPlayerThreadCleanup = true
+            }
+        }
+        if (!needsPlayerThreadCleanup) {
+            session.markDirty(id)
+            return
+        }
         engine.scheduler.runPlayer(viewer) {
-            val session = engine.viewers.get(viewer) ?: run {
+            val currentSession = engine.viewers.get(viewer) ?: run {
                 viewerStates.remove(viewer, state)
                 return@runPlayer
             }
@@ -273,7 +301,7 @@ class NametagSurface(
                 if (viewerStates[viewer] !== state) return@runPlayer
                 val existing = state.tracked[entityId]
                 if (existing != null) {
-                    if (existing.hasAttached) destroyTag(session, existing)
+                    if (existing.hasAttached) destroyTag(currentSession, existing)
                     if (existing.targetUuid != entityUuid) {
                         teams.removeAllForEntry(viewer, existing)
                         state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
@@ -285,7 +313,7 @@ class NametagSurface(
                 }
                 state.trackedIds.add(entityId)
             }
-            session.markDirty(id)
+            currentSession.markDirty(id)
         }
     }
 

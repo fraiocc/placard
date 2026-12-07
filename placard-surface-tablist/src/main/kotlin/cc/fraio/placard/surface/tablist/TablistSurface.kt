@@ -121,10 +121,11 @@ class TablistSurface(
 
             if (state.lastConfig !== config) {
                 state.lastConfig = config
-                state.compiledHeader = Array(config.header.size) { engine.templates.compile(config.header[it]) }
-                state.compiledFooter = Array(config.footer.size) { engine.templates.compile(config.footer[it]) }
-                state.lastHeaderLines = arrayOfNulls(config.header.size)
-                state.lastFooterLines = arrayOfNulls(config.footer.size)
+                val compiled = config.compiledHeaderFooter(engine.templates)
+                state.compiledHeader = compiled.header
+                state.compiledFooter = compiled.footer
+                state.lastHeaderLines = arrayOfNulls(compiled.header.size)
+                state.lastFooterLines = arrayOfNulls(compiled.footer.size)
                 state.lastHeader = null
                 state.lastFooter = null
             }
