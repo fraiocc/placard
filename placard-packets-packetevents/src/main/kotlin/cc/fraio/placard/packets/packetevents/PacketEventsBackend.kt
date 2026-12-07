@@ -44,7 +44,9 @@ class PacketEventsBackend(
 
     override val entities: EntityPackets = PacketEventsEntityPackets(::send)
     override val scoreboard: ScoreboardPackets = PacketEventsScoreboardPackets(::send)
-    override val tab: TabPackets = PacketEventsTabPackets(::send)
+    override val tab: TabPackets = PacketEventsTabPackets(::send) { viewer ->
+        userFor(viewer)?.clientVersion?.isNewerThanOrEquals(ClientVersion.V_1_21_2) ?: true
+    }
     override val attributes: AttributePackets = PacketEventsAttributePackets(::send)
     override val bossbars: BossBarPackets = PacketEventsBossBarPackets(::send)
 

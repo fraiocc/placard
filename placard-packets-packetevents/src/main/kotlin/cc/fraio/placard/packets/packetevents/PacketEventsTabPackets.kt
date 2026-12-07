@@ -16,6 +16,7 @@ import java.util.UUID
 
 internal class PacketEventsTabPackets(
     private val send: (UUID, PacketWrapper<*>) -> Unit,
+    private val supportsListOrder: (UUID) -> Boolean = { true },
 ) : TabPackets {
     override fun sendHeaderFooter(viewer: UUID, header: Component, footer: Component) {
         send(viewer, WrapperPlayServerPlayerListHeaderAndFooter(header, footer))
@@ -101,9 +102,10 @@ internal class PacketEventsTabPackets(
                 entry.listOrder,
             )
         }
+        val actions = if (supportsListOrder(viewer)) ADD_FAKE_ACTIONS else ADD_FAKE_ACTIONS_LEGACY
         send(
             viewer,
-            WrapperPlayServerPlayerInfoUpdate(ADD_FAKE_ACTIONS, infos),
+            WrapperPlayServerPlayerInfoUpdate(actions, infos),
         )
     }
 
@@ -142,6 +144,12 @@ internal class PacketEventsTabPackets(
             WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LATENCY,
             WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME,
             WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LIST_ORDER,
+        )
+        val ADD_FAKE_ACTIONS_LEGACY: EnumSet<WrapperPlayServerPlayerInfoUpdate.Action> = EnumSet.of(
+            WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LISTED,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LATENCY,
+            WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME,
         )
         val LISTED_ACTIONS: EnumSet<WrapperPlayServerPlayerInfoUpdate.Action> = EnumSet.of(
             WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_LISTED,
