@@ -30,20 +30,17 @@ data class TargetPlayerState(
     val gameMode: String = "SURVIVAL",
 )
 
-internal class AttachedNametag(
-    val displayEntityId: Int,
-    var lastText: Component,
-    var wasSneaking: Boolean,
-    var offsetX: Float,
-    var offsetY: Float,
-    var offsetZ: Float,
-)
-
 internal class TrackedTarget(
     val entityId: Int,
     var targetUuid: UUID,
 ) {
-    var attached: AttachedNametag? = null
+    var displayEntityId: Int = -1
+    var lastText: Component? = null
+    var wasSneaking: Boolean = false
+    var offsetX: Float = 0f
+    var offsetY: Float = 0f
+    var offsetZ: Float = 0f
+    var lastAppliedConfig: NametagConfig? = null
     var realPassengers: IntArray? = null
     var hideTeamSent: Boolean = false
     var lastHideCollision: CollisionRule? = null
@@ -53,14 +50,14 @@ internal class TrackedTarget(
     var lastTeamCollision: CollisionRule? = null
     var targetSlot: NametagRenderCache.TargetRenderSlot? = null
 
-    private var cachedHideTeam: String? = null
-    private var cachedDisplayTeam: String? = null
+    val hasAttached: Boolean
+        get() = displayEntityId != -1
 
-    fun hideTeamName(): String = cachedHideTeam
-        ?: "plcd_h_${entityId.toUInt().toString(16)}".also { cachedHideTeam = it }
+    fun hideTeamName(): String = targetSlot?.hideTeamName
+        ?: "plcd_h_${entityId.toUInt().toString(16)}"
 
-    fun displayTeamName(): String = cachedDisplayTeam
-        ?: "plcd_t_${entityId.toUInt().toString(16)}".also { cachedDisplayTeam = it }
+    fun displayTeamName(): String = targetSlot?.displayTeamName
+        ?: "plcd_t_${entityId.toUInt().toString(16)}"
 }
 
 class NametagSurface(
@@ -94,9 +91,12 @@ class NametagSurface(
         val state = viewerStates[viewer.uuid] ?: return
         synchronized(state) {
             for (entry in state.tracked.values) {
-                entry.attached?.let { tag ->
-                    entry.attached = null
-                    viewer.untrackEntity(tag.displayEntityId)
+                val displayId = entry.displayEntityId
+                if (displayId != -1) {
+                    entry.displayEntityId = -1
+                    entry.lastText = null
+                    entry.lastAppliedConfig = null
+                    viewer.untrackEntity(displayId)
                 }
             }
         }
@@ -148,10 +148,7 @@ class NametagSurface(
                 existingSlot
             } else {
                 if (engine.viewers.get(targetUuid) == null && targetLookup(targetUuid) == null) {
-                    entry.attached?.let {
-                        entry.attached = null
-                        destroyTag(viewer, entry, it)
-                    }
+                    if (entry.hasAttached) destroyTag(viewer, entry)
                     teams.removeAllForEntry(viewer.uuid, entry)
                     state.tracked.remove(entry.entityId)
                     state.trackedIds.remove(entry.entityId)
@@ -162,10 +159,7 @@ class NametagSurface(
             }
             val target = renderCache.resolveTarget(slot, targetUuid, tick)
             if (target == null) {
-                entry.attached?.let {
-                    entry.attached = null
-                    destroyTag(viewer, entry, it)
-                }
+                if (entry.hasAttached) destroyTag(viewer, entry)
                 teams.removeAllForEntry(viewer.uuid, entry)
                 state.tracked.remove(entry.entityId)
                 state.trackedIds.remove(entry.entityId)
@@ -174,10 +168,7 @@ class NametagSurface(
                 continue
             }
             if (viewerWorld != null && target.world !== viewerWorld && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
-                entry.attached?.let {
-                    entry.attached = null
-                    destroyTag(viewer, entry, it)
-                }
+                if (entry.hasAttached) destroyTag(viewer, entry)
                 teams.removeAllForEntry(viewer.uuid, entry)
                 state.tracked.remove(entry.entityId)
                 state.trackedIds.remove(entry.entityId)
@@ -185,10 +176,7 @@ class NametagSurface(
                 continue
             }
             if (target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
-                entry.attached?.let {
-                    entry.attached = null
-                    destroyTag(viewer, entry, it)
-                }
+                if (entry.hasAttached) destroyTag(viewer, entry)
                 if (entry.displayTeamSent) {
                     teams.removeDisplayTeam(viewer.uuid, entry)
                 }
@@ -196,10 +184,7 @@ class NametagSurface(
             }
 
             if (!isDisplayMode) {
-                entry.attached?.let {
-                    entry.attached = null
-                    destroyTag(viewer, entry, it)
-                }
+                if (entry.hasAttached) destroyTag(viewer, entry)
                 if (entry.hideTeamSent && teams.removeHideTeam(viewer.uuid, entry)) {
                     if (viewer.capabilities.supportsNameTagDistanceAttribute) {
                         engine.packetBackend.attributes.sendEntityAttribute(
@@ -215,25 +200,32 @@ class NametagSurface(
                 continue
             }
 
+            val rendered = renderCache.renderLines(slot, config, compiled, viewer, targetUuid, tick)
+            if (entry.displayEntityId != -1 &&
+                entry.lastAppliedConfig === config &&
+                entry.lastText === rendered &&
+                entry.wasSneaking == target.sneaking
+            ) {
+                continue
+            }
             if (entry.displayTeamSent) {
                 teams.removeDisplayTeam(viewer.uuid, entry)
             }
-            val existing = entry.attached
-            val rendered = renderCache.renderLines(slot, config, compiled, viewer, targetUuid, tick)
             teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
-            if (existing == null) {
+            if (entry.displayEntityId == -1) {
                 spawnAndAttach(viewer, target, entry, config, rendered)
             } else {
-                val styleChanged = existing.wasSneaking != target.sneaking ||
-                    existing.offsetX != config.offsetX ||
-                    existing.offsetY != config.offsetY ||
-                    existing.offsetZ != config.offsetZ
+                val styleChanged = entry.wasSneaking != target.sneaking ||
+                    entry.offsetX != config.offsetX ||
+                    entry.offsetY != config.offsetY ||
+                    entry.offsetZ != config.offsetZ
+                entry.lastAppliedConfig = config
                 if (styleChanged) {
-                    existing.lastText = rendered
-                    existing.wasSneaking = target.sneaking
-                    existing.offsetX = config.offsetX
-                    existing.offsetY = config.offsetY
-                    existing.offsetZ = config.offsetZ
+                    entry.lastText = rendered
+                    entry.wasSneaking = target.sneaking
+                    entry.offsetX = config.offsetX
+                    entry.offsetY = config.offsetY
+                    entry.offsetZ = config.offsetZ
                     val opacity: Byte = if (target.sneaking) 100 else -1
                     val meta = DisplayMetadata.textDisplay(
                         text = rendered,
@@ -244,12 +236,12 @@ class NametagSurface(
                         textOpacity = opacity,
                         seeThrough = !target.sneaking,
                     )
-                    engine.packetBackend.entities.updateMetadata(viewer.uuid, existing.displayEntityId, meta)
-                } else if (existing.lastText !== rendered && existing.lastText != rendered) {
-                    existing.lastText = rendered
+                    engine.packetBackend.entities.updateMetadata(viewer.uuid, entry.displayEntityId, meta)
+                } else if (entry.lastText !== rendered && entry.lastText != rendered) {
+                    entry.lastText = rendered
                     engine.packetBackend.entities.updateMetadata(
                         viewer.uuid,
-                        existing.displayEntityId,
+                        entry.displayEntityId,
                         DisplayMetadata.textOnly(rendered),
                     )
                 }
@@ -281,10 +273,7 @@ class NametagSurface(
                 if (viewerStates[viewer] !== state) return@runPlayer
                 val existing = state.tracked[entityId]
                 if (existing != null) {
-                    existing.attached?.let { tag ->
-                        existing.attached = null
-                        destroyTag(session, existing, tag)
-                    }
+                    if (existing.hasAttached) destroyTag(session, existing)
                     if (existing.targetUuid != entityUuid) {
                         teams.removeAllForEntry(viewer, existing)
                         state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
@@ -314,10 +303,14 @@ class NametagSurface(
                     state.trackedIds.remove(eid)
                     val entry = state.tracked.remove(eid) ?: continue
                     removedAny = true
-                    entry.attached?.let { tag ->
+                    val displayId = entry.displayEntityId
+                    if (displayId != -1) {
+                        entry.displayEntityId = -1
+                        entry.lastText = null
+                        entry.lastAppliedConfig = null
                         if (toDestroy == null) toDestroy = ArrayList(4)
-                        toDestroy.add(tag.displayEntityId)
-                        session?.untrackEntity(tag.displayEntityId)
+                        toDestroy.add(displayId)
+                        session?.untrackEntity(displayId)
                     }
                     teams.removeAllForEntry(viewer, entry)
                 }
@@ -341,16 +334,16 @@ class NametagSurface(
             synchronized(state) {
                 if (viewerStates[viewer] !== state) return@runPlayer
                 val entry = state.tracked[vehicleId] ?: return@runPlayer
-                val attached = entry.attached
-                val filtered = if (attached != null) {
-                    copy.filter { it != attached.displayEntityId }.toIntArray()
+                val displayId = entry.displayEntityId
+                val filtered = if (displayId != -1) {
+                    copy.filter { it != displayId }.toIntArray()
                 } else {
                     copy
                 }
                 entry.realPassengers = filtered
 
-                if (attached != null && !copy.contains(attached.displayEntityId)) {
-                    engine.packetBackend.entities.setPassengers(viewer, vehicleId, filtered + attached.displayEntityId)
+                if (displayId != -1 && !copy.contains(displayId)) {
+                    engine.packetBackend.entities.setPassengers(viewer, vehicleId, filtered + displayId)
                 }
             }
         }
@@ -386,7 +379,13 @@ class NametagSurface(
                 ),
             ),
         )
-        entry.attached = AttachedNametag(displayId, rendered, target.sneaking, config.offsetX, config.offsetY, config.offsetZ)
+        entry.displayEntityId = displayId
+        entry.lastText = rendered
+        entry.wasSneaking = target.sneaking
+        entry.offsetX = config.offsetX
+        entry.offsetY = config.offsetY
+        entry.offsetZ = config.offsetZ
+        entry.lastAppliedConfig = config
 
         val currentReal = entry.realPassengers
         val passengers = if (currentReal == null || currentReal.isEmpty()) {
@@ -397,9 +396,14 @@ class NametagSurface(
         engine.packetBackend.entities.setPassengers(viewer.uuid, target.entityId, passengers)
     }
 
-    private fun destroyTag(viewer: ViewerSession, entry: TrackedTarget, tag: AttachedNametag) {
-        viewer.untrackEntity(tag.displayEntityId)
-        engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(tag.displayEntityId))
+    private fun destroyTag(viewer: ViewerSession, entry: TrackedTarget) {
+        val displayId = entry.displayEntityId
+        if (displayId == -1) return
+        entry.displayEntityId = -1
+        entry.lastText = null
+        entry.lastAppliedConfig = null
+        viewer.untrackEntity(displayId)
+        engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(displayId))
         val currentReal = entry.realPassengers
         if (currentReal != null) {
             engine.packetBackend.entities.setPassengers(viewer.uuid, entry.entityId, currentReal)
@@ -409,11 +413,14 @@ class NametagSurface(
     private fun cleanupViewer(viewer: ViewerSession, state: ViewerState) {
         var ids: MutableList<Int>? = null
         for (entry in state.tracked.values) {
-            val tag = entry.attached ?: continue
-            entry.attached = null
-            viewer.untrackEntity(tag.displayEntityId)
+            val displayId = entry.displayEntityId
+            if (displayId == -1) continue
+            entry.displayEntityId = -1
+            entry.lastText = null
+            entry.lastAppliedConfig = null
+            viewer.untrackEntity(displayId)
             if (ids == null) ids = ArrayList(state.tracked.size)
-            ids.add(tag.displayEntityId)
+            ids.add(displayId)
         }
         val destroyIds = ids
         if (destroyIds != null && destroyIds.isNotEmpty()) {
@@ -423,8 +430,8 @@ class NametagSurface(
     }
 
     private class ViewerState {
-        val tracked = HashMap<Int, TrackedTarget>()
-        val trackedIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+        val tracked = HashMap<Int, TrackedTarget>(4)
+        val trackedIds: MutableSet<Int> = ConcurrentHashMap.newKeySet(4)
         private var snapshot: Array<TrackedTarget>? = null
 
         fun trackedSnapshot(): Array<TrackedTarget> {

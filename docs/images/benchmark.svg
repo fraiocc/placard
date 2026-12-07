@@ -202,7 +202,7 @@
     <text x="48" y="902" class="sans" font-size="13" font-weight="500" fill="#9CA2B3">Memory</text>
     <text x="296" y="902" class="mono" font-size="11.5" font-weight="600" fill="#e86f68" text-anchor="end">v0.5.2: OOM</text>
     <text x="48" y="948" class="sans" font-size="40" font-weight="800" fill="#F3F4F6" letter-spacing="-1.6">
-      68.5 <tspan font-size="19" font-weight="600" fill="#7f9eff" letter-spacing="0">MB</tspan>
+      41.6 <tspan font-size="19" font-weight="600" fill="#7f9eff" letter-spacing="0">MB</tspan>
     </text>
 
     <line x1="330" y1="888" x2="330" y2="954" stroke="#222228" stroke-width="1" />

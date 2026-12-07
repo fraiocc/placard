@@ -91,7 +91,7 @@ class TablistSurface(
     override fun onPlayerInfoAdded(viewer: UUID, targets: List<UUID>) {
         val state = states[viewer] ?: return
         val pending = state.pendingResync
-        val layoutActive = state.layoutState.active
+        val layoutActive = state.layoutState?.active == true
         for (target in targets) {
             if (target in TabLayoutRenderer.SLOT_UUID_SET) continue
             if (!layoutActive && engine.viewers.get(target) == null) continue
@@ -155,10 +155,14 @@ class TablistSurface(
                     state.lastBatch = null
                     clearSortTeams(viewer, state)
                 }
-                layoutRenderer.tick(viewer, config, activeLayout, state.layoutState, state.pendingResync, tick)
+                val layoutState = state.layoutState ?: TabLayoutRenderer.LayoutViewerState().also { state.layoutState = it }
+                layoutRenderer.tick(viewer, config, activeLayout, layoutState, state.pendingResync, tick)
                 return
-            } else if (state.layoutState.active) {
-                layoutRenderer.deactivate(viewer, state.layoutState, restoreListed = true)
+            } else {
+                val layoutState = state.layoutState
+                if (layoutState != null && layoutState.active) {
+                    layoutRenderer.deactivate(viewer, layoutState, restoreListed = true)
+                }
             }
 
             val supportsObjects = viewer.capabilities.supportsObjectComponents
@@ -513,7 +517,7 @@ class TablistSurface(
         state.lastBatch = null
         state.pendingResync.clear()
         clearSortTeams(viewer, state)
-        layoutRenderer.deactivate(viewer, state.layoutState, restoreListed = restoreListed)
+        state.layoutState?.let { layoutRenderer.deactivate(viewer, it, restoreListed = restoreListed) }
         removeObjectiveIfCreated(viewer, state)
     }
 
@@ -528,7 +532,7 @@ class TablistSurface(
         var lastBatch: CachedRenderedBatch? = null,
         val pendingResync: ConcurrentHashMap.KeySetView<UUID, Boolean> = ConcurrentHashMap.newKeySet(4),
         var lastSortTeams: MutableMap<UUID, String>? = null,
-        val layoutState: TabLayoutRenderer.LayoutViewerState = TabLayoutRenderer.LayoutViewerState(),
+        var layoutState: TabLayoutRenderer.LayoutViewerState? = null,
         var objectiveCreated: Boolean = false,
         var objectiveNeedsDisplayResync: Boolean = false,
         var lastObjectiveFormat: ScoreNumberFormat? = null,

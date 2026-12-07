@@ -88,10 +88,11 @@ class HologramSurface(
 
         val pos = locationProvider(viewer.uuid) ?: return
         val worldHolograms = engine.holograms.nearby(pos.world, pos.x, pos.z)
+        if (worldHolograms.isEmpty() && viewerMap.isEmpty()) return
         val registryVersion = engine.holograms.version()
         val cellKey = HologramRegistryImpl.cellKey(pos.x, pos.z)
         val tick = engine.currentTick()
-        val ctx = RenderContext(viewer, tick)
+        var ctx: RenderContext? = null
 
         for (def in worldHolograms) {
             val loc = def.location ?: continue
@@ -119,8 +120,9 @@ class HologramSurface(
                 viewerMap.remove(def.id)
                 current = null
             }
+            val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
             if (current == null) {
-                val initial = renderer.renderInitial(def, ctx)
+                val initial = renderer.renderInitial(def, renderCtx)
                 val entityId = engine.packetBackend.nextEntityId()
                 viewer.trackEntity(entityId)
                 engine.packetBackend.entities.spawnDisplay(
@@ -152,7 +154,7 @@ class HologramSurface(
                     attachClickInteraction(viewer, def.id, renderer.interactionWidth(def), renderer.interactionHeight(def))
                 }
             } else {
-                val rendered = renderer.renderLines(def, ctx, current)
+                val rendered = renderer.renderLines(def, renderCtx, current)
                 val viewDistanceChanged = current.lastViewDistance != def.viewDistance
                 if (viewDistanceChanged || (current.lastStyle !== def.style && current.lastStyle != def.style)) {
                     current.lastText = rendered
@@ -334,7 +336,7 @@ class HologramSurface(
     data class ViewerPosition(val world: String, val x: Double, val y: Double, val z: Double)
 
     private class HologramViewerState(
-        val spawned: HashMap<String, SpawnedHologram> = HashMap(4),
+        val spawned: HashMap<String, SpawnedHologram> = HashMap(2),
         var lastRegistryVersion: Long = -1L,
         var lastWorld: String = "",
         var lastCellKey: Long = Long.MIN_VALUE,

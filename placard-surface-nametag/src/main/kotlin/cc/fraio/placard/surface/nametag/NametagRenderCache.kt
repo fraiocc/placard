@@ -31,7 +31,7 @@ internal class NametagRenderCache(
         if (current != null && !current.invalidated && current.generation == currentGen) {
             return current
         }
-        val slot = slots.computeIfAbsent(targetUuid) { TargetRenderSlot(currentGen) }
+        val slot = slots.computeIfAbsent(targetUuid) { TargetRenderSlot(currentGen, entry.entityId) }
         entry.targetSlot = slot
         return slot
     }
@@ -170,7 +170,11 @@ internal class NametagRenderCache(
 
     internal class TargetRenderSlot(
         val generation: Long,
+        entityId: Int = 0,
     ) {
+        val hideTeamName: String = "plcd_h_${entityId.toUInt().toString(16)}"
+        val displayTeamName: String = "plcd_t_${entityId.toUInt().toString(16)}"
+
         @Volatile
         var invalidated: Boolean = false
 

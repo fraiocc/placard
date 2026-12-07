@@ -41,6 +41,12 @@ class BossbarSurface(
 
     fun clearCaches() {
         compiledConfigs.clear()
+        for (state in states.values) {
+            synchronized(state) {
+                state.lastConfig = null
+                state.lastCompiled = null
+            }
+        }
     }
 
     override fun tick(viewer: ViewerSession) {
@@ -60,7 +66,14 @@ class BossbarSurface(
                 return
             }
 
-            val compiledBars = compiledFor(config)
+            val compiledBars = if (state.lastConfig === config && state.lastCompiled != null) {
+                state.lastCompiled!!
+            } else {
+                compiledFor(config).also {
+                    state.lastConfig = config
+                    state.lastCompiled = it
+                }
+            }
             val ctx = RenderContext(viewer, engine.currentTick())
             val useMask = compiledBars.size <= 32
             var visibleMask = 0
@@ -246,6 +259,8 @@ class BossbarSurface(
     )
 
     private class BossbarState {
+        var lastConfig: BossbarConfig? = null
+        var lastCompiled: Array<CompiledBar>? = null
         var activeBars: LinkedHashMap<String, ActiveBarState>? = null
     }
 
