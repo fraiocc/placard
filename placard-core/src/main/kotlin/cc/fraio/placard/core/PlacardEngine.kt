@@ -106,10 +106,16 @@ class PlacardEngine(
 
     override fun currentTick(): Long = tickCounter.get()
 
-    override fun setProfileOverride(viewer: UUID, profileId: String?): Boolean {
+    override fun setProfileOverride(viewer: UUID, profileId: String?, persist: Boolean): Boolean {
         val session = viewers.get(viewer) ?: return false
         if (profileId != null && profiles.get(profileId) == null) return false
         session.profileOverride = profileId
+        if (persist) {
+            session.persistedProfileOverride = profileId
+            if (session.settingsLoaded) {
+                savePlayerSettingsAsync(session)
+            }
+        }
         scheduler.runPlayer(viewer) {
             if (viewers.get(viewer) === session) {
                 reevaluateProfile(session)
@@ -118,11 +124,27 @@ class PlacardEngine(
         return true
     }
 
-    override fun setSurfaceEnabled(viewer: UUID, surfaceId: String, enabled: Boolean): Boolean {
+    override fun setSurfaceEnabled(viewer: UUID, surfaceId: String, enabled: Boolean, persist: Boolean): Boolean {
         val session = viewers.get(viewer) ?: return false
-        session.setSurfaceEnabled(surfaceId, enabled)
+        session.setSurfaceEnabled(surfaceId, enabled, persist = persist)
         session.markDirty(surfaceId)
+        if (persist && session.settingsLoaded) {
+            savePlayerSettingsAsync(session)
+        }
         return true
+    }
+
+    private fun savePlayerSettingsAsync(session: ViewerSessionImpl) {
+        playerStorage.save(
+            PlayerSettings(
+                uuid = session.uuid,
+                profileOverride = session.persistedProfileOverride,
+                disabledSurfaces = session.persistedDisabledSurfacesSnapshot(),
+            ),
+        ).exceptionally { err ->
+            logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
+            null
+        }
     }
 
     override fun refreshViewer(viewer: UUID) {
@@ -246,8 +268,9 @@ class PlacardEngine(
                 scheduler.runPlayer(uuid) {
                     if (viewers.get(uuid) !== session) return@runPlayer
                     session.profileOverride = settings.profileOverride
+                    session.persistedProfileOverride = settings.profileOverride
                     for (surfaceId in settings.disabledSurfaces) {
-                        session.setSurfaceEnabled(surfaceId, false)
+                        session.setSurfaceEnabled(surfaceId, false, persist = true)
                     }
                     session.settingsLoaded = true
                     reevaluateProfile(session)
@@ -281,8 +304,8 @@ class PlacardEngine(
         return playerStorage.save(
             PlayerSettings(
                 uuid = uuid,
-                profileOverride = session.profileOverride,
-                disabledSurfaces = session.disabledSurfacesSnapshot(),
+                profileOverride = session.persistedProfileOverride,
+                disabledSurfaces = session.persistedDisabledSurfacesSnapshot(),
             ),
         )
     }
@@ -327,8 +350,8 @@ class PlacardEngine(
                 playerStorage.saveSync(
                     PlayerSettings(
                         uuid = viewer.uuid,
-                        profileOverride = session.profileOverride,
-                        disabledSurfaces = session.disabledSurfacesSnapshot(),
+                        profileOverride = session.persistedProfileOverride,
+                        disabledSurfaces = session.persistedDisabledSurfacesSnapshot(),
                     ),
                 )
             }.onFailure { err ->

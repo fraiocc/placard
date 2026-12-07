@@ -24,15 +24,25 @@ Add `placard-api` as `compileOnly` (Placard provides the runtime at startup):
 
 ### Gradle (Kotlin DSL)
 ```kotlin
+repositories {
+    maven("https://jitpack.io") // or your configured Maven repo
+}
+
 dependencies {
-    compileOnly("cc.fraio:placard-api:0.9.6")
+    compileOnly("com.github.fraiocc.placard:placard-api:0.9.6")
+    // Or if published to Maven / GitHub Packages:
+    // compileOnly("cc.fraio:placard-api:0.9.6")
 }
 ```
 
 ### Gradle (Groovy)
 ```groovy
+repositories {
+    maven { url 'https://jitpack.io' }
+}
+
 dependencies {
-    compileOnly 'cc.fraio:placard-api:0.9.6'
+    compileOnly 'com.github.fraiocc.placard:placard-api:0.9.6'
 }
 ```
 
@@ -87,11 +97,15 @@ val session = placard.viewers.get(player.uniqueId) ?: return
 val supportsHeads = session.capabilities.supportsObjectComponents
 val supportsDisplay = session.capabilities.supportsDisplayEntities
 
-// Force a specific profile during a match, then clear it afterward
+// Force a specific profile during a match (session-only by default: persist = false)
+// If the player disconnects mid-match, their saved database profile is untouched.
 placard.setProfileOverride(player.uniqueId, "arena_pvp")
 placard.setProfileOverride(player.uniqueId, null) // restore automatic condition selection
 
-// Toggle a surface per-player at runtime (e.g., hide sidebar in a cinematic)
+// Pass persist = true to also save the override to SQLite
+placard.setProfileOverride(player.uniqueId, "vip", persist = true)
+
+// Toggle a surface per-player at runtime (persist = false by default)
 placard.setSurfaceEnabled(player.uniqueId, "sidebar", false)
 placard.setSurfaceEnabled(player.uniqueId, "sidebar", true)
 

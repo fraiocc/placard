@@ -87,6 +87,7 @@ class PlacardCommands(
                         val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                         if (targetId.equals("reset", ignoreCase = true)) {
                             session.profileOverride = null
+                            session.persistedProfileOverride = null
                             engine.reevaluateProfile(session)
                             messages.send(player, "profile.cleared")
                         } else if (engine.profiles.get(targetId) == null) {
@@ -94,11 +95,12 @@ class PlacardCommands(
                             return@executes Command.SINGLE_SUCCESS
                         } else {
                             session.profileOverride = targetId
+                            session.persistedProfileOverride = targetId
                             engine.reevaluateProfile(session)
                             messages.send(player, "profile.switched", "id" to targetId)
                         }
                         engine.playerStorage.save(
-                            PlayerSettings(session.uuid, session.profileOverride, session.disabledSurfacesSnapshot()),
+                            PlayerSettings(session.uuid, session.persistedProfileOverride, session.persistedDisabledSurfacesSnapshot()),
                         ).exceptionally { err ->
                             engine.logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
                             null
@@ -128,10 +130,10 @@ class PlacardCommands(
                         }
                         val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                         val next = !session.isSurfaceEnabled(surfaceId)
-                        session.setSurfaceEnabled(surfaceId, next)
+                        session.setSurfaceEnabled(surfaceId, next, persist = true)
                         session.markDirty(surfaceId)
                         engine.playerStorage.save(
-                            PlayerSettings(session.uuid, session.profileOverride, session.disabledSurfacesSnapshot()),
+                            PlayerSettings(session.uuid, session.persistedProfileOverride, session.persistedDisabledSurfacesSnapshot()),
                         ).exceptionally { err ->
                             engine.logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
                             null

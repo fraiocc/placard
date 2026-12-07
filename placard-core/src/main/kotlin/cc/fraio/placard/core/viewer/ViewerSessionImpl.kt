@@ -23,13 +23,20 @@ class ViewerSessionImpl(
     override var profileOverride: String? = null
 
     @Volatile
+    var persistedProfileOverride: String? = null
+
+    @Volatile
     var settingsLoaded: Boolean = false
 
     private val disabledBits = AtomicInteger(0)
+    private val persistedDisabledBits = AtomicInteger(0)
     private val dirtyBits = AtomicInteger(0)
 
     @Volatile
     private var extraDisabled: MutableSet<String>? = null
+
+    @Volatile
+    private var persistedExtraDisabled: MutableSet<String>? = null
 
     @Volatile
     private var extraDirty: MutableSet<String>? = null
@@ -44,27 +51,40 @@ class ViewerSessionImpl(
         return extraDisabled?.contains(surfaceId) != true
     }
 
-    fun setSurfaceEnabled(surfaceId: String, enabled: Boolean) {
+    fun setSurfaceEnabled(surfaceId: String, enabled: Boolean, persist: Boolean = false) {
+        updateSurfaceBits(surfaceId, enabled, disabledBits, isPersisted = false)
+        if (persist) {
+            updateSurfaceBits(surfaceId, enabled, persistedDisabledBits, isPersisted = true)
+        }
+    }
+
+    private fun updateSurfaceBits(surfaceId: String, enabled: Boolean, bits: AtomicInteger, isPersisted: Boolean) {
         val bit = surfaceBit(surfaceId)
         if (bit != 0) {
             if (enabled) {
-                disabledBits.getAndUpdate { it and bit.inv() }
+                bits.getAndUpdate { it and bit.inv() }
             } else {
-                disabledBits.getAndUpdate { it or bit }
+                bits.getAndUpdate { it or bit }
             }
             return
         }
         if (enabled) {
-            extraDisabled?.remove(surfaceId)
+            if (isPersisted) persistedExtraDisabled?.remove(surfaceId) else extraDisabled?.remove(surfaceId)
         } else {
-            val set = extraDisabled ?: ConcurrentHashMap.newKeySet<String>().also { extraDisabled = it }
+            val set = if (isPersisted) {
+                persistedExtraDisabled ?: ConcurrentHashMap.newKeySet<String>().also { persistedExtraDisabled = it }
+            } else {
+                extraDisabled ?: ConcurrentHashMap.newKeySet<String>().also { extraDisabled = it }
+            }
             set.add(surfaceId)
         }
     }
 
-    fun disabledSurfacesSnapshot(): Set<String> {
-        val bits = disabledBits.get()
-        val extra = extraDisabled
+    fun disabledSurfacesSnapshot(): Set<String> = snapshotDisabled(disabledBits.get(), extraDisabled)
+
+    fun persistedDisabledSurfacesSnapshot(): Set<String> = snapshotDisabled(persistedDisabledBits.get(), persistedExtraDisabled)
+
+    private fun snapshotDisabled(bits: Int, extra: MutableSet<String>?): Set<String> {
         if (bits == 0 && (extra == null || extra.isEmpty())) return emptySet()
         val result = HashSet<String>(4)
         for (i in BUILTIN_SURFACES.indices) {

@@ -29,15 +29,17 @@ interface Placard {
 
     /**
      * Forces a specific profile ID for [viewer], or passes `null` to restore automatic condition-based selection.
+     * When [persist] is `false` (default), the override is session-only and will not overwrite the player's saved database setting.
      * Returns `false` if [viewer] is not online or [profileId] does not exist.
      */
-    fun setProfileOverride(viewer: UUID, profileId: String?): Boolean
+    fun setProfileOverride(viewer: UUID, profileId: String?, persist: Boolean = false): Boolean
 
     /**
      * Enables or disables a surface (e.g. `"sidebar"`, `"tablist"`, `"bossbar"`) for [viewer] at runtime.
+     * When [persist] is `false` (default), the change is session-only and will not overwrite the player's saved database setting.
      * Returns `false` if [viewer] is not online.
      */
-    fun setSurfaceEnabled(viewer: UUID, surfaceId: String, enabled: Boolean): Boolean
+    fun setSurfaceEnabled(viewer: UUID, surfaceId: String, enabled: Boolean, persist: Boolean = false): Boolean
 
     /**
      * Re-evaluates [viewer]'s active profile and marks all registered surfaces dirty.
