@@ -2,6 +2,17 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.1.0]
+
+### Added
+- **Native LuckPerms integration** (`LuckPermsHook`): cached per-player rank snapshots, built-in placeholders (`<ph:group>`, `<ph:primary_group>`, `<ph:prefix>`, `<ph:suffix>`, `<ph:group_weight>`, `<ph:meta:<key>>`), and instant `UserDataRecalculateEvent` / `GroupDataRecalculateEvent` profile re-evaluation and dirty marking.
+- **Per-group condition system & group-weight sorting**: new built-in conditions `group:<names>`, `in_group:<names>`, `weight:<op|range>`, and `meta:<key>[=<value>]` (with automatic Bukkit `group.<name>` permission fallback when LuckPerms is absent), plus `TabSortMode.GROUP_WEIGHT`.
+- **TAB layout & converter parity**: added `remaining-players-text`, `view-condition`, and `empty-slot-ping-value` aliases to `TabLayoutConfig`, mapped TAB `GROUPS:` sorting to `GROUP_WEIGHT`, and upgraded `/placard import tab` to generate dedicated per-group profiles (`imported_tab_<group>.yml`) from `groups.yml`.
+- **Server List MOTD system** (`motd.yml`, disabled by default): weighted random multi-entry MOTDs, 1.21.9+ / 26.x native atlas sprite support (`<icon:...>` & `<sprite:atlas:sprite>`) with automatic pre-1.21.9 and player-head fallback, pixel-accurate `<center>` alignment, vanilla-safe hover player list, custom top-right version text (`force-show`), `hide-players`, `just-x-more`, cached 64×64 PNG icons (`motd-icons/`), and `/placard maintenance [on|off|toggle]`.
+
+### Fixed
+- Defaulted sprite and player head object components to `NamedTextColor.WHITE` in both in-game surfaces and MOTD so surrounding text colors never tint icons.
+
 ## [1.0.1]
 
 ### Performance

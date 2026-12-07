@@ -29,7 +29,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.fraiocc.placard:placard-api:v1.0.1")
+    compileOnly("com.github.fraiocc.placard:placard-api:v1.1.0")
 }
 ```
 
@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'com.github.fraiocc.placard:placard-api:v1.0.1'
+    compileOnly 'com.github.fraiocc.placard:placard-api:v1.1.0'
 }
 ```
 
