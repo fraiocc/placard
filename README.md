@@ -114,9 +114,21 @@ dependencies {
 ### Kotlin DSL
 
 ```kotlin
+import cc.fraio.placard.api.PlacardProvider
 import cc.fraio.placard.api.dsl.placard
+import cc.fraio.placard.api.placeholder.PlaceholderValue
 
-placard(placardInstance) {
+val placard = PlacardProvider.get()
+
+placard(placard) {
+    placeholder("elo") { viewer, _ -> PlaceholderValue(getElo(viewer.uuid).toString()) }
+
+    hologram("arena_lobby") {
+        location("world", 0.5, 66.0, 0.5)
+        lines("<gold><bold>ARENA</bold></gold>", "<gray>Your ELO: <white><ph:elo></white>")
+        clickAction("[command] join arena")
+    }
+
     profile("vip") {
         priority = 10
         condition = permission("group.vip") and world("lobby")
