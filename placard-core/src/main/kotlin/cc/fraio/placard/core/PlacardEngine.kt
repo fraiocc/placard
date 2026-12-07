@@ -220,6 +220,7 @@ class PlacardEngine(
         templates.legacyAmpersandSupport = loaded.main.legacyAmpersandSupport
         templates.headLoadingFallback = loaded.main.headLoadingFallback
         templates.clearCache()
+        placeholders.clearActiveEntityKeys()
 
         icons.replaceAll(loaded.icons)
         animations.replaceAll(loaded.animations)
@@ -360,6 +361,7 @@ class PlacardEngine(
         }
         modules.disableAll()
         templates.clearCache()
+        placeholders.clearActiveEntityKeys()
         playerStorage.close()
     }
 }

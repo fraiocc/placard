@@ -7,6 +7,7 @@ import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.ScoreNumberFormat
 import cc.fraio.placard.core.text.plainText
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -232,12 +233,28 @@ internal class TabObjectiveBatchCache(
         return true
     }
 
+    @Volatile
+    private var lastScore: ParsedScore? = null
+
     private fun parseScore(component: Component): Int {
-        val plain = component.plainText().trim()
-        val parsed = plain.replace(',', '.').toDoubleOrNull()
-        if (parsed == null || !parsed.isFinite()) return 0
-        return parsed.roundToInt()
+        val prev = lastScore
+        if (prev != null && prev.component === component) return prev.score
+        val plain = if (component is TextComponent && component.children().isEmpty()) {
+            component.content()
+        } else {
+            component.plainText()
+        }
+        val trimmed = plain.trim()
+        val result = trimmed.toIntOrNull() ?: run {
+            val normalized = if (trimmed.indexOf(',') >= 0) trimmed.replace(',', '.') else trimmed
+            val parsed = normalized.toDoubleOrNull()
+            if (parsed == null || !parsed.isFinite()) 0 else parsed.roundToInt()
+        }
+        lastScore = ParsedScore(component, result)
+        return result
     }
+
+    private class ParsedScore(val component: Component, val score: Int)
 
     private data class BatchKey(
         val valueSpec: String,

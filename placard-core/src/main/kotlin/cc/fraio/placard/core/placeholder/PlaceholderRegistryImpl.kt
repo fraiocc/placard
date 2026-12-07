@@ -104,6 +104,11 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         snapshots.remove(uuid)
     }
 
+    fun clearActiveEntityKeys() {
+        activeEntityKeys.clear()
+        rebuildEntityProviders()
+    }
+
     private fun markEntityKeyActive(key: String) {
         if (activeEntityKeys.add(key)) {
             rebuildEntityProviders()

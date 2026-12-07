@@ -4,7 +4,6 @@ import cc.fraio.placard.api.ReloadResult
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.converter.ConverterRegistry
-import cc.fraio.placard.core.storage.PlayerSettings
 import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
@@ -86,24 +85,14 @@ class PlacardCommands(
                         val targetId = StringArgumentType.getString(ctx, "profile")
                         val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                         if (targetId.equals("reset", ignoreCase = true)) {
-                            session.profileOverride = null
-                            session.persistedProfileOverride = null
-                            engine.reevaluateProfile(session)
+                            engine.setProfileOverride(player.uniqueId, null, persist = true)
                             messages.send(player, "profile.cleared")
                         } else if (engine.profiles.get(targetId) == null) {
                             messages.send(player, "profile.unknown", "id" to targetId)
                             return@executes Command.SINGLE_SUCCESS
                         } else {
-                            session.profileOverride = targetId
-                            session.persistedProfileOverride = targetId
-                            engine.reevaluateProfile(session)
+                            engine.setProfileOverride(player.uniqueId, targetId, persist = true)
                             messages.send(player, "profile.switched", "id" to targetId)
-                        }
-                        engine.playerStorage.save(
-                            PlayerSettings(session.uuid, session.persistedProfileOverride, session.persistedDisabledSurfacesSnapshot()),
-                        ).exceptionally { err ->
-                            engine.logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
-                            null
                         }
                         Command.SINGLE_SUCCESS
                     },
@@ -130,14 +119,7 @@ class PlacardCommands(
                         }
                         val session = engine.viewers.get(player.uniqueId) ?: return@executes Command.SINGLE_SUCCESS
                         val next = !session.isSurfaceEnabled(surfaceId)
-                        session.setSurfaceEnabled(surfaceId, next, persist = true)
-                        session.markDirty(surfaceId)
-                        engine.playerStorage.save(
-                            PlayerSettings(session.uuid, session.persistedProfileOverride, session.persistedDisabledSurfacesSnapshot()),
-                        ).exceptionally { err ->
-                            engine.logger.log(Level.WARNING, "Failed to save player settings for ${session.uuid}", err)
-                            null
-                        }
+                        engine.setSurfaceEnabled(player.uniqueId, surfaceId, next, persist = true)
                         val state = messages.get(if (next) "state.enabled" else "state.disabled")
                         messages.send(player, "toggle.changed", "surface" to surfaceId, "state" to state)
                         Command.SINGLE_SUCCESS

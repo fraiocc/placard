@@ -12,6 +12,7 @@ import cc.fraio.placard.core.packet.BossBarOverlay
 import cc.fraio.placard.core.packet.BossBarSpec
 import cc.fraio.placard.core.text.plainText
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -101,7 +102,7 @@ class BossbarSurface(
                     ?: if (existing != null && progressComp != null && existing.lastProgressComp === progressComp) {
                         existing.lastProgress
                     } else if (progressComp != null) {
-                        parseProgress(progressComp.plainText().trim())
+                        parseProgress(fastPlainText(progressComp).trim())
                     } else {
                         1f
                     }
@@ -111,7 +112,7 @@ class BossbarSurface(
                     ?: if (existing != null && colorComp != null && existing.lastColorComp === colorComp) {
                         existing.lastColor
                     } else if (colorComp != null) {
-                        COLOR_MAP[colorComp.plainText().trim().uppercase()] ?: BossBarColor.PURPLE
+                        COLOR_MAP[fastPlainText(colorComp).trim().uppercase()] ?: BossBarColor.PURPLE
                     } else {
                         BossBarColor.PURPLE
                     }
@@ -121,7 +122,7 @@ class BossbarSurface(
                     ?: if (existing != null && overlayComp != null && existing.lastOverlayComp === overlayComp) {
                         existing.lastOverlay
                     } else if (overlayComp != null) {
-                        OVERLAY_MAP[overlayComp.plainText().trim().uppercase()] ?: BossBarOverlay.PROGRESS
+                        OVERLAY_MAP[fastPlainText(overlayComp).trim().uppercase()] ?: BossBarOverlay.PROGRESS
                     } else {
                         BossBarOverlay.PROGRESS
                     }
@@ -201,6 +202,13 @@ class BossbarSurface(
         val created = Array(config.bars.size) { compileBar(config.bars[it]) }
         return compiledConfigs.putIfAbsent(config, created) ?: created
     }
+
+    private fun fastPlainText(component: Component): String =
+        if (component is TextComponent && component.children().isEmpty()) {
+            component.content()
+        } else {
+            component.plainText()
+        }
 
     private fun removeAll(viewer: UUID, state: BossbarState) {
         val activeBars = state.activeBars ?: return

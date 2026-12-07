@@ -2,6 +2,18 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.0.1]
+
+### Performance
+- Skipped idle player-timer ticks when no surface is due and no dirty flags are set, and guarded `ViewerSessionImpl.consumeDirty` against unnecessary atomic CAS writes.
+- Sent Placard's own packets via `User.sendPacketSilently` and added fast `packetType` pre-checks in `PacketEventsBackend` hooks to avoid self-reentry and per-packet overhead.
+- Polled `ThreadAffinity.ENTITY` placeholders lazily (only after first use, reset on `/placard reload`), cached `player_name`/`world` placeholder values, and read `ping` from player snapshots.
+- Eliminated per-spawn `scheduler.runPlayer` scheduling on new `NametagSurface.onEntitySpawn` targets, added reference-equality fast-paths in `TEAM` mode, removed `Pair` allocations in alphabetical tablist sorting, shared compiled header/footer templates on `TablistConfig`, and added fast `TextComponent` score/plain-text parsing in `BelownameBatchCache`, `TabObjectiveBatchCache`, and `BossbarSurface`.
+
+### Fixed
+- Routed `/placard profile` and `/placard toggle` through `PlacardEngine.setProfileOverride` / `setSurfaceEnabled` so command-triggered saves share the early-join `settingsLoaded` race guard.
+- Cleared active entity placeholder tracking on `/placard reload` so removed placeholders stop being polled immediately.
+
 ## [1.0.0]
 
 ### Added
