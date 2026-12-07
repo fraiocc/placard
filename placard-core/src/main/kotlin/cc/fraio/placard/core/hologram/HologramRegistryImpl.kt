@@ -100,6 +100,7 @@ class HologramRegistryImpl : HologramRegistry {
             private const val FLAT_THRESHOLD = 16
             private const val MAX_GRID_RADIUS = 256.0
             private const val HYSTERESIS_PADDING = 8.0
+            private const val MAX_CELL_SPAN = 16
 
             fun build(list: List<HologramDefinition>): WorldHologramGrid {
                 if (list.size <= FLAT_THRESHOLD) {
@@ -109,6 +110,9 @@ class HologramRegistryImpl : HologramRegistry {
                 val fallback = mutableListOf<HologramDefinition>()
                 for (def in list) {
                     val loc = def.location ?: continue
+                    if (!loc.x.isFinite() || !loc.z.isFinite() || !def.viewDistance.isFinite() || def.viewDistance <= 0.0) {
+                        continue
+                    }
                     val radius = def.viewDistance + HYSTERESIS_PADDING
                     if (radius > MAX_GRID_RADIUS) {
                         fallback.add(def)
@@ -118,6 +122,10 @@ class HologramRegistryImpl : HologramRegistry {
                     val maxCx = floor(loc.x + radius).toInt() shr CELL_SHIFT
                     val minCz = floor(loc.z - radius).toInt() shr CELL_SHIFT
                     val maxCz = floor(loc.z + radius).toInt() shr CELL_SHIFT
+                    if (minCx > maxCx || minCz > maxCz || (maxCx - minCx) > MAX_CELL_SPAN || (maxCz - minCz) > MAX_CELL_SPAN) {
+                        fallback.add(def)
+                        continue
+                    }
                     for (cx in minCx..maxCx) {
                         for (cz in minCz..maxCz) {
                             cells.computeIfAbsent(packCell(cx, cz)) { mutableListOf() }.add(def)
