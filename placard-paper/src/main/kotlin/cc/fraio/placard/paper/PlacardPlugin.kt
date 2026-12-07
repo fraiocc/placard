@@ -162,6 +162,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     @EventHandler
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
+        packetBackend.evictUser(player.uniqueId)
         updateChecker?.notifyIfOutdated(player)
         capturePlayerSnapshot(player)
         val caps = packetBackend.buildCapabilities(player.uniqueId)

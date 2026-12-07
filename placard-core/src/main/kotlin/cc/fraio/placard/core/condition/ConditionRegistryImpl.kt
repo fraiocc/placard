@@ -307,18 +307,17 @@ class ConditionRegistryImpl(
     private class BoundedCharSequence(
         private val delegate: CharSequence,
         private val maxOps: Int,
+        private val ops: IntArray = IntArray(1),
     ) : CharSequence {
-        private var ops = 0
-
         override val length: Int get() = delegate.length
 
         override fun get(index: Int): Char {
-            if (++ops > maxOps) throw RegexStepLimitExceeded()
+            if (++ops[0] > maxOps) throw RegexStepLimitExceeded()
             return delegate[index]
         }
 
         override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
-            BoundedCharSequence(delegate.subSequence(startIndex, endIndex), (maxOps - ops).coerceAtLeast(0))
+            BoundedCharSequence(delegate.subSequence(startIndex, endIndex), maxOps, ops)
 
         override fun toString(): String = delegate.toString()
     }
