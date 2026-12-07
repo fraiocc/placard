@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to Placard are documented in this file.
+
+## [Unreleased]
+
+### Added
+- `PlacardProvider` static entry point (`get()`, `getOrNull()`, `isLoaded()`) alongside Bukkit `ServicesManager`.
+- `TemplateCompiler` exposed on `Placard.templates`, `Placard.currentTick()`, and runtime viewer controls (`setProfileOverride`, `setSurfaceEnabled`, `refreshViewer`) with ephemeral (`persist = false`) vs persistent (`persist = true`) separation.
+- Full Kotlin DSL builders in `placard-api` (`hologram`, `spriteIcon`, `headIcon`, `animation`, `placeholder`, `condition`, `action`, `profile`).
+- `ConditionRegistry.parse(expression)` and `unregister` / `all` methods across all API registries.
+- `Surface.onViewerRespawn(viewer)` lifecycle hook for re-spawning client-wiped entities after `PlayerRespawnEvent`.
+- `maven-publish` sources JAR + POM metadata on `placard-api` and GitHub Actions CI workflow.
+- Comprehensive Developer API & Wiki guide in `docs/api-guide.md`.
+
+### Fixed
+- **Respawn**: Same-world `PlayerRespawnEvent` now cleanly re-spawns client-wiped holograms and nametag displays.
+- **Nametag**: Captured join-window `SPAWN_ENTITY` packets during async SQLite load, pruned cross-world ghost nametags on dimension switch, cleaned up respawned/reused entity IDs, and eliminated the `NametagRenderCache` quit memory leak.
+- **Hologram**: Set `TextDisplay` `viewRange` metadata for holograms with `view-distance > 64`, fixed click interaction hitbox resizing on scale/line edits, and guarded the spatial grid against non-finite coordinates and cell span overflow.
+- **Tablist**: Prevented `< 1.21.2` legacy sort teams from clobbering `NametagTeams`, omitted `UPDATE_LIST_ORDER` on pre-1.21.2 clients in `addFakeEntries`, bounded `pendingResync`, and ignored non-viewer NPCs in normal mode.
+- **Belowname & Security**: Reset `buildingBatch` on async scheduling failure, shared ReDoS step budget across `BoundedCharSequence.subSequence`, and evicted stale PacketEvents `User` entries on join.
+
+## [0.9.6]
+
+### Fixed
+- Guarded early-quit `PlayerSettings` save against overwriting database values before async load completes and isolated surface lifecycle hooks.
+- Deleted `.yaml` hologram files alongside `.yml`, sanitized YAML hologram style values, and sorted profile/hologram file loads deterministically.
+- Bounded `PlaceholderApiHook` caches and reused legacy-colored PAPI values without per-tick re-escaping.
+- Fixed `/placard hologram <id> style background default`, legacy tablist sort-team swap collisions, custom tab layout `PLACEHOLDER` sorting, and `ConverterYaml.uniqueTargetPath` truncation loop.
+
+## [0.9.5]
+
+### Fixed
+- Added recursion depth caps to animation resolution (`MAX_ANIM_DEPTH = 4`) and conditional template parsing (`MAX_SEGMENT_DEPTH = 16`).
+- Synchronized atomic `PlacardEngine.reload()`, added per-board/per-bar `enabled: false` support, and optimized `SidebarSurface`, `BossbarSurface`, and `BelownameBatchCache`.
+
+## [0.9.4]
+
+### Security
+- Added per-viewer hologram click cooldown (250 ms), command placeholder sanitization and control-character rejection, ReDoS step cap (4,096 steps) on regex conditions, and `/placard preview` input length cap (512 chars).
+
+## [0.9.0] – [0.9.3]
+
+### Added
+- Tablist `playerlist-objective` (slot `0`, `INTEGER` / `HEARTS`, `fancy-value`, `O(N)` batching).
+- Tablist custom multi-layout grids (`COLUMNS` / `ROWS`, fixed slots, skins, dynamic player groups, `overflow-text`, `UPDATE_LISTED` hiding/restoring).
+- Live-server optimizations: PacketEvents `User` cache, per-tick PAPI memoization, zero-allocation `player.x/y/z` snapshots, and SQLite WAL `synchronous=NORMAL`.
