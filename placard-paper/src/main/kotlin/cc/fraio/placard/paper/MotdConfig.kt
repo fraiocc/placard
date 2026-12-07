@@ -172,8 +172,21 @@ data class MotdConfig(
 
             entries:
               - weight: 1
-                line1: "<center><icon:coin> <gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient> <icon:coin></center>"
-                line2: "<center><gray>Modern Paper & Folia Server <dark_gray>•</dark_gray> <white><ph:online></white> online</gray></center>"
+                line1: "<center><icon:coin> <gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient> <sprite:minecraft:items:item/diamond></center>"
+                line2: "<center><gray>1.21.9+ Native Sprite MOTD <dark_gray>•</dark_gray> <white><ph:online></white> online</gray></center>"
+              - weight: 1
+                line1: "<center><gold><bold>PLACARD SERVER</bold></gold></center>"
+                line2: "<center><gray>Modern Paper & Folia <dark_gray>•</dark_gray> <green><ph:tps> TPS</green></gray></center>"
+              - weight: 1
+                line1: "<center><#ff9e64><bold>WEEKEND EVENT</bold></#ff9e64> <yellow>2x XP</yellow></center>"
+                line2: "<center><gray>Join now and play with <white><ph:online></white> players!</gray></center>"
+                hover:
+                  - "<gold><bold>Weekend Event</bold></gold>"
+                  - "<yellow>2x XP active right now!"
+                version:
+                  enabled: true
+                  text: "<gold>EVENT 2x XP</gold>"
+                  force-show: false
 
             maintenance-motd:
               line1: "<center><red><bold>MAINTENANCE MODE</bold></red></center>"

@@ -7,13 +7,15 @@ import com.destroystokyo.paper.event.server.PaperServerListPingEvent
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
+import net.kyori.adventure.text.ObjectComponent
+import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.Tag
 import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.`object`.ObjectContents
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -33,8 +35,10 @@ class MotdManager(
     private val logger: Logger,
 ) : Listener {
     private val miniMessage = MiniMessage.miniMessage()
-    private val legacySection = LegacyComponentSerializer.legacySection()
-    private val plainSerializer = PlainTextComponentSerializer.plainText()
+    // Vanilla server list hover sample & version strings only render 16 legacy colors, not Spigot §x hex sequences.
+    private val legacySection = LegacyComponentSerializer.builder()
+        .character('§')
+        .build()
 
     @Volatile
     var config: MotdConfig = MotdConfig()
@@ -256,12 +260,19 @@ class MotdManager(
 
     private fun resolveInlineSprite(args: ArgumentQueue, ctx: MotdPingContext): Tag {
         if (!args.hasNext()) return Tag.selfClosingInserting(Component.empty())
-        val first = args.pop().value()
-        val second = if (args.hasNext()) args.pop().value() else null
+        val parts = ArrayList<String>(4)
+        while (args.hasNext()) {
+            parts.add(args.pop().value())
+        }
         if (!ctx.supportsSprites) {
             return Tag.selfClosingInserting(Component.empty())
         }
-        val (atlasRaw, spriteRaw) = if (second != null) first to second else "minecraft:blocks" to first
+        val (atlasRaw, spriteRaw) = when (parts.size) {
+            1 -> "minecraft:blocks" to parts[0]
+            2 -> parts[0] to parts[1]
+            3 -> "${parts[0]}:${parts[1]}" to parts[2]
+            else -> "${parts[0]}:${parts[1]}" to "${parts[2]}:${parts[3]}"
+        }
         val atlasKey = parseKeyOrNull(atlasRaw) ?: return Tag.selfClosingInserting(Component.empty())
         val spriteKey = parseKeyOrNull(spriteRaw) ?: return Tag.selfClosingInserting(Component.empty())
         return Tag.selfClosingInserting(Component.`object`(ObjectContents.sprite(atlasKey, spriteKey)))
@@ -277,15 +288,37 @@ class MotdManager(
     }
 
     private fun computeCenterSpaces(component: Component): Int {
-        val plain = plainSerializer.serialize(component)
-        if (plain.isEmpty()) return 0
-        var pixelWidth = 0
-        for (ch in plain) {
-            pixelWidth += charWidth(ch) + 1
-        }
+        val pixelWidth = computePixelWidth(component, inheritedBold = false)
+        if (pixelWidth <= 0) return 0
         val remaining = MOTD_PIXEL_WIDTH - pixelWidth
         if (remaining <= 0) return 0
         return (remaining / 2.0 / SPACE_WIDTH).roundToInt().coerceAtLeast(0)
+    }
+
+    private fun computePixelWidth(component: Component, inheritedBold: Boolean): Int {
+        val boldState = component.decoration(TextDecoration.BOLD)
+        val bold = when (boldState) {
+            TextDecoration.State.TRUE -> true
+            TextDecoration.State.FALSE -> false
+            TextDecoration.State.NOT_SET -> inheritedBold
+        }
+        var width = when (component) {
+            is TextComponent -> {
+                var w = 0
+                val text = component.content()
+                for (i in text.indices) {
+                    val ch = text[i]
+                    w += charWidth(ch) + 1 + if (bold && ch != ' ') 1 else 0
+                }
+                w
+            }
+            is ObjectComponent -> 9
+            else -> 0
+        }
+        for (child in component.children()) {
+            width += computePixelWidth(child, bold)
+        }
+        return width
     }
 
     private fun charWidth(ch: Char): Int = when (ch) {
