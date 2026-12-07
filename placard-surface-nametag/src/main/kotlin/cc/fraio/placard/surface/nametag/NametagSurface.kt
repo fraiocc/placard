@@ -173,7 +173,7 @@ class NametagSurface(
                 removedCrossWorld = true
                 continue
             }
-            if (viewerWorld != null && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
+            if (viewerWorld != null && target.world !== viewerWorld && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
                 entry.attached?.let {
                     entry.attached = null
                     destroyTag(viewer, entry, it)
