@@ -1,4 +1,4 @@
-config-version: 2
+config-version: 3
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Only players can run this command.</error>"
 state:
@@ -28,6 +28,8 @@ dump:
   counts: "<dark_gray>  -</dark_gray> <gray>Viewers:</gray> <primary><viewers></primary> <dark_gray>|</dark_gray> <gray>Profiles:</gray> <primary><profiles></primary> <dark_gray>|</dark_gray> <gray>Holograms:</gray> <primary><holograms></primary> <dark_gray>|</dark_gray> <gray>Icons:</gray> <primary><icons></primary>"
 debug:
   changed: "<prefix> <gray>Debug mode <state>. <dark_gray>(Set debug in config.yml to persist)</dark_gray></gray>"
+maintenance:
+  changed: "<prefix> <gray>Maintenance MOTD <state>.</gray>"
 import:
   unknown: "<prefix> <error>Converter not found:</error> <primary><source></primary> <dark_gray>|</dark_gray> <gray>Available:</gray> <secondary><available></secondary>"
   started: "<prefix> <gray>Importing from <secondary><source></secondary>...</gray>"

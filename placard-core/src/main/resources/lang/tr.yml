@@ -1,4 +1,4 @@
-config-version: 2
+config-version: 3
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Bu komutu yalnızca oyuncular kullanabilir.</error>"
 state:
@@ -28,6 +28,8 @@ dump:
   counts: "<dark_gray>  -</dark_gray> <gray>İzleyici:</gray> <primary><viewers></primary> <dark_gray>|</dark_gray> <gray>Profil:</gray> <primary><profiles></primary> <dark_gray>|</dark_gray> <gray>Hologram:</gray> <primary><holograms></primary> <dark_gray>|</dark_gray> <gray>İkon:</gray> <primary><icons></primary>"
 debug:
   changed: "<prefix> <gray>Hata ayıklama <state>. <dark_gray>(Kalıcı olması için config.yml dosyasını düzenleyin)</dark_gray></gray>"
+maintenance:
+  changed: "<prefix> <gray>Bakım MOTD modu <state>.</gray>"
 import:
   unknown: "<prefix> <error>Dönüştürücü bulunamadı:</error> <primary><source></primary> <dark_gray>|</dark_gray> <gray>Kullanılabilir:</gray> <secondary><available></secondary>"
   started: "<prefix> <gray><secondary><source></secondary> yapılandırması içe aktarılıyor...</gray>"

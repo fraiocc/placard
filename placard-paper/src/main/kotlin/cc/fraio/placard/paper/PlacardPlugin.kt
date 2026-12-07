@@ -47,6 +47,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private var updateChecker: UpdateChecker? = null
     private var papiHook: PlaceholderApiHook? = null
     private var luckPermsHook: LuckPermsHook? = null
+    private lateinit var motdManager: MotdManager
 
     override fun onEnable() {
         if (!server.pluginManager.isPluginEnabled("packetevents") || !packetBackend.isAvailable()) {
@@ -139,9 +140,12 @@ class PlacardPlugin : JavaPlugin(), Listener {
             }
         }
 
+        motdManager = MotdManager(dataDir, engine, logger)
+        motdManager.reload()
         server.pluginManager.registerEvents(this, this)
+        server.pluginManager.registerEvents(motdManager, this)
         val messages = Messages(engine)
-        PlacardCommands(this, engine, messages).register()
+        PlacardCommands(this, engine, messages, motdManager).register()
         Metrics(this, BSTATS_PLUGIN_ID)
         detectConflictingPlugins()
 

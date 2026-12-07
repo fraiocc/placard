@@ -22,6 +22,7 @@ class PlacardCommands(
     private val plugin: JavaPlugin,
     private val engine: PlacardEngine,
     private val messages: Messages,
+    private val motdManager: MotdManager? = null,
 ) {
     private val miniMessage = MiniMessage.miniMessage()
 
@@ -41,6 +42,7 @@ class PlacardCommands(
             .then(previewNode())
             .then(iconNode())
             .then(importNode())
+            .then(maintenanceNode())
             .then(dumpNode())
             .then(debugNode())
 
@@ -50,7 +52,10 @@ class PlacardCommands(
             .executes { ctx ->
                 val sender = ctx.source.sender
                 when (val result = engine.reload()) {
-                    is ReloadResult.Success -> messages.send(sender, "reload.success", "duration" to result.durationMillis)
+                    is ReloadResult.Success -> {
+                        motdManager?.reload()
+                        messages.send(sender, "reload.success", "duration" to result.durationMillis)
+                    }
                     is ReloadResult.Failure -> {
                         messages.send(sender, "reload.failure")
                         for (err in result.errors) {
@@ -277,6 +282,39 @@ class PlacardCommands(
                 )
                 Command.SINGLE_SUCCESS
             }
+
+    private fun maintenanceNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("maintenance")
+            .requires { it.sender.hasPermission("placard.command.maintenance") }
+            .executes { ctx ->
+                val mgr = motdManager ?: return@executes Command.SINGLE_SUCCESS
+                val next = mgr.setMaintenance(!mgr.config.maintenance)
+                val state = messages.get(if (next) "state.on" else "state.off")
+                messages.send(ctx.source.sender, "maintenance.changed", "state" to state)
+                Command.SINGLE_SUCCESS
+            }
+            .then(
+                Commands.argument("state", StringArgumentType.word())
+                    .suggests { _, builder ->
+                        builder.suggest("on")
+                        builder.suggest("off")
+                        builder.suggest("toggle")
+                        builder.buildFuture()
+                    }
+                    .executes { ctx ->
+                        val mgr = motdManager ?: return@executes Command.SINGLE_SUCCESS
+                        val arg = StringArgumentType.getString(ctx, "state").lowercase()
+                        val target = when (arg) {
+                            "on", "true", "enable" -> true
+                            "off", "false", "disable" -> false
+                            else -> !mgr.config.maintenance
+                        }
+                        val next = mgr.setMaintenance(target)
+                        val state = messages.get(if (next) "state.on" else "state.off")
+                        messages.send(ctx.source.sender, "maintenance.changed", "state" to state)
+                        Command.SINGLE_SUCCESS
+                    },
+            )
 
     private fun debugNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("debug")

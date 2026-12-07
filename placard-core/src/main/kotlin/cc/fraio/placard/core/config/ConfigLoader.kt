@@ -406,7 +406,7 @@ class ConfigLoader(private val dataDir: Path) {
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 3
-        const val CURRENT_LANG_VERSION = 2
+        const val CURRENT_LANG_VERSION = 3
         private const val DEFAULT_LANGUAGE = "en"
         val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
         private val SAFE_LANG_CODE = Regex("^[a-zA-Z0-9_-]{1,32}$")
