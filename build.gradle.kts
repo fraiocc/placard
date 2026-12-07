@@ -12,8 +12,12 @@ allprojects {
     version = "1.2.0"
 
     repositories {
-        mavenCentral()
         maven("https://repo.papermc.io/repository/maven-public/")
+        mavenCentral {
+            mavenContent {
+                releasesOnly()
+            }
+        }
         maven("https://repo.codemc.io/repository/maven-releases/")
         maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
     }
