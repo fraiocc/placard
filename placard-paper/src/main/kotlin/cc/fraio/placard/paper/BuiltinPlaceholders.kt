@@ -69,8 +69,13 @@ object BuiltinPlaceholders {
                 ?: 0
             intValue(z)
         })
+        registry.register(provider("group", ThreadAffinity.ANY) { _, _ -> DEFAULT_GROUP })
+        registry.register(provider("primary_group", ThreadAffinity.ANY) { _, _ -> DEFAULT_GROUP })
+        registry.register(provider("group_weight", ThreadAffinity.ANY) { _, _ -> INT_VALUES[0] })
+        registry.register(provider("weight", ThreadAffinity.ANY) { _, _ -> INT_VALUES[0] })
     }
 
+    private val DEFAULT_GROUP = PlaceholderValue("default")
     private val INT_VALUES = Array(1025) { PlaceholderValue(it.toString()) }
     private val WORLD_VALUES = ConcurrentHashMap<String, PlaceholderValue>(8)
 

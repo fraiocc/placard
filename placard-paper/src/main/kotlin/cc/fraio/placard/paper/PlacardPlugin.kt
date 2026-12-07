@@ -82,7 +82,14 @@ class PlacardPlugin : JavaPlugin(), Listener {
         )
 
         BuiltinPlaceholders.registerAll(engine.placeholders, playerSnapshots::get, playerPings::get)
-        BuiltinConditions.registerAll(engine.conditions, playerSnapshots::get)
+        BuiltinConditions.registerAll(
+            registry = engine.conditions,
+            snapshotLookup = playerSnapshots::get,
+            rankLookup = { uuid -> luckPermsHook?.snapshot(uuid) },
+            permissionChecker = { viewer, perm ->
+                Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.hasPermission(perm) == true
+            },
+        )
         engine.placeholders.isSameRegion = { viewer ->
             Bukkit.getPlayer(viewer.uuid)?.let(Bukkit::isOwnedByCurrentRegion) ?: false
         }

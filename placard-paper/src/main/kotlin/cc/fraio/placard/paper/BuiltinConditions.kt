@@ -2,6 +2,7 @@ package cc.fraio.placard.paper
 
 import cc.fraio.placard.api.condition.Condition
 import cc.fraio.placard.api.condition.ConditionRegistry
+import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.surface.nametag.TargetPlayerState
 import java.util.UUID
 
@@ -9,6 +10,8 @@ object BuiltinConditions {
     fun registerAll(
         registry: ConditionRegistry,
         snapshotLookup: (UUID) -> TargetPlayerState?,
+        rankLookup: (UUID) -> PlayerRankSnapshot? = { null },
+        permissionChecker: (ViewerSession, String) -> Boolean = { _, _ -> false },
     ) {
         registry.register("sneaking") {
             Condition { viewer -> snapshotLookup(viewer.uuid)?.sneaking == true }
@@ -28,6 +31,91 @@ object BuiltinConditions {
         registry.register("altitude") { raw -> parseCoordinateCondition(raw, snapshotLookup) { it.y } }
         registry.register("region") { raw -> parseRegionCondition(raw, snapshotLookup) }
         registry.register("distance") { raw -> parseDistanceCondition(raw, snapshotLookup) }
+        registry.register("group") { raw -> parseGroupCondition(raw, primaryOnly = true, rankLookup, permissionChecker) }
+        registry.register("in_group") { raw -> parseGroupCondition(raw, primaryOnly = false, rankLookup, permissionChecker) }
+        registry.register("weight") { raw -> parseWeightCondition(raw, rankLookup) }
+        registry.register("meta") { raw -> parseMetaCondition(raw, rankLookup) }
+    }
+
+    private fun parseGroupCondition(
+        raw: String,
+        primaryOnly: Boolean,
+        rankLookup: (UUID) -> PlayerRankSnapshot?,
+        permissionChecker: (ViewerSession, String) -> Boolean,
+    ): Condition {
+        val groups = raw.split(',').mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
+        if (groups.isEmpty()) return Condition { false }
+        return Condition { viewer ->
+            val rank = rankLookup(viewer.uuid)
+            if (rank != null) {
+                if (primaryOnly) {
+                    rank.primaryGroup in groups
+                } else {
+                    rank.primaryGroup in groups || rank.inheritedGroups.any { it in groups }
+                }
+            } else {
+                groups.any { permissionChecker(viewer, "group.$it") }
+            }
+        }
+    }
+
+    private fun parseWeightCondition(
+        raw: String,
+        rankLookup: (UUID) -> PlayerRankSnapshot?,
+    ): Condition {
+        val trimmed = raw.trim()
+        val rangeIdx = trimmed.indexOf("..")
+        if (rangeIdx > 0) {
+            val a = trimmed.substring(0, rangeIdx).trim().toIntOrNull() ?: return Condition { false }
+            val b = trimmed.substring(rangeIdx + 2).trim().toIntOrNull() ?: return Condition { false }
+            val min = minOf(a, b)
+            val max = maxOf(a, b)
+            return Condition { viewer ->
+                val w = rankLookup(viewer.uuid)?.weight ?: 0
+                w in min..max
+            }
+        }
+        val ops = arrayOf(">=", "<=", "!=", "==", ">", "<")
+        for (op in ops) {
+            if (trimmed.startsWith(op)) {
+                val target = trimmed.substring(op.length).trim().toIntOrNull() ?: return Condition { false }
+                return Condition { viewer ->
+                    val w = rankLookup(viewer.uuid)?.weight ?: 0
+                    when (op) {
+                        ">=" -> w >= target
+                        "<=" -> w <= target
+                        "!=" -> w != target
+                        "==" -> w == target
+                        ">" -> w > target
+                        "<" -> w < target
+                        else -> false
+                    }
+                }
+            }
+        }
+        val exact = trimmed.toIntOrNull() ?: return Condition { false }
+        return Condition { viewer -> (rankLookup(viewer.uuid)?.weight ?: 0) == exact }
+    }
+
+    private fun parseMetaCondition(
+        raw: String,
+        rankLookup: (UUID) -> PlayerRankSnapshot?,
+    ): Condition {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return Condition { false }
+        val eqIdx = trimmed.indexOf('=')
+        if (eqIdx > 0) {
+            val key = trimmed.substring(0, eqIdx).trim().lowercase()
+            val expected = trimmed.substring(eqIdx + 1).trim()
+            return Condition { viewer ->
+                val actual = rankLookup(viewer.uuid)?.meta?.get(key) ?: return@Condition false
+                actual.equals(expected, ignoreCase = true)
+            }
+        }
+        val key = trimmed.lowercase()
+        return Condition { viewer ->
+            !rankLookup(viewer.uuid)?.meta?.get(key).isNullOrEmpty()
+        }
     }
 
     private fun parseCoordinateCondition(

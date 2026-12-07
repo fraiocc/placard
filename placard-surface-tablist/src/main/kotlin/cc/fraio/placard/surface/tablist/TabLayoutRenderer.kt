@@ -392,27 +392,32 @@ internal class TabLayoutRenderer(
                 compareByDescending<ViewerSession> { it.activeProfile?.priority ?: Int.MIN_VALUE }
                     .thenBy(::lowerNameOf),
             )
+            TabSortMode.GROUP_WEIGHT -> sortListByNumericPlaceholder(list, "group_weight")
             TabSortMode.PLACEHOLDER -> {
                 val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
                 if (phKey.isEmpty()) {
                     list.sortBy(::lowerNameOf)
                 } else {
-                    val scored = ArrayList<Pair<ViewerSession, Double>>(list.size)
-                    for (session in list) {
-                        val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-                        scored.add(session to score)
-                    }
-                    scored.sortWith(
-                        compareByDescending<Pair<ViewerSession, Double>> { it.second }
-                            .thenBy { lowerNameOf(it.first) },
-                    )
-                    list.clear()
-                    for (pair in scored) list.add(pair.first)
+                    sortListByNumericPlaceholder(list, phKey)
                 }
             }
             TabSortMode.NONE -> list.sortBy(::lowerNameOf)
         }
         return list
+    }
+
+    private fun sortListByNumericPlaceholder(list: ArrayList<ViewerSession>, phKey: String) {
+        val scored = ArrayList<Pair<ViewerSession, Double>>(list.size)
+        for (session in list) {
+            val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+            scored.add(session to score)
+        }
+        scored.sortWith(
+            compareByDescending<Pair<ViewerSession, Double>> { it.second }
+                .thenBy { lowerNameOf(it.first) },
+        )
+        list.clear()
+        for (pair in scored) list.add(pair.first)
     }
 
     private fun lowerNameOf(session: ViewerSession): String =

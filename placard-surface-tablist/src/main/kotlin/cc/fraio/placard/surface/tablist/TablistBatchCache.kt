@@ -279,22 +279,27 @@ internal class TablistBatchCache(
                 indexed.sortWith(compareByDescending<Triple<ViewerSession, Int, String>> { it.second }.thenBy { it.third })
                 indexed.map { it.first }
             }
+            TabSortMode.GROUP_WEIGHT -> sortByNumericPlaceholder(all, "group_weight")
             TabSortMode.PLACEHOLDER -> {
                 val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
-                val scored = ArrayList<ScoredEntry>(all.size)
-                for (session in all) {
-                    val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-                    scored.add(ScoredEntry(session, score, lowerNameOf(session)))
-                }
-                scored.sortWith(
-                    compareByDescending<ScoredEntry> { it.score }
-                        .thenBy { it.lowerName },
-                )
-                val result = ArrayList<ViewerSession>(scored.size)
-                for (entry in scored) result.add(entry.session)
-                result
+                sortByNumericPlaceholder(all, phKey)
             }
         }
+
+    private fun sortByNumericPlaceholder(all: Collection<ViewerSession>, phKey: String): List<ViewerSession> {
+        val scored = ArrayList<ScoredEntry>(all.size)
+        for (session in all) {
+            val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+            scored.add(ScoredEntry(session, score, lowerNameOf(session)))
+        }
+        scored.sortWith(
+            compareByDescending<ScoredEntry> { it.score }
+                .thenBy { it.lowerName },
+        )
+        val result = ArrayList<ViewerSession>(scored.size)
+        for (entry in scored) result.add(entry.session)
+        return result
+    }
 
     private class CachedName(
         @Volatile var tick: Long,

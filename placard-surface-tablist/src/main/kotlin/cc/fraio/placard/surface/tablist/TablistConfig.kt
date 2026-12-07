@@ -12,6 +12,7 @@ enum class TabSortMode {
     NONE,
     ALPHABETICAL,
     PROFILE_PRIORITY,
+    GROUP_WEIGHT,
     PLACEHOLDER,
 }
 
