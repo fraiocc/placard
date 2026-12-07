@@ -90,6 +90,19 @@ class NametagSurface(
         renderCache.invalidateTarget(viewer.uuid)
     }
 
+    override fun onViewerRespawn(viewer: ViewerSession) {
+        val state = viewerStates[viewer.uuid] ?: return
+        synchronized(state) {
+            for (entry in state.tracked.values) {
+                entry.attached?.let { tag ->
+                    entry.attached = null
+                    viewer.untrackEntity(tag.displayEntityId)
+                }
+            }
+        }
+        viewer.markDirty(id)
+    }
+
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
         viewer.markDirty(id)
     }
@@ -130,9 +143,37 @@ class NametagSurface(
             val entry = entries[i]
             val targetUuid = entry.targetUuid
             if (targetUuid == viewer.uuid) continue
-            val slot = renderCache.resolveSlot(entry, targetUuid, generation)
+            val existingSlot = entry.targetSlot
+            val slot = if (existingSlot != null && !existingSlot.invalidated && existingSlot.generation == generation) {
+                existingSlot
+            } else {
+                if (engine.viewers.get(targetUuid) == null && targetLookup(targetUuid) == null) {
+                    entry.attached?.let {
+                        entry.attached = null
+                        destroyTag(viewer, entry, it)
+                    }
+                    teams.removeAllForEntry(viewer.uuid, entry)
+                    state.tracked.remove(entry.entityId)
+                    state.trackedIds.remove(entry.entityId)
+                    removedCrossWorld = true
+                    continue
+                }
+                renderCache.resolveSlot(entry, targetUuid, generation)
+            }
             val target = renderCache.resolveTarget(slot, targetUuid, tick)
-            if (target != null && viewerWorld != null && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
+            if (target == null) {
+                entry.attached?.let {
+                    entry.attached = null
+                    destroyTag(viewer, entry, it)
+                }
+                teams.removeAllForEntry(viewer.uuid, entry)
+                state.tracked.remove(entry.entityId)
+                state.trackedIds.remove(entry.entityId)
+                renderCache.invalidateTarget(targetUuid)
+                removedCrossWorld = true
+                continue
+            }
+            if (viewerWorld != null && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
                 entry.attached?.let {
                     entry.attached = null
                     destroyTag(viewer, entry, it)
@@ -143,16 +184,13 @@ class NametagSurface(
                 removedCrossWorld = true
                 continue
             }
-            if (target == null || target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
+            if (target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
                 entry.attached?.let {
                     entry.attached = null
                     destroyTag(viewer, entry, it)
                 }
                 if (entry.displayTeamSent) {
                     teams.removeDisplayTeam(viewer.uuid, entry)
-                }
-                if (target == null && entry.hideTeamSent) {
-                    teams.removeHideTeam(viewer.uuid, entry)
                 }
                 continue
             }
