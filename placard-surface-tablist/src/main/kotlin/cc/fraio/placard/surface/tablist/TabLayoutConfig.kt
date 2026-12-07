@@ -80,7 +80,9 @@ data class TabLayoutConfig(
         ): TabLayoutConfig? {
             if (node.virtual() || !node.node("enabled").getBoolean(true)) return null
             val priority = node.node("priority").getInt(0)
-            val condExpr = node.node("condition").getString("true") ?: "true"
+            val condExpr = node.node("condition").string
+                ?: node.node("view-condition").string
+                ?: "true"
             val condition = conditions?.parse(condExpr) ?: Condition { true }
             val dirStr = node.node("direction").getString("COLUMNS") ?: "COLUMNS"
             val direction = TabLayoutDirection.entries.firstOrNull {
@@ -88,10 +90,17 @@ data class TabLayoutConfig(
             } ?: TabLayoutDirection.COLUMNS
             val slotCount = node.node("slots").getInt(80).coerceIn(1, 80)
             val defaultSkin = node.node("default-skin").string?.trim()?.takeIf { it.isNotEmpty() }
-            val emptySlotPing = node.node("empty-slot-ping").getInt(1000)
+            val emptySlotPing = if (!node.node("empty-slot-ping").virtual()) {
+                node.node("empty-slot-ping").getInt(1000)
+            } else {
+                node.node("empty-slot-ping-value").getInt(1000)
+            }
+            val defaultOverflowText = node.node("remaining-players-text").string
+                ?.takeIf { it.isNotEmpty() }
+                ?.replace("%s", "<ph:remaining>")
 
             val fixedSlots = parseFixedSlots(node.node("fixed-slots"), slotCount)
-            val groups = parseGroups(node.node("groups"), slotCount, conditions)
+            val groups = parseGroups(node.node("groups"), slotCount, conditions, defaultOverflowText)
 
             return TabLayoutConfig(
                 id = id,
@@ -146,6 +155,7 @@ data class TabLayoutConfig(
             node: ConfigurationNode,
             slotCount: Int,
             conditions: ConditionRegistryImpl?,
+            defaultOverflowText: String? = null,
         ): List<LayoutGroupConfig> {
             if (node.virtual() || !node.isMap) return emptyList()
             val out = mutableListOf<LayoutGroupConfig>()
@@ -155,7 +165,7 @@ data class TabLayoutConfig(
                 val slots = parseSlotRanges(child.node("slots"), slotCount)
                 if (slots.isEmpty()) continue
                 val format = child.node("format").string?.takeIf { it.isNotEmpty() }
-                val overflowText = child.node("overflow-text").string?.takeIf { it.isNotEmpty() }
+                val overflowText = child.node("overflow-text").string?.takeIf { it.isNotEmpty() } ?: defaultOverflowText
                 out += LayoutGroupConfig(
                     id = key.toString(),
                     condition = condition,

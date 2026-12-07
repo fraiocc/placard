@@ -39,22 +39,50 @@ class TabConverter : PluginConverter {
             }
         }
 
+        val importedProfiles = mutableListOf("imported_tab")
         val profilePath = targetDataDir.resolve("profiles").resolve("imported_tab.yml")
         val out = ConverterYaml.newRoot(profilePath)
         out.node("id").set("imported_tab")
         out.node("priority").set(0)
         out.node("condition").set("true")
 
-        convertNametag(configRoot, groupsRoot, out, warnings)
+        val defaultGroup = groupsRoot?.node("_DEFAULT_")
+        convertNametag(configRoot, defaultGroup, defaultGroup, out, warnings)
         convertSidebar(configRoot, out, warnings)
-        convertTablist(configRoot, groupsRoot, out, warnings)
+        convertTablist(configRoot, defaultGroup, defaultGroup, out, warnings)
         convertBossbar(configRoot, out, warnings)
         convertBelowname(configRoot, out, warnings)
 
         ConverterYaml.save(profilePath, out)
+
+        if (groupsRoot != null && groupsRoot.isMap) {
+            val extraGroups = groupsRoot.childrenMap().entries.filter { it.key.toString() != "_DEFAULT_" }
+            var groupPriority = 10 + extraGroups.size
+            for ((rawKey, groupNode) in extraGroups) {
+                val rawGroupName = rawKey.toString().trim()
+                if (rawGroupName.isEmpty() || !groupNode.isMap) continue
+                val safeGroup = ConverterYaml.sanitizeId(rawGroupName)
+                val groupProfileId = "imported_tab_$safeGroup"
+                val groupPath = targetDataDir.resolve("profiles").resolve("$groupProfileId.yml")
+                val gOut = ConverterYaml.newRoot(groupPath)
+                gOut.node("id").set(groupProfileId)
+                gOut.node("priority").set(groupPriority--)
+                gOut.node("condition").set("group:${rawGroupName.lowercase()}")
+
+                convertNametag(configRoot, groupNode, defaultGroup, gOut, warnings)
+                convertSidebar(configRoot, gOut, warnings)
+                convertTablist(configRoot, groupNode, defaultGroup, gOut, warnings)
+                convertBossbar(configRoot, gOut, warnings)
+                convertBelowname(configRoot, gOut, warnings)
+
+                ConverterYaml.save(groupPath, gOut)
+                importedProfiles += groupProfileId
+            }
+        }
+
         return ConversionResult(
             source = id,
-            importedProfiles = listOf("imported_tab"),
+            importedProfiles = importedProfiles,
             importedAnimations = importedAnimations,
             warnings = warnings.distinct(),
         )
@@ -62,7 +90,8 @@ class TabConverter : PluginConverter {
 
     private fun convertNametag(
         configRoot: ConfigurationNode,
-        groupsRoot: ConfigurationNode?,
+        groupNode: ConfigurationNode?,
+        defaultGroup: ConfigurationNode?,
         out: ConfigurationNode,
         warnings: MutableList<String>,
     ) {
@@ -70,11 +99,10 @@ class TabConverter : PluginConverter {
         if (!teamsNode.node("enabled").getBoolean(true)) return
 
         val unlimited = teamsNode.node("unlimited-nametag-mode", "enabled").getBoolean(false)
-        val defaultGroup = groupsRoot?.node("_DEFAULT_")
-        val prefix = convertTabText(defaultGroup?.node("tagprefix")?.getString("") ?: "", warnings)
-        val suffix = convertTabText(defaultGroup?.node("tagsuffix")?.getString("") ?: "", warnings)
-        val above = convertTabText(defaultGroup?.node("abovename")?.getString("") ?: "", warnings)
-        val below = convertTabText(defaultGroup?.node("belowname")?.getString("") ?: "", warnings)
+        val prefix = convertTabText(groupNode?.node("tagprefix")?.string ?: defaultGroup?.node("tagprefix")?.getString("") ?: "", warnings)
+        val suffix = convertTabText(groupNode?.node("tagsuffix")?.string ?: defaultGroup?.node("tagsuffix")?.getString("") ?: "", warnings)
+        val above = convertTabText(groupNode?.node("abovename")?.string ?: defaultGroup?.node("abovename")?.getString("") ?: "", warnings)
+        val below = convertTabText(groupNode?.node("belowname")?.string ?: defaultGroup?.node("belowname")?.getString("") ?: "", warnings)
 
         val nametag = out.node("nametag")
         nametag.node("mode").set(if (unlimited) "DISPLAY" else "TEAM")
@@ -98,10 +126,6 @@ class TabConverter : PluginConverter {
         } else {
             nametag.node("prefix").set(prefix)
             nametag.node("suffix").set(suffix)
-        }
-
-        if (groupsRoot != null && groupsRoot.childrenMap().keys.any { it.toString() != "_DEFAULT_" }) {
-            warnings += "TAB groups.yml contains per-group overrides; only _DEFAULT_ was imported into imported_tab.yml."
         }
     }
 
@@ -136,7 +160,8 @@ class TabConverter : PluginConverter {
 
     private fun convertTablist(
         configRoot: ConfigurationNode,
-        groupsRoot: ConfigurationNode?,
+        groupNode: ConfigurationNode?,
+        defaultGroup: ConfigurationNode?,
         out: ConfigurationNode,
         warnings: MutableList<String>,
     ) {
@@ -167,10 +192,12 @@ class TabConverter : PluginConverter {
             }
         }
 
-        val defaultGroup = groupsRoot?.node("_DEFAULT_")
-        val tabPrefix = convertTabText(defaultGroup?.node("tabprefix")?.getString("") ?: "", warnings)
-        val tabSuffix = convertTabText(defaultGroup?.node("tabsuffix")?.getString("") ?: "", warnings)
-        val customName = convertTabText(defaultGroup?.node("customtabname")?.getString("<ph:player_name>") ?: "<ph:player_name>", warnings)
+        val tabPrefix = convertTabText(groupNode?.node("tabprefix")?.string ?: defaultGroup?.node("tabprefix")?.getString("") ?: "", warnings)
+        val tabSuffix = convertTabText(groupNode?.node("tabsuffix")?.string ?: defaultGroup?.node("tabsuffix")?.getString("") ?: "", warnings)
+        val customName = convertTabText(
+            groupNode?.node("customtabname")?.string ?: defaultGroup?.node("customtabname")?.getString("<ph:player_name>") ?: "<ph:player_name>",
+            warnings,
+        )
         tablist.node("player-format").set("${tabPrefix}${customName}${tabSuffix}".trim())
 
         val sortingTypes = configRoot.node("scoreboard-teams", "sorting-types")
@@ -184,8 +211,7 @@ class TabConverter : PluginConverter {
                 tablist.node("sort-placeholder").set(ph)
             }
             firstUpper.startsWith("GROUPS:") -> {
-                tablist.node("sort-mode").set("PROFILE_PRIORITY")
-                warnings += "TAB GROUPS sorting was mapped to PROFILE_PRIORITY; configure profile priorities in Placard."
+                tablist.node("sort-mode").set("GROUP_WEIGHT")
             }
             firstUpper.isNotEmpty() -> tablist.node("sort-mode").set("ALPHABETICAL")
             else -> tablist.node("sort-mode").set("NONE")
