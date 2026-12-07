@@ -197,7 +197,11 @@ class TablistSurface(
             val names = batch.names
             val total = entries.size
             val useListOrder = config.sortMode != TabSortMode.NONE && viewer.capabilities.supportsListOrder
-            val useLegacySortTeams = config.sortMode != TabSortMode.NONE && !viewer.capabilities.supportsListOrder
+            val nametagOwnsTeams = viewer.isSurfaceEnabled("nametag") && viewer.activeProfile?.surfaceConfig("nametag") != null
+            val useLegacySortTeams = config.sortMode != TabSortMode.NONE && !viewer.capabilities.supportsListOrder && !nametagOwnsTeams
+            if (!useLegacySortTeams) {
+                clearSortTeams(viewer, state)
+            }
 
             if (prevBatch == null && !useLegacySortTeams) {
                 val full = batch.fullUpdates(useListOrder)
