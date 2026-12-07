@@ -25,13 +25,11 @@ Add `placard-api` as `compileOnly` (Placard provides the runtime at startup):
 ### Gradle (Kotlin DSL)
 ```kotlin
 repositories {
-    maven("https://jitpack.io") // or your configured Maven repo
+    maven("https://jitpack.io")
 }
 
 dependencies {
     compileOnly("com.github.fraiocc.placard:placard-api:0.9.6")
-    // Or if published to Maven / GitHub Packages:
-    // compileOnly("cc.fraio:placard-api:0.9.6")
 }
 ```
 

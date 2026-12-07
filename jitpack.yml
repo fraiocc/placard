@@ -1,0 +1,4 @@
+jdk:
+  - openjdk21
+install:
+  - ./gradlew :placard-api:publishToMavenLocal -Pplacard.javaToolchain=21 -x test

@@ -103,11 +103,15 @@ If **PlaceholderAPI** is installed, any unrecognized placeholder is automaticall
 
 ## Developer API
 
-Add `placard-api` as `compileOnly` in your Gradle build:
+Add `placard-api` via [JitPack](https://jitpack.io/#fraiocc/placard) as `compileOnly` in your Gradle build:
 
 ```kotlin
+repositories {
+    maven("https://jitpack.io")
+}
+
 dependencies {
-    compileOnly("cc.fraio:placard-api:0.9.6")
+    compileOnly("com.github.fraiocc.placard:placard-api:0.9.6")
 }
 ```
 

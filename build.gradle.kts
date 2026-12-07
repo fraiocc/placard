@@ -24,7 +24,8 @@ subprojects {
 
     extensions.configure<JavaPluginExtension> {
         // Compile against Java 21 bytecode so a single jar runs on both 1.21.11 (Java 21) and 26.x (Java 25+).
-        toolchain.languageVersion.set(JavaLanguageVersion.of(25))
+        val toolchainVersion = (findProperty("placard.javaToolchain") as String?)?.toIntOrNull() ?: 25
+        toolchain.languageVersion.set(JavaLanguageVersion.of(toolchainVersion))
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
