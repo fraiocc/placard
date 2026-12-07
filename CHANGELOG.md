@@ -2,6 +2,14 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.2.0]
+
+### Added
+- **`placard-velocity` companion module** (`53 KB` jar with dynamic `PluginManager.addToClasspath` library loader):
+  - Modern Velocity Proxy MOTD (`motd.yml` + `icons.yml`) with 1.21.9+ / 26.x atlas sprites, pixel-accurate `<center>`, vanilla-safe 16-color hover list, custom top-right version text, cached 64×64 PNG favicons (`motd-icons/`), maintenance mode with optional `block-join`, and `/vplacard [reload|maintenance]`.
+  - Zero-config `placard:bridge` plugin messaging bridge (client-spoof protected) pushing live network counts to Paper/Folia backends without forcing central config management.
+- **Paper/Folia Proxy Bridge Receiver** (`ProxyBridgeHook`): built-in `<ph:network_online>`, `<ph:network_max>`, `<ph:server>`, `<ph:server_online:<name>>` placeholders (with safe standalone fallbacks) and optional `server:<names>` condition.
+
 ## [1.1.0]
 
 ### Added
