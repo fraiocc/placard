@@ -8,6 +8,7 @@ interface Surface {
     val id: String
     fun onViewerJoin(viewer: ViewerSession)
     fun onViewerQuit(viewer: ViewerSession)
+    fun onViewerRespawn(viewer: ViewerSession) {}
     fun onProfileChange(viewer: ViewerSession, profile: Profile?)
     fun tick(viewer: ViewerSession)
 }

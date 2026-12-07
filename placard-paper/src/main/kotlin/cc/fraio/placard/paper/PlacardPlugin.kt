@@ -28,6 +28,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
@@ -256,6 +257,17 @@ class PlacardPlugin : JavaPlugin(), Listener {
         engine.reevaluateProfile(session)
         session.markDirty("nametag")
         session.markDirty("hologram")
+    }
+
+    @EventHandler
+    fun onRespawn(event: PlayerRespawnEvent) {
+        val player = event.player
+        val uuid = player.uniqueId
+        scheduler.runPlayer(uuid) {
+            if (!player.isOnline) return@runPlayer
+            capturePlayerSnapshot(player)
+            engine.handleViewerRespawn(uuid)
+        }
     }
 
     private fun registerBuiltinActions() {

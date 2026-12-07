@@ -257,6 +257,15 @@ class PlacardEngine(
         )
     }
 
+    fun handleViewerRespawn(uuid: UUID) {
+        val session = viewers.get(uuid) ?: return
+        for (surface in surfaceSnapshot) {
+            runCatching { surface.onViewerRespawn(session) }.onFailure { err ->
+                logger.log(Level.WARNING, "Surface '${surface.id}' respawn error for $uuid", err)
+            }
+        }
+    }
+
     fun reevaluateProfile(viewer: ViewerSessionImpl, force: Boolean = false) {
         val next: Profile? = profiles.selectFor(viewer, viewer.profileOverride)
         if (force || viewer.activeProfile !== next) {

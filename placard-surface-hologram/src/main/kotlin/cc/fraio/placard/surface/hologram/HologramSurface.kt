@@ -42,6 +42,24 @@ class HologramSurface(
         lastClickMillis.remove(viewer.uuid)
     }
 
+    override fun onViewerRespawn(viewer: ViewerSession) {
+        val state = viewerStates[viewer.uuid] ?: return
+        synchronized(state) {
+            for (entry in state.spawned.values) {
+                viewer.untrackEntity(entry.displayEntityId)
+                entry.interactionEntityId?.let { inter ->
+                    viewer.untrackEntity(inter)
+                    interactionTargets[viewer.uuid]?.remove(inter)
+                }
+            }
+            state.spawned.clear()
+            state.lastRegistryVersion = -1L
+            state.lastWorld = ""
+            state.lastCellKey = Long.MIN_VALUE
+        }
+        viewer.markDirty(id)
+    }
+
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
         viewer.markDirty(id)
     }
