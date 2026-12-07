@@ -122,7 +122,9 @@ class NametagSurface(
         val generation = renderCache.currentGeneration()
         val isDisplayMode = config.mode != NametagMode.TEAM && viewer.capabilities.supportsDisplayEntities
         val compiled = config.compiled(engine.templates)
+        val viewerWorld = targetLookup(viewer.uuid)?.world?.takeIf { it.isNotEmpty() }
         val entries = state.trackedSnapshot()
+        var removedCrossWorld = false
 
         for (i in entries.indices) {
             val entry = entries[i]
@@ -130,6 +132,17 @@ class NametagSurface(
             if (targetUuid == viewer.uuid) continue
             val slot = renderCache.resolveSlot(entry, targetUuid, generation)
             val target = renderCache.resolveTarget(slot, targetUuid, tick)
+            if (target != null && viewerWorld != null && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
+                entry.attached?.let {
+                    entry.attached = null
+                    destroyTag(viewer, entry, it)
+                }
+                teams.removeAllForEntry(viewer.uuid, entry)
+                state.tracked.remove(entry.entityId)
+                state.trackedIds.remove(entry.entityId)
+                removedCrossWorld = true
+                continue
+            }
             if (target == null || target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
                 entry.attached?.let {
                     entry.attached = null
@@ -203,6 +216,9 @@ class NametagSurface(
                     )
                 }
             }
+        }
+        if (removedCrossWorld) {
+            state.invalidateSnapshot()
         }
     }
 

@@ -254,6 +254,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
         capturePlayerSnapshot(event.player)
         val session = engine.viewers.get(event.player.uniqueId) ?: return
         engine.reevaluateProfile(session)
+        session.markDirty("nametag")
+        session.markDirty("hologram")
     }
 
     private fun registerBuiltinActions() {
