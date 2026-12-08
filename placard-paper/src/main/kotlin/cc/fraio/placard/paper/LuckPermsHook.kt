@@ -23,8 +23,8 @@ data class PlayerRankSnapshot(
     val meta: Map<String, String> = emptyMap(),
 ) {
     val primaryGroupValue: PlaceholderValue = PlaceholderValue(primaryGroup)
-    val prefixValue: PlaceholderValue = PlaceholderValue(prefix)
-    val suffixValue: PlaceholderValue = PlaceholderValue(suffix)
+    val prefixValue: PlaceholderValue = PlaceholderValue(prefix, trustedMiniMessage = true)
+    val suffixValue: PlaceholderValue = PlaceholderValue(suffix, trustedMiniMessage = true)
     val weightValue: PlaceholderValue = PlaceholderValue(weight.toString())
 }
 
@@ -44,15 +44,21 @@ class LuckPermsHook private constructor(
                 snapshots.remove(uuid)
                 return@subscribe
             }
-            snapshots[uuid] = buildSnapshot(event.user)
-            notifyViewerUpdated(uuid)
+            val next = buildSnapshot(event.user)
+            val prev = snapshots.put(uuid, next)
+            if (prev != next) {
+                notifyViewerUpdated(uuid)
+            }
         }
 
         subscriptions += luckPerms.eventBus.subscribe(GroupDataRecalculateEvent::class.java) { _ ->
             for (viewer in engine.viewers.all()) {
                 val user = luckPerms.userManager.getUser(viewer.uuid) ?: continue
-                snapshots[viewer.uuid] = buildSnapshot(user)
-                notifyViewerUpdated(viewer.uuid)
+                val next = buildSnapshot(user)
+                val prev = snapshots.put(viewer.uuid, next)
+                if (prev != next) {
+                    notifyViewerUpdated(viewer.uuid)
+                }
             }
         }
     }
