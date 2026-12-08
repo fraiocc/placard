@@ -21,6 +21,7 @@ data class NetworkSnapshot(
     val serverNameValue: PlaceholderValue = PlaceholderValue(serverName)
     val networkOnlineValue: PlaceholderValue = PlaceholderValue(networkOnline.toString())
     val networkMaxValue: PlaceholderValue = PlaceholderValue(networkMax.toString())
+    val serverCountValues: Map<String, PlaceholderValue> = serverCounts.mapValues { PlaceholderValue(it.value.toString()) }
 }
 
 class ProxyBridgeHook(
@@ -31,9 +32,13 @@ class ProxyBridgeHook(
     var snapshot: NetworkSnapshot? = null
         private set
 
+    private val proxyEnabled: Boolean = detectProxyMode()
+
     fun install() {
-        plugin.server.messenger.registerIncomingPluginChannel(plugin, CHANNEL, this)
-        plugin.server.messenger.registerOutgoingPluginChannel(plugin, CHANNEL)
+        if (proxyEnabled) {
+            plugin.server.messenger.registerIncomingPluginChannel(plugin, CHANNEL, this)
+            plugin.server.messenger.registerOutgoingPluginChannel(plugin, CHANNEL)
+        }
 
         val reg = engine.placeholders
         reg.register(globalProvider("network_online") {
@@ -51,27 +56,28 @@ class ProxyBridgeHook(
             override val perViewer: Boolean = false
             override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue {
                 if (args.isBlank()) return ZERO_VALUE
-                val count = snapshot?.serverCounts?.get(args.lowercase()) ?: 0
-                return PlaceholderValue(count.toString())
+                return snapshot?.serverCountValues?.get(args.lowercase()) ?: ZERO_VALUE
             }
         })
     }
 
     fun requestSyncIfNeeded(player: Player) {
-        if (snapshot != null) return
+        if (!proxyEnabled || snapshot != null) return
         runCatching {
             player.sendPluginMessage(plugin, CHANNEL, SYNC_REQUEST)
         }
     }
 
     fun uninstall() {
-        plugin.server.messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this)
-        plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL)
+        if (proxyEnabled) {
+            plugin.server.messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this)
+            plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL)
+        }
         snapshot = null
     }
 
     override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
-        if (channel != CHANNEL || message.isEmpty()) return
+        if (!proxyEnabled || channel != CHANNEL || message.isEmpty()) return
         val decoded = decodeSnapshot(message) ?: return
         val prevServer = snapshot?.serverName
         snapshot = decoded
@@ -85,6 +91,23 @@ class ProxyBridgeHook(
             }
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun detectProxyMode(): Boolean = runCatching {
+        val spigotBungee = Bukkit.spigot().spigotConfig.getBoolean("settings.bungeecord", false)
+        if (spigotBungee) return true
+        val paperGlobal = Bukkit.spigot().paperConfig.getBoolean("proxies.velocity.enabled", false)
+        if (paperGlobal) return true
+        val velocityFile = plugin.server.worldContainer.toPath().resolve("config").resolve("paper-global.yml")
+        if (java.nio.file.Files.isRegularFile(velocityFile)) {
+            val content = java.nio.file.Files.readString(velocityFile)
+            val velocitySection = content.substringAfter("velocity:", "")
+            if (velocitySection.isNotEmpty() && Regex("(?m)^\\s+enabled:\\s*true\\b").containsMatchIn(velocitySection.take(256))) {
+                return true
+            }
+        }
+        false
+    }.getOrDefault(false)
 
     private fun globalProvider(id: String, fn: () -> PlaceholderValue): PlaceholderProvider =
         object : PlaceholderProvider {
