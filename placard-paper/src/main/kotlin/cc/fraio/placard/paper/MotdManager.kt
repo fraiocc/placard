@@ -51,6 +51,9 @@ class MotdManager(
     @Volatile
     private var iconList: List<CachedServerIcon> = emptyList()
 
+    @Volatile
+    private var tpsSupported: Boolean = true
+
     fun reload() {
         val loaded = runCatching { MotdConfig.loadOrCreate(dataDir) }.onFailure { err ->
             logger.log(Level.WARNING, "Failed to load motd.yml", err)
@@ -128,7 +131,9 @@ class MotdManager(
             event.motd(renderTwoLines(m.line1, m.line2, ctx))
             event.version = renderLegacy(m.versionText, ctx)
             event.protocolVersion = -1
-            applyHover(event, m.hover, ctx)
+            if (!cfg.hidePlayers && m.hover.isNotEmpty()) {
+                applyHover(event, m.hover, ctx)
+            }
             resolveIcon(m.icon ?: cfg.icon)?.let { event.serverIcon = it }
             return
         }
@@ -139,7 +144,7 @@ class MotdManager(
         }
 
         val hoverLines = entry?.hover ?: cfg.hover
-        if (hoverLines.isNotEmpty()) {
+        if (!cfg.hidePlayers && hoverLines.isNotEmpty()) {
             applyHover(event, hoverLines, ctx)
         }
 
@@ -283,7 +288,15 @@ class MotdManager(
         runCatching { Key.key(raw) }.getOrNull()
 
     private fun formatTps(): String {
-        val tps = runCatching { Bukkit.getTPS().firstOrNull() }.getOrNull() ?: return "20.0"
+        if (!tpsSupported) return "20.0"
+        val tps = try {
+            Bukkit.getTPS().firstOrNull()
+        } catch (_: UnsupportedOperationException) {
+            tpsSupported = false
+            return "20.0"
+        } catch (_: Throwable) {
+            return "20.0"
+        } ?: return "20.0"
         val clamped = tps.coerceIn(0.0, 20.0)
         return String.format("%.1f", clamped)
     }
