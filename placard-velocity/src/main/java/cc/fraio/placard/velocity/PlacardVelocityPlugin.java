@@ -13,13 +13,17 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 
 public final class PlacardVelocityPlugin {
-    private static final String MAVEN_CENTRAL = "https://repo1.maven.org/maven2/";
+    private static final String[] REPOSITORIES = {
+        "https://repo.papermc.io/repository/maven-public/",
+        "https://repo1.maven.org/maven2/",
+    };
     private static final String[][] LIBRARIES = {
         {"org/jetbrains/kotlin/kotlin-stdlib/2.3.0/kotlin-stdlib-2.3.0.jar", "kotlin-stdlib-2.3.0.jar"},
         {"org/spongepowered/configurate-yaml/4.2.0/configurate-yaml-4.2.0.jar", "configurate-yaml-4.2.0.jar"},
@@ -65,10 +69,23 @@ public final class PlacardVelocityPlugin {
                         .build();
                     logger.info("Downloading Placard Velocity runtime libraries to {}...", libsDir);
                 }
-                download(client, MAVEN_CENTRAL + lib[0], target);
+                downloadFromMirrors(client, lib[0], target);
             }
             server.getPluginManager().addToClasspath(this, target);
         }
+    }
+
+    private static void downloadFromMirrors(HttpClient client, String relativePath, Path target) throws IOException, InterruptedException {
+        IOException lastError = null;
+        for (String repo : REPOSITORIES) {
+            try {
+                download(client, repo + relativePath, target);
+                return;
+            } catch (IOException err) {
+                lastError = err;
+            }
+        }
+        throw lastError != null ? lastError : new IOException("No repository available for " + relativePath);
     }
 
     private static void download(HttpClient client, String url, Path target) throws IOException, InterruptedException {
@@ -84,6 +101,10 @@ public final class PlacardVelocityPlugin {
         try (InputStream in = resp.body()) {
             Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
         }
-        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 }

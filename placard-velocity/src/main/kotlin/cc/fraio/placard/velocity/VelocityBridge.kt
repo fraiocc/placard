@@ -11,6 +11,7 @@ import com.velocitypowered.api.proxy.server.RegisteredServer
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class VelocityBridge(
     private val plugin: Any,
@@ -18,6 +19,7 @@ class VelocityBridge(
 ) {
     @Volatile
     private var lastSignature: String = ""
+    private val broadcastScheduled = AtomicBoolean(false)
 
     fun register() {
         server.channelRegistrar.register(CHANNEL)
@@ -41,14 +43,22 @@ class VelocityBridge(
 
     @Subscribe
     fun onServerPostConnect(event: ServerPostConnectEvent) {
-        broadcastAll()
+        scheduleBroadcast()
     }
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
         if (event.loginStatus == DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN) {
-            broadcastAll()
+            scheduleBroadcast()
         }
+    }
+
+    private fun scheduleBroadcast() {
+        if (!broadcastScheduled.compareAndSet(false, true)) return
+        server.scheduler.buildTask(plugin, Runnable {
+            broadcastScheduled.set(false)
+            broadcastIfChanged()
+        }).delay(250L, TimeUnit.MILLISECONDS).schedule()
     }
 
     fun broadcastIfChanged() {
@@ -59,6 +69,7 @@ class VelocityBridge(
     }
 
     fun broadcastAll() {
+        lastSignature = buildSignature()
         val networkOnline = server.playerCount
         val networkMax = server.configuration.showMaxPlayers
         val allServers = server.allServers
