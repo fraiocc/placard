@@ -19,6 +19,10 @@ dependencies {
     compileOnly(libs.miniplaceholders)
     compileOnly(libs.luckperms)
     implementation(libs.bstats.bukkit)
+
+    testImplementation(libs.paper.api)
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 tasks.processResources {
