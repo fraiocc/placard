@@ -2,6 +2,15 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.2.1]
+
+### Security & Fixes
+- Guarded `ProxyBridgeHook` against spoofed `placard:bridge` plugin messages on standalone servers by only registering the bridge channel when Paper/Spigot proxy forwarding is enabled, and pre-cached per-server `PlaceholderValue`s on `NetworkSnapshot`.
+- Marked LuckPerms `<ph:prefix>` and `<ph:suffix>` values as `trustedMiniMessage = true` so rank colors render automatically, and skipped unchanged viewer snapshots during `UserDataRecalculateEvent` / `GroupDataRecalculateEvent`.
+- Added PaperMC mirror fallback and non-atomic move fallback to `PlacardVelocityPlugin` runtime library downloads, kept `VelocityBridge.lastSignature` in sync on `broadcastAll()`, and coalesced join/disconnect storms with a 250 ms debounce.
+- Cached Folia `Bukkit.getTPS()` `UnsupportedOperationException` in `MotdManager` (zero per-ping exception overhead) and respected `hide-players: true` during maintenance mode.
+- Added unit tests for `VelocityBridge` binary encoding and `ProxyBridgeHook` decoding.
+
 ## [1.2.0]
 
 ### Added
