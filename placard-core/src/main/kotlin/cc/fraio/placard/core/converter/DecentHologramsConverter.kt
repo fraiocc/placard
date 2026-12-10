@@ -103,7 +103,7 @@ class DecentHologramsConverter : PluginConverter {
             val out = ConverterYaml.newRoot(outPath)
             out.node("id").set(finalId)
             val displayRange = root.node("display-range").getDouble(64.0)
-            out.node("view-distance").set(if (displayRange.isFinite() && displayRange > 0.0) displayRange else 64.0)
+            out.node("view-distance").set(if (displayRange.isFinite() && displayRange > 0.0) displayRange.coerceIn(1.0, 256.0) else 64.0)
             val perm = root.node("permission").getString("")?.trim().orEmpty()
             if (perm.isNotEmpty()) {
                 out.node("condition").set("permission:$perm")
@@ -146,8 +146,8 @@ class DecentHologramsConverter : PluginConverter {
         val type = trimmed.substring(0, colon).trim().uppercase()
         val arg = trimmed.substring(colon + 1).trim()
         when (type) {
-            "CONSOLE" -> out += "[command] $arg"
-            "COMMAND", "PLAYER" -> out += "[player_command] $arg"
+            "CONSOLE" -> out += "[command] ${arg.removePrefix("/")}"
+            "COMMAND", "PLAYER" -> out += "[player_command] ${arg.removePrefix("/")}"
             "MESSAGE" -> out += "[message] $arg"
             else -> warnings += "DecentHolograms '$holoId': unsupported click action type '$type' (skipped)."
         }

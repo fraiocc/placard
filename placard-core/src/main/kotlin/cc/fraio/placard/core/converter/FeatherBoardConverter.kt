@@ -209,10 +209,7 @@ class FeatherBoardConverter : PluginConverter {
         return when (assigning.uppercase()) {
             "PERMISSION" -> "permission:featherboard.group.$boardId"
             "WORLD" -> "world:$boardId"
-            "GROUP" -> {
-                warnings += "FeatherBoard '$boardId' uses GROUP assigning; mapped to 'permission:group.$boardId' (verify with your permission plugin)."
-                "permission:group.$boardId"
-            }
+            "GROUP" -> "group:$boardId"
             else -> {
                 warnings += "FeatherBoard '$boardId' uses assigning '$assigning', which has no direct Placard equivalent (defaulted to 'permission:featherboard.group.$boardId')."
                 "permission:featherboard.group.$boardId"

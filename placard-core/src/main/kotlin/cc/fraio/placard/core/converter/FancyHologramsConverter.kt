@@ -82,27 +82,34 @@ class FancyHologramsConverter : PluginConverter {
             val alignment = alignmentRaw.uppercase()
             style.node("alignment").set(if (alignment in VALID_ALIGNMENTS) alignment else "CENTER")
 
-            val sx = if (!node.node("scale_x").virtual()) node.node("scale_x").getFloat(1f) else node.node("scale", "x").getFloat(1f)
-            val sy = if (!node.node("scale_y").virtual()) node.node("scale_y").getFloat(1f) else node.node("scale", "y").getFloat(1f)
-            val sz = if (!node.node("scale_z").virtual()) node.node("scale_z").getFloat(1f) else node.node("scale", "z").getFloat(1f)
+            val sx = (if (!node.node("scale_x").virtual()) node.node("scale_x").getFloat(1f) else node.node("scale", "x").getFloat(1f))
+                .let { if (it.isFinite()) it.coerceIn(0.05f, 64f) else 1f }
+            val sy = (if (!node.node("scale_y").virtual()) node.node("scale_y").getFloat(1f) else node.node("scale", "y").getFloat(1f))
+                .let { if (it.isFinite()) it.coerceIn(0.05f, 64f) else 1f }
+            val sz = (if (!node.node("scale_z").virtual()) node.node("scale_z").getFloat(1f) else node.node("scale", "z").getFloat(1f))
+                .let { if (it.isFinite()) it.coerceIn(0.05f, 64f) else 1f }
             style.node("scale", "x").set(sx)
             style.node("scale", "y").set(sy)
             style.node("scale", "z").set(sz)
-            val tx = if (!node.node("translation_x").virtual()) node.node("translation_x").getFloat(0f) else node.node("translation", "x").getFloat(0f)
-            val ty = if (!node.node("translation_y").virtual()) node.node("translation_y").getFloat(0f) else node.node("translation", "y").getFloat(0f)
-            val tz = if (!node.node("translation_z").virtual()) node.node("translation_z").getFloat(0f) else node.node("translation", "z").getFloat(0f)
+            val tx = (if (!node.node("translation_x").virtual()) node.node("translation_x").getFloat(0f) else node.node("translation", "x").getFloat(0f))
+                .let { if (it.isFinite()) it.coerceIn(-64f, 64f) else 0f }
+            val ty = (if (!node.node("translation_y").virtual()) node.node("translation_y").getFloat(0f) else node.node("translation", "y").getFloat(0f))
+                .let { if (it.isFinite()) it.coerceIn(-64f, 64f) else 0f }
+            val tz = (if (!node.node("translation_z").virtual()) node.node("translation_z").getFloat(0f) else node.node("translation", "z").getFloat(0f))
+                .let { if (it.isFinite()) it.coerceIn(-64f, 64f) else 0f }
             style.node("translation", "x").set(tx)
             style.node("translation", "y").set(ty)
             style.node("translation", "z").set(tz)
 
-            val bgRaw = node.node("background").string
-            val bgColor = bgRaw?.let(ConverterYaml::parseColorArgb) ?: 0x40000000
+            val bgRaw = node.node("background").string?.trim()
+            val useDefaultBg = bgRaw != null && bgRaw.equals("default", ignoreCase = true)
+            val bgColor = if (useDefaultBg) 0x40000000 else (bgRaw?.let(ConverterYaml::parseColorArgb) ?: 0x40000000)
             style.node("background-color").set(bgColor)
             style.node("text-opacity").set(255)
-            style.node("line-width").set(node.node("line_width").getInt(200))
+            style.node("line-width").set(node.node("line_width").getInt(200).coerceIn(1, 2000))
             style.node("shadow").set(node.node("text_shadow").getBoolean(false))
             style.node("see-through").set(node.node("see_through").getBoolean(false))
-            style.node("default-background").set(false)
+            style.node("default-background").set(useDefaultBg)
 
             ConverterYaml.save(outPath, out)
             imported += finalId
