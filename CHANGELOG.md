@@ -2,6 +2,18 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.2.2]
+
+### Performance
+- Reused persistent SQLite `PreparedStatement`s in `SqlitePlayerStorage`, pruned default-only rows instead of bloating `placard.db`, and returned `emptySet()` without splitting empty `disabled_surfaces`.
+- Updated `PlaceholderApiHook` cache ticks in place on unchanged results (zero per-tick allocation), cached static zero-arg `Messages` components, cached the `MiniPlaceholders` global resolver, prebuilt all 8 `PacketEventsBossBarPackets` flag sets, fast-pathed single-frame `FrameAnimation`, and reused static hologram `Component`s across `/placard reload`.
+- Short-circuited empty `HologramRegistryImpl` world/nearby queries without allocating `world.lowercase()`.
+
+### Fixed
+- Guarded `HologramRegistryImpl` spatial grid against extreme coordinates (`±30,000,000`) and sorted hologram/profile snapshots deterministically (`thenBy { it.id }`).
+- Normalized `SkinResolver` cache/inflight keys case-insensitively, avoided UUID parse exceptions on player names, and validated Minecraft username characters in `PaperSkinLookupBackend` before blocking Mojang lookups.
+- Fixed `ConditionExpressionParser` keyword boundaries next to `)` and `!` (e.g. `(world:lobby)and!sneaking`), supported `§#RRGGBB` in `LegacyToMiniMessage`, added GitHub Releases fallback in `UpdateChecker`, and sanitized FancyHolograms/DecentHolograms/FeatherBoard converter outputs (`GROUP` → `group:`).
+
 ## [1.2.1]
 
 ### Security & Fixes
