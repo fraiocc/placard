@@ -10,6 +10,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.Tag
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
+import java.util.concurrent.ConcurrentHashMap
 
 class Messages(private val engine: PlacardEngine) {
     private val miniMessage = MiniMessage.miniMessage()
@@ -19,11 +20,11 @@ class Messages(private val engine: PlacardEngine) {
 
     fun get(key: String, vararg args: Pair<String, Any>): Component {
         val raw = engine.messages[key] ?: return Component.text(key)
-        val base = baseResolver()
+        val base = cachedBase()
         if (args.isEmpty()) {
-            return miniMessage.deserialize(raw, base)
+            return base.staticCache.computeIfAbsent(raw) { miniMessage.deserialize(it, base.resolver) }
         }
-        val builder = TagResolver.builder().resolver(base)
+        val builder = TagResolver.builder().resolver(base.resolver)
         for ((name, value) in args) {
             builder.resolver(
                 when (value) {
@@ -39,12 +40,12 @@ class Messages(private val engine: PlacardEngine) {
         audience.sendMessage(get(key, *args))
     }
 
-    private fun baseResolver(): TagResolver {
+    private fun cachedBase(): CachedBase {
         val colors = engine.mainConfig.colors
         val prefixRaw = engine.messages["prefix"]
         val current = cachedBase
         if (current != null && current.colors == colors && current.prefixRaw == prefixRaw) {
-            return current.resolver
+            return current
         }
         val palette = TagResolver.resolver(
             colorTag("primary", colors.primary),
@@ -59,8 +60,7 @@ class Messages(private val engine: PlacardEngine) {
         } else {
             palette
         }
-        cachedBase = CachedBase(colors, prefixRaw, combined)
-        return combined
+        return CachedBase(colors, prefixRaw, combined).also { cachedBase = it }
     }
 
     private fun colorTag(name: String, hex: String): TagResolver =
@@ -70,5 +70,6 @@ class Messages(private val engine: PlacardEngine) {
         val colors: MessageColors,
         val prefixRaw: String?,
         val resolver: TagResolver,
+        val staticCache: ConcurrentHashMap<String, Component> = ConcurrentHashMap(32),
     )
 }

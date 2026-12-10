@@ -53,19 +53,26 @@ class UpdateChecker(
     }
 
     private fun fetchLatestRelease(): String? {
+        HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build()
+            .use { client ->
+                fetchFromModrinth(client)?.let { return it }
+                return fetchFromGitHub(client)
+            }
+    }
+
+    private fun fetchFromModrinth(client: HttpClient): String? {
         val request = HttpRequest.newBuilder()
             .uri(URI.create(MODRINTH_API_URL))
             .timeout(Duration.ofSeconds(5))
             .header("User-Agent", "Placard/$currentVersion (https://fraio.cc)")
             .GET()
             .build()
-        val response = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build()
-            .use { client -> client.send(request, HttpResponse.BodyHandlers.ofString()) }
+        val response = runCatching { client.send(request, HttpResponse.BodyHandlers.ofString()) }.getOrNull() ?: return null
         if (response.statusCode() != 200) return null
 
-        val parsed = JsonParser.parseString(response.body())
+        val parsed = runCatching { JsonParser.parseString(response.body()) }.getOrNull() ?: return null
         if (!parsed.isJsonArray) return null
         val array = parsed.asJsonArray
         var best: String? = null
@@ -84,9 +91,27 @@ class UpdateChecker(
         return best
     }
 
+    private fun fetchFromGitHub(client: HttpClient): String? {
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(GITHUB_API_URL))
+            .timeout(Duration.ofSeconds(5))
+            .header("User-Agent", "Placard/$currentVersion (https://fraio.cc)")
+            .header("Accept", "application/vnd.github+json")
+            .GET()
+            .build()
+        val response = runCatching { client.send(request, HttpResponse.BodyHandlers.ofString()) }.getOrNull() ?: return null
+        if (response.statusCode() != 200) return null
+        val parsed = runCatching { JsonParser.parseString(response.body()) }.getOrNull() ?: return null
+        if (!parsed.isJsonObject) return null
+        val tagEl = parsed.asJsonObject.get("tag_name") ?: return null
+        if (!tagEl.isJsonPrimitive) return null
+        return tagEl.asString.trim().trimStart('v', 'V').takeIf { it.isNotEmpty() }
+    }
+
     companion object {
         private const val MODRINTH_API_URL = "https://api.modrinth.com/v2/project/placard/version"
-        private const val DOWNLOAD_URL = "https://modrinth.com/plugin/placard"
+        private const val GITHUB_API_URL = "https://api.github.com/repos/fraiocc/placard/releases/latest"
+        private const val DOWNLOAD_URL = "https://github.com/fraiocc/placard/releases/latest"
 
         internal fun isNewer(candidate: String, current: String): Boolean {
             val candParts = parseSemver(candidate)

@@ -21,13 +21,23 @@ class PaperSkinLookupBackend : SkinLookupBackend {
     }
 
     override fun lookupByName(name: String): SkinProfile? {
-        if (name.isEmpty() || name.length > 16) return null
+        if (!isValidMinecraftName(name)) return null
         val online = Bukkit.getPlayerExact(name)
         if (online != null) {
             return fromProfile(online.playerProfile)
         }
         val profile = Bukkit.createProfile(name)
         return if (profile.complete(true)) fromProfile(profile) else null
+    }
+
+    private fun isValidMinecraftName(name: String): Boolean {
+        if (name.isEmpty() || name.length > 16) return false
+        for (i in name.indices) {
+            val c = name[i]
+            val ok = (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') || c == '_'
+            if (!ok) return false
+        }
+        return true
     }
 
     override fun lookupByUuid(uuid: UUID): SkinProfile? {
