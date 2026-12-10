@@ -107,12 +107,21 @@ internal class HologramRenderer(
             val fresh = compiled(rawLines)
             existing.lastRawLines = rawLines
             existing.compiled = fresh
-            if (existing.lastLineComponents.size != rawLines.size) {
+            if (fresh.allStatic) {
+                existing.lastLineComponents = emptyArray()
+            } else if (existing.lastLineComponents.size != rawLines.size) {
                 existing.lastLineComponents = arrayOfNulls(rawLines.size)
             } else {
                 existing.lastLineComponents.fill(null)
             }
             fresh
+        }
+        if (activeCompiled.allStatic) {
+            val cached = activeCompiled.staticComponent
+            if (cached != null) return cached
+            val joined = joinRendered(activeCompiled.templates, ctx, null)
+            activeCompiled.staticComponent = joined
+            return joined
         }
         val compiled = activeCompiled.templates
         val lastParts = existing.lastLineComponents
