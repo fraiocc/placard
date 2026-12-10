@@ -20,7 +20,7 @@ object LegacyToMiniMessage {
             val c = input[i]
             if ((c == '&' || c == '§') && i + 1 < len) {
                 val next = input[i + 1]
-                if (c == '&' && next == '#' && i + 7 < len && isHex6(input, i + 2)) {
+                if (next == '#' && i + 7 < len && isHex6(input, i + 2)) {
                     val out = sb ?: StringBuilder(len + 16).also {
                         it.append(input, 0, i)
                         sb = it

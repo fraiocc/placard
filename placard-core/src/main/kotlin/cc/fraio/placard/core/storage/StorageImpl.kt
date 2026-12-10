@@ -190,9 +190,12 @@ class SqlitePlayerStorage(
     private val scheduler: Scheduler,
 ) : PlayerStorage {
     private val connection: Connection
+    private val selectStmt: java.sql.PreparedStatement
+    private val upsertStmt: java.sql.PreparedStatement
+    private val deleteStmt: java.sql.PreparedStatement
 
     init {
-        Files.createDirectories(dbPath.parent)
+        dbPath.parent?.let(Files::createDirectories)
         connection = DriverManager.getConnection("jdbc:sqlite:${dbPath.toAbsolutePath()}")
         connection.createStatement().use { stmt ->
             stmt.execute("PRAGMA journal_mode=WAL")
@@ -208,6 +211,19 @@ class SqlitePlayerStorage(
                 """.trimIndent(),
             )
         }
+        selectStmt = connection.prepareStatement(
+            "SELECT profile_override, disabled_surfaces FROM player_settings WHERE uuid = ?",
+        )
+        upsertStmt = connection.prepareStatement(
+            """
+            INSERT INTO player_settings (uuid, profile_override, disabled_surfaces)
+            VALUES (?, ?, ?)
+            ON CONFLICT(uuid) DO UPDATE SET
+                profile_override = excluded.profile_override,
+                disabled_surfaces = excluded.disabled_surfaces
+            """.trimIndent(),
+        )
+        deleteStmt = connection.prepareStatement("DELETE FROM player_settings WHERE uuid = ?")
     }
 
     override fun load(uuid: UUID): CompletableFuture<PlayerSettings> {
@@ -216,19 +232,19 @@ class SqlitePlayerStorage(
             runCatching {
                 synchronized(connection) {
                     if (connection.isClosed) return@runCatching PlayerSettings(uuid)
-                    connection.prepareStatement(
-                        "SELECT profile_override, disabled_surfaces FROM player_settings WHERE uuid = ?",
-                    ).use { ps ->
-                        ps.setString(1, uuid.toString())
-                        ps.executeQuery().use { rs ->
-                            if (!rs.next()) {
-                                PlayerSettings(uuid)
+                    selectStmt.setString(1, uuid.toString())
+                    selectStmt.executeQuery().use { rs ->
+                        if (!rs.next()) {
+                            PlayerSettings(uuid)
+                        } else {
+                            val override = rs.getString("profile_override")
+                            val disabledRaw = rs.getString("disabled_surfaces")
+                            val disabled = if (disabledRaw.isNullOrEmpty()) {
+                                emptySet()
                             } else {
-                                val override = rs.getString("profile_override")
-                                val disabledRaw = rs.getString("disabled_surfaces") ?: ""
-                                val disabled = disabledRaw.split(',').filter { it.isNotBlank() }.toSet()
-                                PlayerSettings(uuid, override, disabled)
+                                disabledRaw.split(',').filter { it.isNotBlank() }.toSet()
                             }
+                            PlayerSettings(uuid, override, disabled)
                         }
                     }
                 }
@@ -251,25 +267,23 @@ class SqlitePlayerStorage(
     override fun saveSync(settings: PlayerSettings) {
         synchronized(connection) {
             if (connection.isClosed) return
-            connection.prepareStatement(
-                """
-                INSERT INTO player_settings (uuid, profile_override, disabled_surfaces)
-                VALUES (?, ?, ?)
-                ON CONFLICT(uuid) DO UPDATE SET
-                    profile_override = excluded.profile_override,
-                    disabled_surfaces = excluded.disabled_surfaces
-                """.trimIndent(),
-            ).use { ps ->
-                ps.setString(1, settings.uuid.toString())
-                ps.setString(2, settings.profileOverride)
-                ps.setString(3, settings.disabledSurfaces.joinToString(","))
-                ps.executeUpdate()
+            if (settings.profileOverride == null && settings.disabledSurfaces.isEmpty()) {
+                deleteStmt.setString(1, settings.uuid.toString())
+                deleteStmt.executeUpdate()
+                return
             }
+            upsertStmt.setString(1, settings.uuid.toString())
+            upsertStmt.setString(2, settings.profileOverride)
+            upsertStmt.setString(3, settings.disabledSurfaces.joinToString(","))
+            upsertStmt.executeUpdate()
         }
     }
 
     override fun close() {
         synchronized(connection) {
+            runCatching { selectStmt.close() }
+            runCatching { upsertStmt.close() }
+            runCatching { deleteStmt.close() }
             if (!connection.isClosed) connection.close()
         }
     }

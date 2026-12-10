@@ -65,6 +65,8 @@ class ProfileRegistryImpl : ProfileRegistry {
     }
 
     private fun refreshSnapshot() {
-        sortedSnapshot = profiles.values.sortedByDescending { it.priority }
+        sortedSnapshot = profiles.values.sortedWith(
+            compareByDescending<Profile> { it.priority }.thenBy { it.id },
+        )
     }
 }
