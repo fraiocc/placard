@@ -76,19 +76,25 @@ internal class PacketEventsBossBarPackets(
     }
 
     private fun mapFlags(flags: Set<BossBarFlag>): EnumSet<BossBar.Flag> {
-        if (flags.isEmpty()) return EMPTY_FLAGS
-        val set = EnumSet.noneOf(BossBar.Flag::class.java)
+        if (flags.isEmpty()) return FLAG_SETS[0]
+        var mask = 0
         for (flag in flags) {
-            when (flag) {
-                BossBarFlag.DARKEN_SCREEN -> set.add(BossBar.Flag.DARKEN_SCREEN)
-                BossBarFlag.PLAY_BOSS_MUSIC -> set.add(BossBar.Flag.PLAY_BOSS_MUSIC)
-                BossBarFlag.CREATE_WORLD_FOG -> set.add(BossBar.Flag.CREATE_WORLD_FOG)
+            mask = mask or when (flag) {
+                BossBarFlag.DARKEN_SCREEN -> 1
+                BossBarFlag.PLAY_BOSS_MUSIC -> 2
+                BossBarFlag.CREATE_WORLD_FOG -> 4
             }
         }
-        return set
+        return FLAG_SETS[mask]
     }
 
     private companion object {
-        val EMPTY_FLAGS: EnumSet<BossBar.Flag> = EnumSet.noneOf(BossBar.Flag::class.java)
+        val FLAG_SETS: Array<EnumSet<BossBar.Flag>> = Array(8) { mask ->
+            val set = EnumSet.noneOf(BossBar.Flag::class.java)
+            if ((mask and 1) != 0) set.add(BossBar.Flag.DARKEN_SCREEN)
+            if ((mask and 2) != 0) set.add(BossBar.Flag.PLAY_BOSS_MUSIC)
+            if ((mask and 4) != 0) set.add(BossBar.Flag.CREATE_WORLD_FOG)
+            set
+        }
     }
 }

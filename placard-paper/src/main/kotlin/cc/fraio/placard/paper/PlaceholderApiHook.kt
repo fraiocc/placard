@@ -36,20 +36,25 @@ class PlaceholderApiHook(
             ?: return existing?.value
         if (result == token) {
             if (tick >= 0L) {
-                putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, null, null))
+                if (existing != null && existing.rawResult == null) {
+                    existing.tick = tick
+                } else {
+                    putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, null, null))
+                }
             }
             return null
         }
 
-        val value = if (existing?.value != null && existing.rawResult == result) {
-            existing.value
+        if (existing?.value != null && existing.rawResult == result) {
+            existing.tick = tick
+            return existing.value
+        }
+
+        val hasLegacy = result.indexOf('§') >= 0 || result.indexOf('&') >= 0
+        val value = if (hasLegacy) {
+            PlaceholderValue(miniMessage.escapeTags(result), trustedMiniMessage = true)
         } else {
-            val hasLegacy = result.indexOf('§') >= 0 || result.indexOf('&') >= 0
-            if (hasLegacy) {
-                PlaceholderValue(miniMessage.escapeTags(result), trustedMiniMessage = true)
-            } else {
-                PlaceholderValue(result, trustedMiniMessage = false)
-            }
+            PlaceholderValue(result, trustedMiniMessage = false)
         }
         putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, result, value))
         return value
@@ -78,7 +83,7 @@ class PlaceholderApiHook(
     }
 
     private class CachedPapiEntry(
-        val tick: Long,
+        @Volatile var tick: Long,
         val rawResult: String?,
         val value: PlaceholderValue?,
     )
