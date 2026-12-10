@@ -26,11 +26,17 @@ class HologramRegistryImpl : HologramRegistry {
 
     override fun all(): Collection<HologramDefinition> = snapshot
 
-    fun inWorld(world: String): List<HologramDefinition> =
-        byWorldSnapshot[world] ?: byWorldSnapshot[world.lowercase()] ?: emptyList()
+    fun inWorld(world: String): List<HologramDefinition> {
+        val map = byWorldSnapshot
+        if (map.isEmpty()) return emptyList()
+        return map[world] ?: map[world.lowercase()] ?: emptyList()
+    }
 
-    fun nearby(world: String, x: Double, z: Double): List<HologramDefinition> =
-        (worldGrids[world] ?: worldGrids[world.lowercase()])?.query(x, z) ?: emptyList()
+    fun nearby(world: String, x: Double, z: Double): List<HologramDefinition> {
+        val grids = worldGrids
+        if (grids.isEmpty()) return emptyList()
+        return (grids[world] ?: grids[world.lowercase()])?.query(x, z) ?: emptyList()
+    }
 
     override fun register(definition: HologramDefinition) {
         synchronized(this) {
@@ -59,7 +65,7 @@ class HologramRegistryImpl : HologramRegistry {
     }
 
     private fun rebuildSnapshots() {
-        val all = holograms.values.toList()
+        val all = holograms.values.sortedBy { it.id }
         snapshot = all
         val grouped = HashMap<String, MutableList<HologramDefinition>>()
         val canonicalNames = HashMap<String, String>()
@@ -99,6 +105,7 @@ class HologramRegistryImpl : HologramRegistry {
         companion object {
             private const val FLAT_THRESHOLD = 16
             private const val MAX_GRID_RADIUS = 256.0
+            private const val MAX_GRID_COORD = 30_000_000.0
             private const val HYSTERESIS_PADDING = 8.0
             private const val MAX_CELL_SPAN = 16
 
@@ -114,7 +121,10 @@ class HologramRegistryImpl : HologramRegistry {
                         continue
                     }
                     val radius = def.viewDistance + HYSTERESIS_PADDING
-                    if (radius > MAX_GRID_RADIUS) {
+                    if (radius > MAX_GRID_RADIUS ||
+                        loc.x !in -MAX_GRID_COORD..MAX_GRID_COORD ||
+                        loc.z !in -MAX_GRID_COORD..MAX_GRID_COORD
+                    ) {
                         fallback.add(def)
                         continue
                     }
