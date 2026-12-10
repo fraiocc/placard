@@ -30,51 +30,55 @@ class SkinResolver(
     private val inflight = ConcurrentHashMap.newKeySet<String>()
 
     fun resolveOrSchedule(key: String, onResolved: (() -> Unit)? = null): SkinProfile? {
-        if (key.isBlank()) return null
-        cache[key]?.let { return it }
-        lookupBackend?.lookupImmediate(key)?.let { immediate ->
-            failedAt.remove(key)
-            putBounded(key, immediate)
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return null
+        val cacheKey = trimmed.lowercase()
+        cache[cacheKey]?.let { return it }
+        lookupBackend?.lookupImmediate(trimmed)?.let { immediate ->
+            failedAt.remove(cacheKey)
+            putBounded(cacheKey, immediate)
             return immediate
         }
-        val lastFail = failedAt[key]
+        val lastFail = failedAt[cacheKey]
         if (lastFail != null) {
             if (clockMillis() - lastFail < negativeCacheTtlMillis) {
                 return null
             }
-            failedAt.remove(key, lastFail)
+            failedAt.remove(cacheKey, lastFail)
         }
         val backend = lookupBackend ?: return null
-        if (!inflight.add(key)) return null
+        if (!inflight.add(cacheKey)) return null
 
         try {
             scheduler.runAsync {
                 try {
                     val resolved = runCatching {
-                        parseUuid(key)?.let { backend.lookupByUuid(it) }
-                            ?: backend.lookupByName(key)
+                        parseUuid(trimmed)?.let { backend.lookupByUuid(it) }
+                            ?: backend.lookupByName(trimmed)
                     }.getOrNull()
                     if (resolved != null) {
-                        failedAt.remove(key)
-                        putBounded(key, resolved)
+                        failedAt.remove(cacheKey)
+                        putBounded(cacheKey, resolved)
                         onResolved?.invoke()
                     } else {
-                        recordFailure(key)
+                        recordFailure(cacheKey)
                     }
                 } finally {
-                    inflight.remove(key)
+                    inflight.remove(cacheKey)
                 }
             }
         } catch (t: Throwable) {
-            inflight.remove(key)
+            inflight.remove(cacheKey)
             throw t
         }
         return null
     }
 
     fun putCached(key: String, profile: SkinProfile) {
-        failedAt.remove(key)
-        putBounded(key, profile)
+        val cacheKey = key.trim().lowercase()
+        if (cacheKey.isEmpty()) return
+        failedAt.remove(cacheKey)
+        putBounded(cacheKey, profile)
     }
 
     private fun putBounded(key: String, profile: SkinProfile) {
@@ -95,6 +99,10 @@ class SkinResolver(
         failedAt[key] = now
     }
 
-    private fun parseUuid(raw: String): UUID? =
-        runCatching { UUID.fromString(raw) }.getOrNull()
+    private fun parseUuid(raw: String): UUID? {
+        if (raw.length != 36 || raw[8] != '-' || raw[13] != '-' || raw[18] != '-' || raw[23] != '-') {
+            return null
+        }
+        return runCatching { UUID.fromString(raw) }.getOrNull()
+    }
 }

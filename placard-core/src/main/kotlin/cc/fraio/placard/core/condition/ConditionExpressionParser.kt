@@ -93,10 +93,15 @@ internal class ConditionExpressionParser(
     }
 
     private fun peekKeyword(kw: String): Boolean {
-        if (pos > 0 && !input[pos - 1].isWhitespace() && input[pos - 1] != '(') return false
+        if (pos > 0) {
+            val prev = input[pos - 1]
+            if (!prev.isWhitespace() && prev != '(' && prev != ')') return false
+        }
         if (!input.regionMatches(pos, kw, 0, kw.length, ignoreCase = true)) return false
         val end = pos + kw.length
-        return end >= input.length || input[end].isWhitespace() || input[end] == '('
+        if (end >= input.length) return true
+        val next = input[end]
+        return next.isWhitespace() || next == '(' || next == '!'
     }
 
     private fun consumeKeyword(kw: String): Boolean {
