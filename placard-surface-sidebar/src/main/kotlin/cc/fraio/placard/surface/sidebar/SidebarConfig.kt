@@ -27,7 +27,7 @@ data class SidebarConfig(
                 val boards = boardsNode.childrenMap().mapNotNull { (k, child) ->
                     if (!child.node("enabled").getBoolean(true)) return@mapNotNull null
                     parseBoard(k.toString(), child, conditions)
-                }.sortedByDescending { it.priority }
+                }.sortedWith(compareByDescending<SidebarBoard> { it.priority }.thenBy { it.id })
                 return SidebarConfig(boards)
             }
             val single = parseBoard("default", node, conditions)

@@ -59,6 +59,22 @@ class SidebarSurface(
         }
     }
 
+    fun cleanupAll() {
+        val snapshot = states.entries.toList()
+        states.clear()
+        for ((uuid, state) in snapshot) {
+            synchronized(state) {
+                if (state.created) {
+                    state.created = false
+                    engine.packetBackend.scoreboard.sendObjective(
+                        uuid,
+                        ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.REMOVE, Component.empty()),
+                    )
+                }
+            }
+        }
+    }
+
     override fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {
         if (pluginHint == OBJECTIVE_NAME) return
         var resync = false
@@ -93,7 +109,8 @@ class SidebarSurface(
                 return
             }
 
-            val compiled = if (state.lastBoard === board && state.lastCompiled != null) {
+            val sameBoard = state.lastBoard === board && state.lastCompiled != null
+            val compiled = if (sameBoard) {
                 state.lastCompiled!!
             } else {
                 compiledBoard(board).also {
@@ -101,17 +118,34 @@ class SidebarSurface(
                     state.lastCompiled = it
                 }
             }
-            val ctx = RenderContext(viewer, engine.currentTick())
-            val renderedTitle = compiled.title.render(ctx)
             val compiledLines = compiled.lines
             val lineCount = compiledLines.size
+            if (sameBoard &&
+                compiled.allStatic &&
+                state.created &&
+                !state.needsDisplayResync &&
+                state.lastLineCount == lineCount
+            ) {
+                return
+            }
+
+            val ctx = RenderContext(viewer, engine.currentTick())
+            val renderedTitle = compiled.title.render(ctx)
             val fixedTemplate = compiled.fixedFormatTemplate
             val numberFormat = if (!viewer.capabilities.supportsNumberFormat) {
                 ScoreNumberFormat.Default
             } else {
-                compiled.staticNumberFormat
-                    ?: fixedTemplate?.let { ScoreNumberFormat.Fixed(it.render(ctx)) }
-                    ?: ScoreNumberFormat.Blank
+                compiled.staticNumberFormat ?: if (fixedTemplate != null) {
+                    val renderedFixed = fixedTemplate.render(ctx)
+                    val prevFixed = state.lastNumberFormat as? ScoreNumberFormat.Fixed
+                    if (prevFixed != null && prevFixed.text === renderedFixed) {
+                        prevFixed
+                    } else {
+                        ScoreNumberFormat.Fixed(renderedFixed)
+                    }
+                } else {
+                    ScoreNumberFormat.Blank
+                }
             }
 
             if (!state.created) {
@@ -126,7 +160,8 @@ class SidebarSurface(
                 state.lastNumberFormat = numberFormat
             } else {
                 val titleChanged = state.lastTitle !== renderedTitle && state.lastTitle != renderedTitle
-                if (titleChanged || state.lastNumberFormat != numberFormat) {
+                val objFormatChanged = state.lastNumberFormat !== numberFormat && state.lastNumberFormat != numberFormat
+                if (titleChanged || objFormatChanged) {
                     state.lastTitle = renderedTitle
                     state.lastNumberFormat = numberFormat
                     engine.packetBackend.scoreboard.sendObjective(
@@ -203,11 +238,17 @@ class SidebarSurface(
             }
         }
         val count = minOf(board.lines.size, MAX_LINES)
+        val compiledTitle = engine.templates.compile(board.title)
+        val compiledLines = Array(count) { engine.templates.compile(board.lines[it]) }
+        val allStatic = compiledTitle.isStatic &&
+            (fixedTemplate == null || fixedTemplate.isStatic) &&
+            compiledLines.all { it.isStatic }
         val created = CompiledBoard(
-            title = engine.templates.compile(board.title),
-            lines = Array(count) { engine.templates.compile(board.lines[it]) },
+            title = compiledTitle,
+            lines = compiledLines,
             staticNumberFormat = staticFormat,
             fixedFormatTemplate = fixedTemplate,
+            allStatic = allStatic,
         )
         return compiledBoards.putIfAbsent(board, created) ?: created
     }
@@ -217,6 +258,7 @@ class SidebarSurface(
         val lines: Array<Template>,
         val staticNumberFormat: ScoreNumberFormat?,
         val fixedFormatTemplate: Template?,
+        val allStatic: Boolean,
     )
 
     private class SidebarState(
