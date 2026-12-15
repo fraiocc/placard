@@ -19,6 +19,7 @@ data class MotdEntry(
     val hover: List<String>? = null,
     val icon: String? = null,
     val version: MotdVersionConfig? = null,
+    val contact: String? = null,
 )
 
 data class MotdMaintenanceConfig(
@@ -30,6 +31,7 @@ data class MotdMaintenanceConfig(
         "<gray>Please check back soon.",
     ),
     val icon: String? = null,
+    val contact: String? = null,
 )
 
 data class MotdConfig(
@@ -40,6 +42,7 @@ data class MotdConfig(
     val maxPlayers: Int = -1,
     val fakePlayersAdd: Int = 0,
     val icon: String = "",
+    val contact: String = "",
     val version: MotdVersionConfig = MotdVersionConfig(),
     val hover: List<String> = emptyList(),
     val entries: List<MotdEntry> = emptyList(),
@@ -82,6 +85,7 @@ data class MotdConfig(
             val maxPlayers = root.node("max-players").getInt(-1)
             val fakePlayersAdd = root.node("fake-players-add").getInt(0)
             val icon = root.node("icon").getString("")?.trim().orEmpty()
+            val contact = root.node("contact").getString("")?.trim().orEmpty()
             val version = parseVersion(root.node("version"))
             val hover = root.node("hover").getList(String::class.java, emptyList()) ?: emptyList()
 
@@ -99,7 +103,8 @@ data class MotdConfig(
                     }
                     val entryIcon = child.node("icon").string?.trim()?.takeIf { it.isNotEmpty() }
                     val entryVersion = if (child.node("version").virtual()) null else parseVersion(child.node("version"))
-                    MotdEntry(l1, l2, weight, entryHover, entryIcon, entryVersion)
+                    val entryContact = child.node("contact").string?.trim()?.takeIf { it.isNotEmpty() }
+                    MotdEntry(l1, l2, weight, entryHover, entryIcon, entryVersion, entryContact)
                 }
             } else {
                 emptyList()
@@ -117,6 +122,7 @@ data class MotdConfig(
                     "<gray>Please check back soon.",
                 )) ?: emptyList(),
                 icon = mNode.node("icon").string?.trim()?.takeIf { it.isNotEmpty() },
+                contact = mNode.node("contact").string?.trim()?.takeIf { it.isNotEmpty() },
             )
 
             return MotdConfig(
@@ -127,6 +133,7 @@ data class MotdConfig(
                 maxPlayers = maxPlayers,
                 fakePlayersAdd = fakePlayersAdd,
                 icon = icon,
+                contact = contact,
                 version = version,
                 hover = hover,
                 entries = entries,
@@ -158,6 +165,10 @@ data class MotdConfig(
             # Leave empty for default server-icon.png, set "random" to rotate PNGs from motd-icons/,
             # or set a filename inside motd-icons/ (must be 64x64 PNG).
             icon: ""
+
+            # Optional Minecraft 26.4+ server list contact details (URL, Discord, or email).
+            # Ignored automatically on pre-26.4 servers.
+            contact: ""
 
             version:
               enabled: false

@@ -17,11 +17,16 @@ import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.`object`.ObjectContents
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.server.ServerListPingEvent
 import org.bukkit.util.CachedServerIcon
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -135,6 +140,7 @@ class MotdManager(
                 applyHover(event, m.hover, ctx)
             }
             resolveIcon(m.icon ?: cfg.icon)?.let { event.serverIcon = it }
+            applyContact(event, m.contact ?: cfg.contact, ctx)
             return
         }
 
@@ -157,6 +163,7 @@ class MotdManager(
         }
 
         resolveIcon(entry?.icon ?: cfg.icon)?.let { event.serverIcon = it }
+        applyContact(event, entry?.contact ?: cfg.contact, ctx)
     }
 
     private fun pickEntry(entries: List<MotdEntry>): MotdEntry? {
@@ -183,6 +190,16 @@ class MotdManager(
             return list[ThreadLocalRandom.current().nextInt(list.size)]
         }
         return iconCache[spec.lowercase()]
+    }
+
+    private fun applyContact(event: PaperServerListPingEvent, raw: String?, ctx: MotdPingContext) {
+        if (raw.isNullOrBlank()) return
+        val handle = SET_CONTACT_HANDLE ?: return
+        val plain = PlainTextComponentSerializer.plainText()
+            .serialize(deserializeMotd(raw, ctx.copy(supportsSprites = false)))
+            .trim()
+        if (plain.isEmpty()) return
+        runCatching { handle.invoke(event, plain) }
     }
 
     private fun applyHover(
@@ -357,5 +374,12 @@ class MotdManager(
         private const val MOTD_PIXEL_WIDTH = 270
         private const val SPACE_WIDTH = 4.0
         private val PERCENT_PH = Regex("%([a-zA-Z0-9_.:-]+)%")
+        private val SET_CONTACT_HANDLE: MethodHandle? = runCatching {
+            MethodHandles.publicLookup().findVirtual(
+                ServerListPingEvent::class.java,
+                "setContact",
+                MethodType.methodType(Void.TYPE, String::class.java),
+            )
+        }.getOrNull()
     }
 }
