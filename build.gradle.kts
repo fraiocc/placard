@@ -9,7 +9,7 @@ plugins {
 
 allprojects {
     group = "cc.fraio"
-    version = "1.2.2"
+    version = "1.3.0"
 
     repositories {
         maven("https://repo.papermc.io/repository/maven-public/")

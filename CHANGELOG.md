@@ -2,6 +2,16 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.3.0]
+
+### Added
+- **Minecraft 26.4 support & MOTD `contact` (`status-contact-details`)**: Added optional `contact` field (`motd.yml` global, per-entry, and `maintenance-motd`) using Paper 26.4's `ServerListPingEvent#setContact(String)` via cached `MethodHandle` (zero overhead on 26.4+, automatic no-op on `1.21.11`–`26.3`).
+- Updated PacketEvents dependency to `2.15.1` (required for Minecraft `26.4+`, backwards-compatible with `2.14.0+` on `1.21.11`–`26.3`) and verified `placard-velocity` on Velocity `4.4.1`.
+
+### Performance & Fixes
+- **Holograms**: Added `cleanupAll()` on `HologramModule.disable()` so virtual `TextDisplay` and `Interaction` entities are cleanly destroyed on disable; skipped `RenderContext` allocation on steady-state static holograms; skipped `Component.join` on equal dynamic lines; removed duplicate lock/map lookups in `tickLocked`; switched click cooldown to monotonic `System.nanoTime()`; replaced linear enum scans in `HologramRenderer.buildMetadata`.
+- **Sidebar**: Fast-pathed static boards on steady-state ticks, reused `ScoreNumberFormat.Fixed`, tightened `===` reference checks, sorted board selection deterministically, and added `cleanupAll()` on `SidebarModule.disable()`.
+
 ## [1.2.2]
 
 ### Performance

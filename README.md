@@ -49,7 +49,7 @@ Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-view
 ## Installation
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (**required** for Minecraft `26.4+`; `2.14.0+` works on `1.21.11`–`26.3`). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
-2. Drop `placard-1.2.2.jar` into your `plugins/` folder and start the server (Java 21+ required).
+2. Drop `placard-1.3.0.jar` into your `plugins/` folder and start the server (Java 21+ required).
 3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
 4. Run `/placard reload` in-game to validate and apply changes live.
 
@@ -111,7 +111,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.fraiocc.placard:placard-api:v1.2.2")
+    compileOnly("com.github.fraiocc.placard:placard-api:v1.3.0")
 }
 ```
 
@@ -156,7 +156,7 @@ You can also register custom `PlaceholderProvider`s (with Folia `ThreadAffinity`
 ./gradlew clean test build
 ```
 
-Output jar: `placard-paper/build/libs/placard-1.2.2.jar` (and `placard-velocity/build/libs/placard-velocity-1.2.2.jar` for Velocity).
+Output jar: `placard-paper/build/libs/placard-1.3.0.jar` (and `placard-velocity/build/libs/placard-velocity-1.3.0.jar` for Velocity).
 
 ## Documentation
 
