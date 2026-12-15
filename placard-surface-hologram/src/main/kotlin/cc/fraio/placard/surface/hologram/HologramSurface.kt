@@ -1,6 +1,8 @@
 package cc.fraio.placard.surface.hologram
 
 import cc.fraio.placard.api.action.ActionContext
+import cc.fraio.placard.api.hologram.HologramDefinition
+import cc.fraio.placard.api.hologram.HologramLocation
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.text.RenderContext
@@ -24,7 +26,7 @@ class HologramSurface(
 
     private val viewerStates = ConcurrentHashMap<UUID, HologramViewerState>()
     private val interactionTargets = ConcurrentHashMap<UUID, ConcurrentHashMap<Int, String>>()
-    private val lastClickMillis = ConcurrentHashMap<UUID, Long>()
+    private val lastClickNanos = ConcurrentHashMap<UUID, Long>()
     private val renderer = HologramRenderer(engine)
 
     override fun onViewerJoin(viewer: ViewerSession) {
@@ -39,7 +41,23 @@ class HologramSurface(
             }
         }
         interactionTargets.remove(viewer.uuid)
-        lastClickMillis.remove(viewer.uuid)
+        lastClickNanos.remove(viewer.uuid)
+    }
+
+    fun cleanupAll() {
+        for ((uuid, state) in viewerStates) {
+            val viewer = engine.viewers.get(uuid)
+            synchronized(state) {
+                if (viewer != null) {
+                    destroyAllFor(viewer, state.spawned)
+                } else {
+                    state.spawned.clear()
+                }
+            }
+        }
+        viewerStates.clear()
+        interactionTargets.clear()
+        lastClickNanos.clear()
     }
 
     override fun onViewerRespawn(viewer: ViewerSession) {
@@ -90,6 +108,7 @@ class HologramSurface(
         val worldHolograms = engine.holograms.nearby(pos.world, pos.x, pos.z)
         if (worldHolograms.isEmpty() && viewerMap.isEmpty()) return
         val registryVersion = engine.holograms.version()
+        val rendererGen = renderer.generation()
         val cellKey = HologramRegistryImpl.cellKey(pos.x, pos.z)
         val tick = engine.currentTick()
         var ctx: RenderContext? = null
@@ -120,8 +139,8 @@ class HologramSurface(
                 viewerMap.remove(def.id)
                 current = null
             }
-            val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
             if (current == null) {
+                val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
                 val initial = renderer.renderInitial(def, renderCtx)
                 val entityId = engine.packetBackend.nextEntityId()
                 viewer.trackEntity(entityId)
@@ -139,7 +158,7 @@ class HologramSurface(
                         metadata = renderer.buildMetadata(initial.text, def.style, def.viewDistance),
                     ),
                 )
-                viewerMap[def.id] = SpawnedHologram(
+                val spawned = SpawnedHologram(
                     displayEntityId = entityId,
                     interactionEntityId = null,
                     lastText = initial.text,
@@ -150,11 +169,18 @@ class HologramSurface(
                     compiled = initial.compiled,
                     lastLineComponents = initial.lineComponents,
                 )
+                viewerMap[def.id] = spawned
                 if (def.clickActions.isNotEmpty()) {
-                    attachClickInteraction(viewer, def.id, renderer.interactionWidth(def), renderer.interactionHeight(def))
+                    attachClickInteractionLocked(viewer, spawned, def, loc, renderer.interactionWidth(def), renderer.interactionHeight(def))
                 }
             } else {
-                val rendered = renderer.renderLines(def, renderCtx, current)
+                val comp = current.compiled
+                val rendered = if (comp != null && comp.allStatic && comp.generation == rendererGen && current.lastRawLines === def.lines) {
+                    current.lastText
+                } else {
+                    val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
+                    renderer.renderLines(def, renderCtx, current)
+                }
                 val viewDistanceChanged = current.lastViewDistance != def.viewDistance
                 if (viewDistanceChanged || (current.lastStyle !== def.style && current.lastStyle != def.style)) {
                     current.lastText = rendered
@@ -180,13 +206,13 @@ class HologramSurface(
                     val targetWidth = renderer.interactionWidth(def)
                     val targetHeight = renderer.interactionHeight(def)
                     if (current.interactionEntityId == null) {
-                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
+                        attachClickInteractionLocked(viewer, current, def, loc, targetWidth, targetHeight)
                     } else if (translationChanged ||
                         current.lastInteractionWidth != targetWidth ||
                         current.lastInteractionHeight != targetHeight
                     ) {
                         detachClickInteraction(viewer, current)
-                        attachClickInteraction(viewer, def.id, targetWidth, targetHeight)
+                        attachClickInteractionLocked(viewer, current, def, loc, targetWidth, targetHeight)
                     }
                 } else if (current.interactionEntityId != null) {
                     detachClickInteraction(viewer, current)
@@ -230,30 +256,41 @@ class HologramSurface(
             val spawned = viewerState.spawned[hologramId] ?: return
             val def = engine.holograms.get(hologramId) ?: return
             val loc = def.location ?: return
-            if (spawned.interactionEntityId != null) return
-
-            val interId = engine.packetBackend.nextEntityId()
-            viewer.trackEntity(interId)
-            engine.packetBackend.entities.spawnInteraction(
-                viewer.uuid,
-                InteractionSpec(
-                    entityId = interId,
-                    uuid = UUID.randomUUID(),
-                    x = loc.x + def.style.translationX,
-                    y = loc.y + def.style.translationY,
-                    z = loc.z + def.style.translationZ,
-                    width = width,
-                    height = height,
-                ),
-            )
-            spawned.interactionEntityId = interId
-            spawned.lastInteractionWidth = width
-            spawned.lastInteractionHeight = height
-            spawned.lastInteractionTx = def.style.translationX
-            spawned.lastInteractionTy = def.style.translationY
-            spawned.lastInteractionTz = def.style.translationZ
-            interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }[interId] = hologramId
+            attachClickInteractionLocked(viewer, spawned, def, loc, width, height)
         }
+    }
+
+    private fun attachClickInteractionLocked(
+        viewer: ViewerSession,
+        spawned: SpawnedHologram,
+        def: HologramDefinition,
+        loc: HologramLocation,
+        width: Float,
+        height: Float,
+    ) {
+        if (spawned.interactionEntityId != null) return
+
+        val interId = engine.packetBackend.nextEntityId()
+        viewer.trackEntity(interId)
+        engine.packetBackend.entities.spawnInteraction(
+            viewer.uuid,
+            InteractionSpec(
+                entityId = interId,
+                uuid = UUID.randomUUID(),
+                x = loc.x + def.style.translationX,
+                y = loc.y + def.style.translationY,
+                z = loc.z + def.style.translationZ,
+                width = width,
+                height = height,
+            ),
+        )
+        spawned.interactionEntityId = interId
+        spawned.lastInteractionWidth = width
+        spawned.lastInteractionHeight = height
+        spawned.lastInteractionTx = def.style.translationX
+        spawned.lastInteractionTy = def.style.translationY
+        spawned.lastInteractionTz = def.style.translationZ
+        interactionTargets.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }[interId] = def.id
     }
 
     private fun detachClickInteraction(viewer: ViewerSession, spawned: SpawnedHologram) {
@@ -269,10 +306,10 @@ class HologramSurface(
     override fun onInteractEntity(viewer: UUID, entityId: Int) {
         val hologramId = interactionTargets[viewer]?.get(entityId) ?: return
         val session = engine.viewers.get(viewer) ?: return
-        val now = System.currentTimeMillis()
+        val now = System.nanoTime()
         var allowed = false
-        lastClickMillis.compute(viewer) { _, prev ->
-            if (prev == null || now - prev >= CLICK_COOLDOWN_MS) {
+        lastClickNanos.compute(viewer) { _, prev ->
+            if (prev == null || now - prev >= CLICK_COOLDOWN_NANOS) {
                 allowed = true
                 now
             } else {
@@ -344,7 +381,7 @@ class HologramSurface(
 
     companion object {
         private const val HYSTERESIS_BLOCKS = 4.0
-        private const val CLICK_COOLDOWN_MS = 250L
+        private const val CLICK_COOLDOWN_NANOS = 250_000_000L
 
         fun defaultLocationProvider(): (UUID) -> ViewerPosition? = { uuid ->
             val player = Bukkit.getPlayer(uuid)

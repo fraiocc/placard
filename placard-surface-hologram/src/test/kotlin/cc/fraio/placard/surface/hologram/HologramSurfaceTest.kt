@@ -149,4 +149,72 @@ class HologramSurfaceTest {
         assertEquals(1, received.size)
         assertEquals(ActionContext("hologram", "clickable", "<green>Hello!"), received.single())
     }
+
+    @Test
+    fun `cleanupAll destroys all spawned display and interaction entities`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "cleanup-test",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 2.0, 64.0, 0.0),
+                lines = listOf("<aqua>Hello"),
+                viewDistance = 10.0,
+                clickActions = listOf("[message] hi"),
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+        verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, any()) }
+        verify(exactly = 1) { entities.spawnInteraction(viewer.uuid, any()) }
+
+        surface.cleanupAll()
+        verify(exactly = 1) { entities.destroy(viewer.uuid, match { it.size == 2 }) }
+    }
+
+    @Test
+    fun `static and unchanged dynamic holograms send zero redundant metadata updates`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "static-holo",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 2.0, 64.0, 0.0),
+                lines = listOf("<aqua>Static", "<gray>Line 2"),
+                viewDistance = 10.0,
+            ),
+        )
+        engine.holograms.register(
+            HologramDefinition(
+                id = "dynamic-holo",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 3.0, 64.0, 0.0),
+                lines = listOf("<aqua>Player: <ph:player_name>", "<gray>Static 2"),
+                viewDistance = 10.0,
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+        surface.tick(viewer)
+        surface.tick(viewer)
+
+        verify(exactly = 2) { entities.spawnDisplay(viewer.uuid, any()) }
+        verify(exactly = 0) { entities.updateMetadata(viewer.uuid, any(), any()) }
+    }
 }

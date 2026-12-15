@@ -21,6 +21,8 @@ internal class HologramRenderer(
     @Volatile
     private var cacheGeneration: Long = 0L
 
+    fun generation(): Long = cacheGeneration
+
     fun clearCaches() {
         cacheGeneration++
         compiledCache.clear()
@@ -127,14 +129,14 @@ internal class HologramRenderer(
         val lastParts = existing.lastLineComponents
         if (compiled.size == 1) {
             val rendered = compiled[0].render(ctx)
-            if (lastParts[0] === rendered) return existing.lastText
+            if (lastParts[0] === rendered || lastParts[0] == rendered) return existing.lastText
             lastParts[0] = rendered
             return rendered
         }
         var changed = false
         for (i in compiled.indices) {
             val rendered = compiled[i].render(ctx)
-            if (lastParts[i] !== rendered) {
+            if (lastParts[i] !== rendered && lastParts[i] != rendered) {
                 lastParts[i] = rendered
                 changed = true
             }
@@ -149,7 +151,7 @@ internal class HologramRenderer(
 
     fun buildMetadata(text: Component, style: HologramStyle, viewDistance: Double = 48.0) = DisplayMetadata.textDisplay(
         text = text,
-        billboard = BillboardMode.entries.firstOrNull { it.name.equals(style.billboard, ignoreCase = true) } ?: BillboardMode.CENTER,
+        billboard = parseBillboard(style.billboard),
         translationX = style.translationX,
         translationY = style.translationY,
         translationZ = style.translationZ,
@@ -162,9 +164,24 @@ internal class HologramRenderer(
         shadow = style.shadow,
         seeThrough = style.seeThrough,
         defaultBackground = style.defaultBackground,
-        alignment = TextAlignment.entries.firstOrNull { it.name.equals(style.alignment, ignoreCase = true) } ?: TextAlignment.CENTER,
+        alignment = parseAlignment(style.alignment),
         viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
     )
+
+    private fun parseBillboard(raw: String): BillboardMode = when {
+        raw.equals("CENTER", ignoreCase = true) -> BillboardMode.CENTER
+        raw.equals("FIXED", ignoreCase = true) -> BillboardMode.FIXED
+        raw.equals("VERTICAL", ignoreCase = true) -> BillboardMode.VERTICAL
+        raw.equals("HORIZONTAL", ignoreCase = true) -> BillboardMode.HORIZONTAL
+        else -> BillboardMode.CENTER
+    }
+
+    private fun parseAlignment(raw: String): TextAlignment = when {
+        raw.equals("CENTER", ignoreCase = true) -> TextAlignment.CENTER
+        raw.equals("LEFT", ignoreCase = true) -> TextAlignment.LEFT
+        raw.equals("RIGHT", ignoreCase = true) -> TextAlignment.RIGHT
+        else -> TextAlignment.CENTER
+    }
 
     fun interactionWidth(def: HologramDefinition): Float =
         1.5f * def.style.scaleX.coerceAtLeast(0.1f)
