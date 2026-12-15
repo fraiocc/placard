@@ -35,7 +35,7 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
 - **Live in-game hologram editor.** Create, edit lines, adjust every `text_display` style property, move, teleport, and remove holograms with full Brigadier tab completion (`/placard hologram edit <id> ...`).
 - **Atomic hot reload & hash-tracked auto-updater.** `/placard reload` validates every YAML file before applying changes—invalid configs never disrupt active displays. Config and language files auto-update defaults while preserving user edits and merging missing keys.
 - **Native Folia & high-concurrency design.** Per-player entity-scheduler ticking, async SQLite/YAML/skin I/O, value-deduplicated concurrent template caching, compact bitmask session state, and component tree diffing built for 5,000+ viewers.
-- **Zero NMS / Reflection.** All packets go through a clean `PacketBackend` SPI backed by external PacketEvents `2.14.0+`. A single Java 21 bytecode jar runs on both `1.21.11` (Java 21) and `26.x` (Java 25+).
+- **Zero NMS / Reflection.** All packets go through a clean `PacketBackend` SPI backed by external PacketEvents `2.15.1+`. A single Java 21 bytecode jar runs on both `1.21.11` (Java 21) and `26.x` (Java 25+, verified through `26.4`).
 - **Lightweight jar.** `PlacardPluginLoader` downloads runtime libraries (`kotlin-stdlib`, `configurate-yaml`, `sqlite-jdbc`) automatically via Paper's library loader.
 
 ## Performance
@@ -48,7 +48,7 @@ Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-view
 
 ## Installation
 
-1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+` (**required**). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
+1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (**required** for Minecraft `26.4+`; `2.14.0+` works on `1.21.11`–`26.3`). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
 2. Drop `placard-1.2.2.jar` into your `plugins/` folder and start the server (Java 21+ required).
 3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
 4. Run `/placard reload` in-game to validate and apply changes live.

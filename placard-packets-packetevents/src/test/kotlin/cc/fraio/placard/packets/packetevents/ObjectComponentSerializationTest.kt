@@ -44,4 +44,20 @@ class ObjectComponentSerializationTest {
         assertTrue(contents is PlayerHeadObjectContents)
         assertEquals("Steve", (contents as PlayerHeadObjectContents).name())
     }
+
+    @Test
+    fun `round trips sprite object component on 26_4`() {
+        val serializer264 = AdventureNBTSerializer(ClientVersion.V_26_4, false)
+        val original = Component.`object`(
+            ObjectContents.sprite(Key.key("minecraft:items"), Key.key("minecraft:item/diamond")),
+        )
+        val nbt = serializer264.serialize(original)
+        val roundTripped = serializer264.deserialize(nbt)
+
+        assertTrue(roundTripped is ObjectComponent, "Expected ObjectComponent but got $roundTripped")
+        val contents = (roundTripped as ObjectComponent).contents()
+        assertTrue(contents is SpriteObjectContents)
+        assertEquals(Key.key("minecraft:items"), (contents as SpriteObjectContents).atlas())
+        assertEquals(Key.key("minecraft:item/diamond"), contents.sprite())
+    }
 }
