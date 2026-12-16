@@ -70,6 +70,21 @@ class YamlHologramStorage(
                 if (definition.clickActions.isNotEmpty()) {
                     root.node("click-actions").setList(String::class.java, definition.clickActions)
                 }
+                if (definition.clickDistance != 6.0) {
+                    root.node("click-distance").set(definition.clickDistance)
+                }
+                if (definition.hoverActions.isNotEmpty()) {
+                    root.node("hover-actions").setList(String::class.java, definition.hoverActions)
+                }
+                if (definition.hoverLines.isNotEmpty()) {
+                    root.node("hover-lines").setList(String::class.java, definition.hoverLines)
+                }
+                if (definition.hoverScale != 1.0f) {
+                    root.node("hover-scale").set(definition.hoverScale)
+                }
+                if (definition.hoverDistance != 6.0) {
+                    root.node("hover-distance").set(definition.hoverDistance)
+                }
                 val s = definition.style
                 val styleNode = root.node("style")
                 styleNode.node("billboard").set(s.billboard)
@@ -143,6 +158,13 @@ class YamlHologramStorage(
         }
         val lines = root.node("lines").getList(String::class.java, emptyList()) ?: emptyList()
         val clickActions = root.node("click-actions").getList(String::class.java, emptyList()) ?: emptyList()
+        val rawClickDist = root.node("click-distance").getDouble(6.0)
+        val clickDistance = if (rawClickDist.isFinite()) rawClickDist.coerceIn(0.5, 32.0) else 6.0
+        val hoverActions = root.node("hover-actions").getList(String::class.java, emptyList()) ?: emptyList()
+        val hoverLines = root.node("hover-lines").getList(String::class.java, emptyList()) ?: emptyList()
+        val hoverScale = finiteFloat(root.node("hover-scale").getFloat(1.0f), 1.0f).coerceIn(0.1f, 8.0f)
+        val rawHoverDist = root.node("hover-distance").getDouble(6.0)
+        val hoverDistance = if (rawHoverDist.isFinite()) rawHoverDist.coerceIn(0.5, 32.0) else 6.0
         val rawViewDist = root.node("view-distance").getDouble(48.0)
         val viewDistance = if (rawViewDist.isFinite()) rawViewDist.coerceIn(1.0, 256.0) else 48.0
         val condStr = root.node("condition").string
@@ -178,6 +200,11 @@ class YamlHologramStorage(
             conditionExpression = condStr,
             style = style,
             clickActions = clickActions,
+            clickDistance = clickDistance,
+            hoverActions = hoverActions,
+            hoverLines = hoverLines,
+            hoverScale = hoverScale,
+            hoverDistance = hoverDistance,
         )
     }
 

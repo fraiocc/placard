@@ -10,6 +10,7 @@ import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.EntityPackets
 import cc.fraio.placard.core.packet.InteractionSpec
+import cc.fraio.placard.core.packet.MetadataEntry
 import cc.fraio.placard.core.packet.PacketBackend
 import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.scheduler.Scheduler
@@ -216,5 +217,91 @@ class HologramSurfaceTest {
 
         verify(exactly = 2) { entities.spawnDisplay(viewer.uuid, any()) }
         verify(exactly = 0) { entities.updateMetadata(viewer.uuid, any(), any()) }
+    }
+
+    @Test
+    fun `applies visual hover effects with automatic revert and supports ranged click`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val received = mutableListOf<ActionContext>()
+        engine.actions.register(object : Action {
+            override val id: String = "message"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                received += context
+            }
+        })
+
+        var pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0, eyeY = 65.62, dirX = -1.0, dirY = 0.0, dirZ = 0.0)
+        val surface = HologramSurface(engine) { pos }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "portal",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 4.0, 65.5, 0.0),
+                lines = listOf("<aqua>Portal"),
+                viewDistance = 16.0,
+                clickActions = listOf("[message] clicked"),
+                clickDistance = 6.0,
+                hoverActions = listOf("[message] hovered"),
+                hoverLines = listOf("<gold>▶ Click to join!"),
+                hoverScale = 1.25f,
+                hoverDistance = 5.0,
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+
+        // Initially looking away: spawns normal hologram, no hover action
+        surface.tick(viewer)
+        assertEquals(0, received.size)
+        verify(exactly = 1) {
+            entities.spawnDisplay(
+                viewer.uuid,
+                match { spec -> spec.metadata.any { it is MetadataEntry.Vector3Val && it.index == 12 && it.x == 1.0f } },
+            )
+        }
+
+        // Look straight at hologram (distance 4 <= hoverDistance 5): triggers hoverActions once + scales to 1.25f
+        pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0, eyeY = 65.62, dirX = 1.0, dirY = 0.0, dirZ = 0.0)
+        surface.tick(viewer)
+        surface.tick(viewer)
+        assertEquals(listOf(ActionContext("hologram", "portal", "hovered")), received)
+        verify(exactly = 1) {
+            entities.updateMetadata(
+                viewer.uuid,
+                any(),
+                match { list -> list.any { it is MetadataEntry.Vector3Val && it.index == 12 && it.x == 1.25f } },
+            )
+        }
+
+        // Ranged click while looking at hologram (distance 4 <= clickDistance 6)
+        assertEquals(true, surface.handlePlayerClick(viewer.uuid))
+        assertEquals(
+            listOf(
+                ActionContext("hologram", "portal", "hovered"),
+                ActionContext("hologram", "portal", "clicked"),
+            ),
+            received,
+        )
+
+        // Look away: automatically reverts scale back to 1.0f
+        pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0, eyeY = 65.62, dirX = -1.0, dirY = 0.0, dirZ = 0.0)
+        surface.tick(viewer)
+        verify(exactly = 1) {
+            entities.updateMetadata(
+                viewer.uuid,
+                any(),
+                match { list -> list.any { it is MetadataEntry.Vector3Val && it.index == 12 && it.x == 1.0f } },
+            )
+        }
+
+        // Out of clickDistance (distance 10 > 6): ranged click returns false
+        pos = HologramSurface.ViewerPosition("world", -6.0, 64.0, 0.0, eyeY = 65.62, dirX = 1.0, dirY = 0.0, dirZ = 0.0)
+        assertEquals(false, surface.handlePlayerClick(viewer.uuid))
     }
 }

@@ -39,10 +39,9 @@ internal class HologramRenderer(
     }
 
     fun renderInitial(
-        def: HologramDefinition,
+        rawLines: List<String>,
         ctx: RenderContext,
     ): InitialHologramRender {
-        val rawLines = def.lines
         if (rawLines.isEmpty()) {
             return InitialHologramRender(Component.empty(), null, emptyArray())
         }
@@ -81,11 +80,10 @@ internal class HologramRenderer(
     }
 
     fun renderLines(
-        def: HologramDefinition,
+        rawLines: List<String>,
         ctx: RenderContext,
         existing: SpawnedHologram?,
     ): Component {
-        val rawLines = def.lines
         if (rawLines.isEmpty()) return Component.empty()
         val gen = cacheGeneration
         if (existing == null) {

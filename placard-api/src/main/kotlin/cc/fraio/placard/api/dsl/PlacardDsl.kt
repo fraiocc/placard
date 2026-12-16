@@ -128,8 +128,13 @@ class HologramDsl(private val id: String, private val placard: Placard) {
     var viewDistance: Double = 48.0
     var condition: Condition? = null
     var style: HologramStyle = HologramStyle()
+    var clickDistance: Double = 6.0
+    var hoverDistance: Double = 6.0
+    var hoverScale: Float = 1.0f
     private val lineList = mutableListOf<String>()
     private val actionList = mutableListOf<String>()
+    private val hoverActionList = mutableListOf<String>()
+    private val hoverLineList = mutableListOf<String>()
 
     fun location(world: String, x: Double, y: Double, z: Double, yaw: Float = 0f, pitch: Float = 0f) {
         location = HologramLocation(world, x, y, z, yaw, pitch)
@@ -151,6 +156,14 @@ class HologramDsl(private val id: String, private val placard: Placard) {
         actionList += rawAction
     }
 
+    fun hoverAction(rawAction: String) {
+        hoverActionList += rawAction
+    }
+
+    fun hoverLines(vararg texts: String) {
+        hoverLineList.addAll(texts)
+    }
+
     fun style(block: HologramStyleDsl.() -> Unit) {
         style = HologramStyleDsl(style).apply(block).build()
     }
@@ -164,6 +177,11 @@ class HologramDsl(private val id: String, private val placard: Placard) {
         condition = condition,
         style = style,
         clickActions = actionList.toList(),
+        clickDistance = clickDistance,
+        hoverActions = hoverActionList.toList(),
+        hoverLines = hoverLineList.toList(),
+        hoverScale = hoverScale,
+        hoverDistance = hoverDistance,
     )
 }
 

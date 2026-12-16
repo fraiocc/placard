@@ -1,4 +1,4 @@
-config-version: 4
+config-version: 5
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Bu komutu yalnızca oyuncular kullanabilir.</error>"
 state:
@@ -79,6 +79,12 @@ hologram:
     see-through: "Saydamlık"
     default-background: "Varsayılan arka plan"
     rotation: "Dönüş"
+    click-actions: "Tıklama eylemleri"
+    click-distance: "Tıklama mesafesi"
+    hover-actions: "Hover eylemleri"
+    hover-distance: "Hover mesafesi"
+    hover-scale: "Hover ölçeği"
+    hover-lines: "Hover satırları"
   info:
     title: "<prefix> <gray>Hologram <primary><id></primary></gray>"
     style: "<dark_gray>  -</dark_gray> <gray>Billboard:</gray> <primary><billboard></primary> <dark_gray>|</dark_gray> <gray>Hizalama:</gray> <primary><alignment></primary> <dark_gray>|</dark_gray> <gray>Ölçek:</gray> <primary><scale></primary>"

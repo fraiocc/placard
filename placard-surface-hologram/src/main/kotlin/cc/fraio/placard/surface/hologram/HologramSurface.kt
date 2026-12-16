@@ -37,6 +37,7 @@ class HologramSurface(
         val state = viewerStates.remove(viewer.uuid)
         if (state != null) {
             synchronized(state) {
+                state.hoveredHologramId = null
                 destroyAllFor(viewer, state.spawned)
             }
         }
@@ -71,6 +72,7 @@ class HologramSurface(
                 }
             }
             state.spawned.clear()
+            state.hoveredHologramId = null
             state.lastRegistryVersion = -1L
             state.lastWorld = ""
             state.lastCellKey = Long.MIN_VALUE
@@ -92,26 +94,50 @@ class HologramSurface(
             if (engine.viewers.get(viewer.uuid) !== viewer) return
             viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
         }
-        synchronized(viewerState) {
+        val hoverEntered = synchronized(viewerState) {
             tickLocked(viewer, viewerState)
+        }
+        if (hoverEntered != null) {
+            dispatchHoverEnter(viewer, hoverEntered)
         }
     }
 
-    private fun tickLocked(viewer: ViewerSession, viewerState: HologramViewerState) {
+    private fun tickLocked(viewer: ViewerSession, viewerState: HologramViewerState): HologramDefinition? {
         val viewerMap = viewerState.spawned
         if (!viewer.isSurfaceEnabled(id)) {
             if (viewerMap.isNotEmpty()) destroyAllFor(viewer, viewerMap)
-            return
+            viewerState.hoveredHologramId = null
+            return null
         }
 
-        val pos = locationProvider(viewer.uuid) ?: return
+        val pos = locationProvider(viewer.uuid) ?: return null
         val worldHolograms = engine.holograms.nearby(pos.world, pos.x, pos.z)
-        if (worldHolograms.isEmpty() && viewerMap.isEmpty()) return
+        if (worldHolograms.isEmpty() && viewerMap.isEmpty()) {
+            viewerState.hoveredHologramId = null
+            return null
+        }
         val registryVersion = engine.holograms.version()
         val rendererGen = renderer.generation()
         val cellKey = HologramRegistryImpl.cellKey(pos.x, pos.z)
         val tick = engine.currentTick()
         var ctx: RenderContext? = null
+
+        val hasLookDir = pos.dirX != 0.0 || pos.dirY != 0.0 || pos.dirZ != 0.0
+        var hoveredDef: HologramDefinition? = null
+        if (hasLookDir) {
+            var bestDist = Double.MAX_VALUE
+            for (def in worldHolograms) {
+                if (def.hoverActions.isEmpty() && def.hoverLines.isEmpty() && def.hoverScale == 1.0f) continue
+                val loc = def.location ?: continue
+                if (def.condition?.evaluate(viewer) == false) continue
+                val hit = hitDistance(pos, def, loc, def.hoverDistance)
+                if (hit >= 0.0 && hit < bestDist) {
+                    bestDist = hit
+                    hoveredDef = def
+                }
+            }
+        }
+        val nextHoverId = hoveredDef?.id
 
         for (def in worldHolograms) {
             val loc = def.location ?: continue
@@ -139,9 +165,20 @@ class HologramSurface(
                 viewerMap.remove(def.id)
                 current = null
             }
+            val isHovered = def.id == nextHoverId
+            val activeLines = if (isHovered && def.hoverLines.isNotEmpty()) def.hoverLines else def.lines
+            val activeStyle = if (isHovered && def.hoverScale != 1.0f) {
+                def.style.copy(
+                    scaleX = def.style.scaleX * def.hoverScale,
+                    scaleY = def.style.scaleY * def.hoverScale,
+                    scaleZ = def.style.scaleZ * def.hoverScale,
+                )
+            } else {
+                def.style
+            }
             if (current == null) {
                 val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
-                val initial = renderer.renderInitial(def, renderCtx)
+                val initial = renderer.renderInitial(activeLines, renderCtx)
                 val entityId = engine.packetBackend.nextEntityId()
                 viewer.trackEntity(entityId)
                 engine.packetBackend.entities.spawnDisplay(
@@ -155,7 +192,7 @@ class HologramSurface(
                         z = loc.z,
                         yaw = loc.yaw,
                         pitch = loc.pitch,
-                        metadata = renderer.buildMetadata(initial.text, def.style, def.viewDistance),
+                        metadata = renderer.buildMetadata(initial.text, activeStyle, def.viewDistance),
                     ),
                 )
                 val spawned = SpawnedHologram(
@@ -163,9 +200,9 @@ class HologramSurface(
                     interactionEntityId = null,
                     lastText = initial.text,
                     lastLocation = loc,
-                    lastStyle = def.style,
+                    lastStyle = activeStyle,
                     lastViewDistance = def.viewDistance,
-                    lastRawLines = def.lines,
+                    lastRawLines = activeLines,
                     compiled = initial.compiled,
                     lastLineComponents = initial.lineComponents,
                 )
@@ -175,21 +212,21 @@ class HologramSurface(
                 }
             } else {
                 val comp = current.compiled
-                val rendered = if (comp != null && comp.allStatic && comp.generation == rendererGen && current.lastRawLines === def.lines) {
+                val rendered = if (comp != null && comp.allStatic && comp.generation == rendererGen && current.lastRawLines === activeLines) {
                     current.lastText
                 } else {
                     val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
-                    renderer.renderLines(def, renderCtx, current)
+                    renderer.renderLines(activeLines, renderCtx, current)
                 }
                 val viewDistanceChanged = current.lastViewDistance != def.viewDistance
-                if (viewDistanceChanged || (current.lastStyle !== def.style && current.lastStyle != def.style)) {
+                if (viewDistanceChanged || (current.lastStyle !== activeStyle && current.lastStyle != activeStyle)) {
                     current.lastText = rendered
-                    current.lastStyle = def.style
+                    current.lastStyle = activeStyle
                     current.lastViewDistance = def.viewDistance
                     engine.packetBackend.entities.updateMetadata(
                         viewer.uuid,
                         current.displayEntityId,
-                        renderer.buildMetadata(rendered, def.style, def.viewDistance),
+                        renderer.buildMetadata(rendered, activeStyle, def.viewDistance),
                     )
                 } else if (current.lastText !== rendered && current.lastText != rendered) {
                     current.lastText = rendered
@@ -248,6 +285,111 @@ class HologramSurface(
         viewerState.lastRegistryVersion = registryVersion
         viewerState.lastWorld = pos.world
         viewerState.lastCellKey = cellKey
+
+        val prevHoverId = viewerState.hoveredHologramId
+        if (prevHoverId == nextHoverId) return null
+        viewerState.hoveredHologramId = nextHoverId
+        return hoveredDef
+    }
+
+    private fun hitDistance(
+        pos: ViewerPosition,
+        def: HologramDefinition,
+        loc: HologramLocation,
+        maxDistance: Double,
+    ): Double {
+        val dx = loc.x - pos.x
+        val dy = loc.y - pos.y
+        val dz = loc.z - pos.z
+        val bound = maxDistance + 2.0
+        if (dx * dx + dy * dy + dz * dz > bound * bound) return -1.0
+        val halfW = renderer.interactionWidth(def) * 0.5
+        val height = renderer.interactionHeight(def).toDouble()
+        val cx = loc.x + def.style.translationX
+        val cy = loc.y + def.style.translationY
+        val cz = loc.z + def.style.translationZ
+        return rayBoxDistance(
+            pos.x, pos.eyeY, pos.z,
+            pos.dirX, pos.dirY, pos.dirZ,
+            cx - halfW, cy, cz - halfW,
+            cx + halfW, cy + height, cz + halfW,
+            maxDistance,
+        )
+    }
+
+    private fun dispatchHoverEnter(viewer: ViewerSession, entered: HologramDefinition) {
+        if (engine.viewers.get(viewer.uuid) !== viewer) return
+        if (entered.hoverActions.isEmpty()) return
+        runCatching {
+            engine.actions.get("hologram_hover")?.execute(viewer, ActionContext(id, entered.id))
+        }.onFailure { err ->
+            engine.logger.log(java.util.logging.Level.WARNING, "Hologram hover hook failed for '${entered.id}'", err)
+        }
+        for (raw in entered.hoverActions) {
+            val (actionId, payload) = renderer.parseClickAction(raw) ?: continue
+            runCatching {
+                engine.actions.get(actionId)?.execute(viewer, ActionContext(id, entered.id, payload))
+            }.onFailure { err ->
+                engine.logger.log(java.util.logging.Level.WARNING, "Hologram hover action '$actionId' failed for '${entered.id}'", err)
+            }
+        }
+    }
+
+    fun handlePlayerClick(viewerUuid: UUID): Boolean {
+        val session = engine.viewers.get(viewerUuid) ?: return false
+        if (!session.isSurfaceEnabled(id)) return false
+        val pos = locationProvider(viewerUuid) ?: return false
+        if (pos.dirX == 0.0 && pos.dirY == 0.0 && pos.dirZ == 0.0) return false
+
+        val nearby = engine.holograms.nearby(pos.world, pos.x, pos.z)
+        if (nearby.isEmpty()) return false
+
+        var bestDef: HologramDefinition? = null
+        var bestDist = Double.MAX_VALUE
+        for (def in nearby) {
+            if (def.clickActions.isEmpty()) continue
+            val loc = def.location ?: continue
+            if (def.condition?.evaluate(session) == false) continue
+            val hit = hitDistance(pos, def, loc, def.clickDistance)
+            if (hit >= 0.0 && hit < bestDist) {
+                bestDist = hit
+                bestDef = def
+            }
+        }
+        val target = bestDef ?: return false
+        if (!tryAcquireClickCooldown(viewerUuid)) return false
+        executeClickActions(session, target)
+        return true
+    }
+
+    private fun tryAcquireClickCooldown(viewer: UUID): Boolean {
+        val now = System.nanoTime()
+        var allowed = false
+        lastClickNanos.compute(viewer) { _, prev ->
+            if (prev == null || now - prev >= CLICK_COOLDOWN_NANOS) {
+                allowed = true
+                now
+            } else {
+                prev
+            }
+        }
+        return allowed
+    }
+
+    private fun executeClickActions(session: ViewerSession, def: HologramDefinition) {
+        runCatching {
+            engine.actions.get("hologram_click")?.execute(session, ActionContext(id, def.id))
+        }.onFailure { err ->
+            engine.logger.log(java.util.logging.Level.WARNING, "Hologram click hook failed for '${def.id}'", err)
+        }
+        for (raw in def.clickActions) {
+            val (actionId, payload) = renderer.parseClickAction(raw) ?: continue
+            runCatching {
+                engine.actions.get(actionId)?.execute(session, ActionContext(id, def.id, payload))
+            }.onFailure { err ->
+                engine.logger.log(java.util.logging.Level.WARNING, "Hologram click action '$actionId' failed for '${def.id}'", err)
+            }
+        }
     }
 
     fun attachClickInteraction(viewer: ViewerSession, hologramId: String, width: Float, height: Float) {
@@ -306,35 +448,13 @@ class HologramSurface(
     override fun onInteractEntity(viewer: UUID, entityId: Int) {
         val hologramId = interactionTargets[viewer]?.get(entityId) ?: return
         val session = engine.viewers.get(viewer) ?: return
-        val now = System.nanoTime()
-        var allowed = false
-        lastClickNanos.compute(viewer) { _, prev ->
-            if (prev == null || now - prev >= CLICK_COOLDOWN_NANOS) {
-                allowed = true
-                now
-            } else {
-                prev
-            }
-        }
-        if (!allowed) return
+        if (!tryAcquireClickCooldown(viewer)) return
         engine.scheduler.runPlayer(viewer) {
             if (engine.viewers.get(viewer) !== session) return@runPlayer
             if (interactionTargets[viewer]?.get(entityId) != hologramId) return@runPlayer
             val def = engine.holograms.get(hologramId) ?: return@runPlayer
             if (def.condition?.evaluate(session) == false) return@runPlayer
-            runCatching {
-                engine.actions.get("hologram_click")?.execute(session, ActionContext(id, hologramId))
-            }.onFailure { err ->
-                engine.logger.log(java.util.logging.Level.WARNING, "Hologram click hook failed for '$hologramId'", err)
-            }
-            for (raw in def.clickActions) {
-                val (actionId, payload) = renderer.parseClickAction(raw) ?: continue
-                runCatching {
-                    engine.actions.get(actionId)?.execute(session, ActionContext(id, hologramId, payload))
-                }.onFailure { err ->
-                    engine.logger.log(java.util.logging.Level.WARNING, "Hologram click action '$actionId' failed for '$hologramId'", err)
-                }
-            }
+            executeClickActions(session, def)
         }
     }
 
@@ -370,22 +490,93 @@ class HologramSurface(
         }
     }
 
-    data class ViewerPosition(val world: String, val x: Double, val y: Double, val z: Double)
+    data class ViewerPosition(
+        val world: String,
+        val x: Double,
+        val y: Double,
+        val z: Double,
+        val eyeY: Double = y + 1.62,
+        val dirX: Double = 0.0,
+        val dirY: Double = 0.0,
+        val dirZ: Double = 0.0,
+    )
 
     private class HologramViewerState(
         val spawned: HashMap<String, SpawnedHologram> = HashMap(2),
         var lastRegistryVersion: Long = -1L,
         var lastWorld: String = "",
         var lastCellKey: Long = Long.MIN_VALUE,
+        var hoveredHologramId: String? = null,
     )
 
     companion object {
         private const val HYSTERESIS_BLOCKS = 4.0
         private const val CLICK_COOLDOWN_NANOS = 250_000_000L
 
+        internal fun rayBoxDistance(
+            ox: Double,
+            oy: Double,
+            oz: Double,
+            dx: Double,
+            dy: Double,
+            dz: Double,
+            minX: Double,
+            minY: Double,
+            minZ: Double,
+            maxX: Double,
+            maxY: Double,
+            maxZ: Double,
+            maxDist: Double,
+        ): Double {
+            var tMin = 0.0
+            var tMax = maxDist
+
+            if (dx == 0.0) {
+                if (ox < minX || ox > maxX) return -1.0
+            } else {
+                val inv = 1.0 / dx
+                var t1 = (minX - ox) * inv
+                var t2 = (maxX - ox) * inv
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                if (t1 > tMin) tMin = t1
+                if (t2 < tMax) tMax = t2
+                if (tMin > tMax) return -1.0
+            }
+
+            if (dy == 0.0) {
+                if (oy < minY || oy > maxY) return -1.0
+            } else {
+                val inv = 1.0 / dy
+                var t1 = (minY - oy) * inv
+                var t2 = (maxY - oy) * inv
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                if (t1 > tMin) tMin = t1
+                if (t2 < tMax) tMax = t2
+                if (tMin > tMax) return -1.0
+            }
+
+            if (dz == 0.0) {
+                if (oz < minZ || oz > maxZ) return -1.0
+            } else {
+                val inv = 1.0 / dz
+                var t1 = (minZ - oz) * inv
+                var t2 = (maxZ - oz) * inv
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                if (t1 > tMin) tMin = t1
+                if (t2 < tMax) tMax = t2
+                if (tMin > tMax) return -1.0
+            }
+
+            return if (tMax >= 0.0 && tMin <= maxDist) tMin else -1.0
+        }
+
         fun defaultLocationProvider(): (UUID) -> ViewerPosition? = { uuid ->
             val player = Bukkit.getPlayer(uuid)
-            player?.let { ViewerPosition(it.world.name, it.x, it.y, it.z) }
+            player?.let {
+                val eye = it.eyeLocation
+                val dir = eye.direction
+                ViewerPosition(it.world.name, it.x, it.y, it.z, eye.y, dir.x, dir.y, dir.z)
+            }
         }
     }
 }

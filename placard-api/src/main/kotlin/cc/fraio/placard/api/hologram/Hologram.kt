@@ -43,6 +43,11 @@ data class HologramDefinition(
     val conditionExpression: String? = null,
     val style: HologramStyle = HologramStyle(),
     val clickActions: List<String> = emptyList(),
+    val clickDistance: Double = 6.0,
+    val hoverActions: List<String> = emptyList(),
+    val hoverLines: List<String> = emptyList(),
+    val hoverScale: Float = 1.0f,
+    val hoverDistance: Double = 6.0,
 )
 
 interface HologramRegistry {

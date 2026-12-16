@@ -21,16 +21,21 @@ import cc.fraio.placard.surface.nametag.NametagModule
 import cc.fraio.placard.surface.nametag.TargetPlayerState
 import cc.fraio.placard.surface.sidebar.SidebarModule
 import cc.fraio.placard.surface.tablist.TablistModule
+import net.kyori.adventure.key.Key
+import net.kyori.adventure.sound.Sound
 import org.bstats.bukkit.Metrics
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
+import org.bukkit.event.block.Action as BukkitInteractAction
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerRespawnEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
@@ -334,6 +339,19 @@ class PlacardPlugin : JavaPlugin(), Listener {
         }
     }
 
+    @EventHandler
+    fun onPlayerInteract(event: PlayerInteractEvent) {
+        val act = event.action
+        val isClick = act == BukkitInteractAction.LEFT_CLICK_AIR ||
+            act == BukkitInteractAction.LEFT_CLICK_BLOCK ||
+            act == BukkitInteractAction.RIGHT_CLICK_AIR ||
+            act == BukkitInteractAction.RIGHT_CLICK_BLOCK
+        if (!isClick) return
+        if (event.hand != null && event.hand != EquipmentSlot.HAND) return
+        val holoSurface = engine.surface("hologram") as? HologramSurface ?: return
+        holoSurface.handlePlayerClick(event.player.uniqueId)
+    }
+
     private fun registerBuiltinActions() {
         engine.actions.register(object : Action {
             override val id: String = "message"
@@ -354,6 +372,28 @@ class PlacardPlugin : JavaPlugin(), Listener {
                 scheduler.runGlobal {
                     Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd)
                 }
+            }
+        })
+        engine.actions.register(object : Action {
+            override val id: String = "actionbar"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                val payload = context.arguments
+                if (payload.isBlank()) return
+                val component = engine.templates.compile(payload).render(RenderContext(viewer, engine.currentTick()))
+                Bukkit.getPlayer(viewer.uuid)?.sendActionBar(component)
+            }
+        })
+        engine.actions.register(object : Action {
+            override val id: String = "sound"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                val parts = context.arguments.trim().split(Regex("\\s+"))
+                val rawKey = parts.firstOrNull()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
+                val key = runCatching {
+                    if (':' in rawKey) Key.key(rawKey) else Key.key("minecraft", rawKey)
+                }.getOrNull() ?: return
+                val volume = parts.getOrNull(1)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 10f) ?: 1.0f
+                val pitch = parts.getOrNull(2)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1.0f
+                Bukkit.getPlayer(viewer.uuid)?.playSound(Sound.sound(key, Sound.Source.MASTER, volume, pitch))
             }
         })
         engine.actions.register(object : Action {

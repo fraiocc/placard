@@ -89,6 +89,12 @@ class HologramCommands(
                 .then(moveHereNode())
                 .then(rotationNode())
                 .then(viewDistanceNode())
+                .then(clickActionNode())
+                .then(clickDistanceNode())
+                .then(hoverActionNode())
+                .then(hoverDistanceNode())
+                .then(hoverScaleNode())
+                .then(hoverLineNode())
                 .then(scaleNode())
                 .then(backgroundNode())
                 .then(billboardNode())
@@ -258,6 +264,242 @@ class HologramCommands(
                     Command.SINGLE_SUCCESS
                 },
         )
+
+    private fun clickActionNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        actionListNode(
+            literal = "clickaction",
+            propertyKey = "hologram.property.click-actions",
+            getter = { it.clickActions },
+            setter = { def, list -> def.copy(clickActions = list) },
+        )
+
+    private fun hoverActionNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        actionListNode(
+            literal = "hoveraction",
+            propertyKey = "hologram.property.hover-actions",
+            getter = { it.hoverActions },
+            setter = { def, list -> def.copy(hoverActions = list) },
+        )
+
+    private fun actionListNode(
+        literal: String,
+        propertyKey: String,
+        getter: (HologramDefinition) -> List<String>,
+        setter: (HologramDefinition, List<String>) -> HologramDefinition,
+    ): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal(literal)
+            .then(
+                Commands.literal("add").then(
+                    Commands.argument("action", StringArgumentType.greedyString())
+                        .suggests { _, b ->
+                            ACTION_SUGGESTIONS.forEach(b::suggest)
+                            b.buildFuture()
+                        }
+                        .executes { ctx ->
+                            val id = StringArgumentType.getString(ctx, "id")
+                            val raw = StringArgumentType.getString(ctx, "action").trim()
+                            var count = 0
+                            if (updateHologram(ctx.source.sender, id) { cur ->
+                                val next = getter(cur) + raw
+                                count = next.size
+                                setter(cur, next)
+                            }) {
+                                messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get(propertyKey), "id" to id, "value" to count)
+                            }
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+            .then(
+                Commands.literal("remove").then(
+                    Commands.argument("index", IntegerArgumentType.integer(1, MAX_LINES))
+                        .suggests { ctx, b ->
+                            val id = optionalId(ctx)
+                            val count = engine.holograms.get(id ?: "")?.let(getter)?.size ?: 0
+                            (1..count).forEach { b.suggest(it) }
+                            b.buildFuture()
+                        }
+                        .executes { ctx ->
+                            val id = StringArgumentType.getString(ctx, "id")
+                            val idx = IntegerArgumentType.getInteger(ctx, "index") - 1
+                            val existing = engine.holograms.get(id)
+                            if (existing == null) {
+                                messages.send(ctx.source.sender, "hologram.unknown", "id" to id)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            val list = getter(existing)
+                            if (idx !in list.indices) {
+                                messages.send(ctx.source.sender, "hologram.line-missing", "line" to idx + 1)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            var count = 0
+                            if (updateHologram(ctx.source.sender, id) { cur ->
+                                val next = getter(cur).toMutableList().apply { if (idx in indices) removeAt(idx) }
+                                count = next.size
+                                setter(cur, next)
+                            }) {
+                                messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get(propertyKey), "id" to id, "value" to count)
+                            }
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+            .then(
+                Commands.literal("clear").executes { ctx ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    if (updateHologram(ctx.source.sender, id) { setter(it, emptyList()) }) {
+                        messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get(propertyKey), "id" to id, "value" to 0)
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+            )
+
+    private fun clickDistanceNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("clickdistance").then(
+            Commands.argument("blocks", DoubleArgumentType.doubleArg(0.5, 32.0))
+                .suggests { _, b ->
+                    listOf("3.0", "6.0", "10.0", "16.0").forEach(b::suggest)
+                    b.buildFuture()
+                }
+                .executes { ctx ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    val dist = DoubleArgumentType.getDouble(ctx, "blocks")
+                    if (updateHologram(ctx.source.sender, id) { it.copy(clickDistance = dist) }) {
+                        messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.click-distance"), "id" to id, "value" to dist)
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+        )
+
+    private fun hoverDistanceNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("hoverdistance").then(
+            Commands.argument("blocks", DoubleArgumentType.doubleArg(0.5, 32.0))
+                .suggests { _, b ->
+                    listOf("3.0", "6.0", "10.0", "16.0").forEach(b::suggest)
+                    b.buildFuture()
+                }
+                .executes { ctx ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    val dist = DoubleArgumentType.getDouble(ctx, "blocks")
+                    if (updateHologram(ctx.source.sender, id) { it.copy(hoverDistance = dist) }) {
+                        messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.hover-distance"), "id" to id, "value" to dist)
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+        )
+
+    private fun hoverScaleNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("hoverscale").then(
+            Commands.argument("scale", FloatArgumentType.floatArg(0.1f, 8.0f))
+                .suggests { _, b ->
+                    listOf("1.0", "1.1", "1.15", "1.25", "1.5").forEach(b::suggest)
+                    b.buildFuture()
+                }
+                .executes { ctx ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    val scale = FloatArgumentType.getFloat(ctx, "scale")
+                    if (updateHologram(ctx.source.sender, id) { it.copy(hoverScale = scale) }) {
+                        messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.hover-scale"), "id" to id, "value" to scale)
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+        )
+
+    private fun hoverLineNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("hoverline")
+            .then(
+                Commands.literal("add").then(
+                    Commands.argument("text", StringArgumentType.greedyString())
+                        .suggests { _, b ->
+                            b.suggest("<gold>▶ Click to join!</gold>")
+                            b.suggest("<gradient:#8fa8ff:#9ad1c4>Hovered</gradient>")
+                            b.buildFuture()
+                        }
+                        .executes { ctx ->
+                            val id = StringArgumentType.getString(ctx, "id")
+                            val text = StringArgumentType.getString(ctx, "text")
+                            var count = 0
+                            if (updateHologram(ctx.source.sender, id) { cur ->
+                                val next = cur.hoverLines + text
+                                count = next.size
+                                cur.copy(hoverLines = next)
+                            }) {
+                                messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.hover-lines"), "id" to id, "value" to count)
+                            }
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+            .then(
+                Commands.literal("set").then(
+                    Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
+                        .suggests { ctx, b ->
+                            val id = optionalId(ctx)
+                            val count = engine.holograms.get(id ?: "")?.hoverLines?.size ?: 1
+                            (1..count.coerceAtLeast(1)).forEach { b.suggest(it) }
+                            b.buildFuture()
+                        }
+                        .then(
+                            Commands.argument("text", StringArgumentType.greedyString())
+                                .executes { ctx ->
+                                    val id = StringArgumentType.getString(ctx, "id")
+                                    val idx = IntegerArgumentType.getInteger(ctx, "line") - 1
+                                    val text = StringArgumentType.getString(ctx, "text")
+                                    if (updateHologram(ctx.source.sender, id) { cur ->
+                                        val next = cur.hoverLines.toMutableList()
+                                        while (next.size <= idx) next.add("")
+                                        next[idx] = text
+                                        cur.copy(hoverLines = next)
+                                    }) {
+                                        messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.hover-lines"), "id" to id, "value" to (idx + 1))
+                                    }
+                                    Command.SINGLE_SUCCESS
+                                },
+                        ),
+                ),
+            )
+            .then(
+                Commands.literal("remove").then(
+                    Commands.argument("line", IntegerArgumentType.integer(1, MAX_LINES))
+                        .suggests { ctx, b ->
+                            val id = optionalId(ctx)
+                            val count = engine.holograms.get(id ?: "")?.hoverLines?.size ?: 0
+                            (1..count).forEach { b.suggest(it) }
+                            b.buildFuture()
+                        }
+                        .executes { ctx ->
+                            val id = StringArgumentType.getString(ctx, "id")
+                            val idx = IntegerArgumentType.getInteger(ctx, "line") - 1
+                            val existing = engine.holograms.get(id)
+                            if (existing == null) {
+                                messages.send(ctx.source.sender, "hologram.unknown", "id" to id)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            if (idx !in existing.hoverLines.indices) {
+                                messages.send(ctx.source.sender, "hologram.line-missing", "line" to idx + 1)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            var count = 0
+                            if (updateHologram(ctx.source.sender, id) { cur ->
+                                val next = cur.hoverLines.toMutableList().apply { if (idx in indices) removeAt(idx) }
+                                count = next.size
+                                cur.copy(hoverLines = next)
+                            }) {
+                                messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.hover-lines"), "id" to id, "value" to count)
+                            }
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+            .then(
+                Commands.literal("clear").executes { ctx ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    if (updateHologram(ctx.source.sender, id) { it.copy(hoverLines = emptyList()) }) {
+                        messages.send(ctx.source.sender, "hologram.style-set", "property" to messages.get("hologram.property.hover-lines"), "id" to id, "value" to 0)
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+            )
 
     private fun scaleNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("scale").then(
@@ -657,5 +899,12 @@ class HologramCommands(
         val VALID_ID = Regex("^[a-zA-Z0-9_-]{1,48}$")
         val BILLBOARDS = setOf("CENTER", "FIXED", "HORIZONTAL", "VERTICAL")
         val ALIGNMENTS = setOf("CENTER", "LEFT", "RIGHT")
+        val ACTION_SUGGESTIONS = listOf(
+            "[message] <gold>Hello!",
+            "[actionbar] <aqua>Click to interact!",
+            "[sound] ui.button.click 0.8 1.2",
+            "[command] say %player% clicked",
+            "[player_command] spawn",
+        )
     }
 }
