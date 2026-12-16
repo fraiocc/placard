@@ -588,32 +588,63 @@ class ConfigLoader(
         Files.writeString(
             dir.resolve("nametag.yml"),
             """
+            # Nametag surface configuration (toggle on/off in profile.yml -> surfaces.nametag)
+            # mode: DISPLAY (virtual text_display, multi-line, RGB & sprites) | TEAM (vanilla prefix/suffix)
             mode: DISPLAY
+            # collision: ALWAYS | NEVER | PUSH_OTHER_TEAMS | PUSH_OWN_TEAM
+            collision: ALWAYS
+            hide-when-sneaking: false
             offset:
               x: 0.0
               y: 0.25
               z: 0.0
             lines:
               - "<icon:self_head> <gradient:#8fa8ff:#9ad1c4><ph:player_name></gradient>"
+            # Used when mode is TEAM:
+            prefix: ""
+            suffix: ""
             """.trimIndent() + "\n",
         )
         Files.writeString(
             dir.resolve("scoreboard.yml"),
             """
-            title: "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
-            lines:
-              - "<gray>Player: <white><ph:player_name></white>"
-              - "<gray>Online: <green><ph:online></green>"
-              - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
-              - "<gray>World: <aqua><ph:world></aqua>"
-              - ""
-              - "<icon:coin> <gold>Placard</gold>"
+            # Scoreboard (sidebar) surface configuration (toggle on/off in profile.yml -> surfaces.scoreboard)
+            # Higher priority matching board wins. Up to 15 lines per board.
+            # number-format: blank | default | fixed:<template> (1.20.3+ ScoreNumberFormat)
+            boards:
+              default:
+                enabled: true
+                priority: 0
+                condition: "true"
+                title: "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
+                number-format: blank
+                lines:
+                  - "<gray>Player: <white><ph:player_name></white>"
+                  - "<gray>Online: <green><ph:online></green>"
+                  - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
+                  - "<gray>World: <aqua><ph:world></aqua>"
+                  - ""
+                  - "<icon:coin> <gold>Placard</gold>"
+              arena:
+                enabled: false
+                priority: 10
+                condition: "world:arena_*"
+                title: "<red><bold>ARENA</bold></red>"
+                number-format: blank
+                lines:
+                  - "<gray>HP: <red><ph:health>/<ph:max_health></red>"
+                  - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
             """.trimIndent() + "\n",
         )
         Files.writeString(
             dir.resolve("tablist.yml"),
             """
+            # Tablist surface configuration (toggle on/off in profile.yml -> surfaces.tablist)
+            # sort-mode: NONE | ALPHABETICAL | PROFILE_PRIORITY | GROUP_WEIGHT | PLACEHOLDER
             sort-mode: ALPHABETICAL
+            # Used only when sort-mode is PLACEHOLDER (e.g. "%vault_eco_balance%" or "level"):
+            sort-placeholder: ""
+
             header:
               - ""
               - "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
@@ -623,29 +654,91 @@ class ConfigLoader(
               - ""
               - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
               - ""
+
+            # Optional: format for each player entry in the tablist.
+            # Leave empty ("") to keep vanilla / other plugin tablist names untouched.
             player-format: "<icon:self_head> <white><ph:player_name></white>"
+
+            # Playerlist objective (scoreboard slot 0, shown to the right of player names):
+            # render-type: INTEGER | HEARTS
+            objective:
+              enabled: false
+              condition: "true"
+              value: "<ph:ping>"
+              fancy-value: "<gray><ph:ping>ms"
+              number-format: ""
+              render-type: INTEGER
+
+            # Custom tablist grid layout (1..80 slots; up to 4 columns x 20 rows).
+            # Any slot not assigned in fixed-slots or groups is displayed as a clean blank slot.
+            layouts:
+              default:
+                enabled: false
+                priority: 0
+                condition: "true"
+                # direction: COLUMNS (top-to-bottom per column) | ROWS (left-to-right)
+                direction: COLUMNS
+                slots: 80
+                # default-skin: "" | self | player:<name> | texture:<base64>
+                default-skin: ""
+                empty-slot-ping: 1000
+                remaining-players-text: "<gray>... and <ph:remaining> more"
+                fixed-slots:
+                  1: "<gold><bold>SERVER INFO</bold></gold>"
+                  2: "<gray>Online: <white><ph:online></white>"
+                  3: ""
+                  61:
+                    text: "<aqua><bold>YOUR STATS</bold></aqua>"
+                    skin: "self"
+                    ping: 0
+                  62: "<gray>Ping: <yellow><ph:ping>ms</yellow>"
+                groups:
+                  players:
+                    condition: "true"
+                    slots: ["21-60"]
+                    format: "<white><ph:player_name></white>"
             """.trimIndent() + "\n",
         )
         Files.writeString(
             dir.resolve("bossbar.yml"),
             """
+            # Bossbar surface configuration (toggle on/off in profile.yml -> surfaces.bossbar)
+            # color:   PINK | BLUE | RED | GREEN | YELLOW | PURPLE | WHITE
+            # overlay: PROGRESS | NOTCHED_6 | NOTCHED_10 | NOTCHED_12 | NOTCHED_20
+            # flags:   DARKEN_SCREEN | PLAY_BOSS_MUSIC | CREATE_WORLD_FOG
             bars:
               welcome:
+                enabled: true
                 priority: 10
                 condition: "true"
                 text: "<gold>Welcome <white><ph:player_name></white>!"
                 progress: "1.0"
                 color: "YELLOW"
                 overlay: "PROGRESS"
+                flags: []
+              event:
+                enabled: false
+                priority: 20
+                condition: "world:event"
+                text: "<light_purple><bold>EVENT ACTIVE</bold></light_purple>"
+                progress: "1.0"
+                color: "PURPLE"
+                overlay: "NOTCHED_10"
+                flags: []
             """.trimIndent() + "\n",
         )
         Files.writeString(
             dir.resolve("belowname.yml"),
             """
+            # Belowname surface configuration (toggle on/off in profile.yml -> surfaces.belowname)
+            # Displays a numeric score + label below player nametags (scoreboard slot 2).
             condition: "true"
             number: "<ph:health>"
             text: "<red>HP</red>"
+            # Optional 1.20.3+ ScoreNumberFormat.Fixed template (overrides raw number display):
             fancy-display: "<red><ph:health> HP</red>"
+            # Optional direct format override: "" | default | blank | fixed:<template>
+            number-format: ""
             """.trimIndent() + "\n",
         )
     }
@@ -719,7 +812,7 @@ class ConfigLoader(
     companion object {
         const val LEGACY_SCHEMA_VERSION = 3
         const val CURRENT_SCHEMA_VERSION = 4
-        const val CURRENT_LANG_VERSION = 4
+        const val CURRENT_LANG_VERSION = 5
         private const val DEFAULT_LANGUAGE = "en"
         val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
         private val SAFE_LANG_CODE = Regex("^[a-zA-Z0-9_-]{1,32}$")

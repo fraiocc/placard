@@ -203,6 +203,8 @@ data class MotdConfig(
               line1: "<center><red><bold>MAINTENANCE MODE</bold></red></center>"
               line2: "<center><gray>We will be back shortly.</gray></center>"
               version-text: "<red>Maintenance</red>"
+              icon: ""
+              contact: ""
               hover:
                 - "<red><bold>Server Maintenance</bold></red>"
                 - "<gray>Please check back soon."
