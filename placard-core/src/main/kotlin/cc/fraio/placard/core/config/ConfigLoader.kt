@@ -3,11 +3,13 @@ package cc.fraio.placard.core.config
 import cc.fraio.placard.api.ConfigError
 import cc.fraio.placard.api.text.IconDefinition
 import cc.fraio.placard.core.text.FrameAnimation
+import org.spongepowered.configurate.BasicConfigurationNode
 import org.spongepowered.configurate.ConfigurationNode
 import org.spongepowered.configurate.yaml.NodeStyle
 import org.spongepowered.configurate.yaml.YamlConfigurationLoader
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.logging.Logger
 
 data class MessageColors(
     val primary: String = "#8fa8ff",
@@ -32,6 +34,7 @@ data class MainConfig(
         "belowname" to 1,
     ),
     val colors: MessageColors = MessageColors(),
+    val useNewConfigSystem: Boolean = true,
 )
 
 data class LoadedProfileData(
@@ -49,31 +52,42 @@ data class LoadedConfigs(
     val messages: Map<String, String>,
 )
 
-class ConfigLoader(private val dataDir: Path) {
-    private val updater = ConfigUpdater(dataDir)
+class ConfigLoader(
+    private val dataDir: Path,
+    private val logger: Logger = Logger.getLogger("Placard"),
+) {
+    private val updater = ConfigUpdater(dataDir, logger)
+
     fun loadMainConfig(): MainConfig {
-        ensureDirectories()
-        return loadMainConfig(mutableListOf())
+        ConfigMigrator.migrateIfNeeded(dataDir, logger)
+        val useNew = ConfigMigrator.shouldUseNewSystem(dataDir)
+        ensureDirectories(useNew)
+        return loadMainConfig(mutableListOf(), useNew)
     }
 
     fun loadAll(): Pair<LoadedConfigs?, List<ConfigError>> {
         val errors = mutableListOf<ConfigError>()
-        ensureDirectories()
+        ConfigMigrator.migrateIfNeeded(dataDir, logger)
+        val useNew = ConfigMigrator.shouldUseNewSystem(dataDir)
+        ensureDirectories(useNew)
 
-        val main = loadMainConfig(errors)
+        val main = loadMainConfig(errors, useNew)
         val icons = loadIcons(errors)
         val animations = loadAnimations(errors)
-        val profiles = loadProfiles(errors)
-        val messages = loadLang(main.language, errors)
+        val profiles = loadProfiles(errors, main.useNewConfigSystem)
+        val messages = loadLang(main.language, errors, main.useNewConfigSystem)
 
         if (errors.isNotEmpty()) return null to errors
         return LoadedConfigs(main, icons, animations, profiles, messages) to emptyList()
     }
 
-    private fun ensureDirectories() {
+    private fun ensureDirectories(useNewSystem: Boolean) {
         Files.createDirectories(dataDir)
         Files.createDirectories(dataDir.resolve("profiles"))
-        Files.createDirectories(dataDir.resolve("lang"))
+        Files.createDirectories(dataDir.resolve(if (useNewSystem) "translations" else "lang"))
+        if (useNewSystem) {
+            Files.createDirectories(dataDir.resolve("database"))
+        }
         Files.createDirectories(dataDir.resolve("holograms"))
     }
 
@@ -83,12 +97,16 @@ class ConfigLoader(private val dataDir: Path) {
             .nodeStyle(NodeStyle.BLOCK)
             .build()
 
-    private fun loadMainConfig(errors: MutableList<ConfigError>): MainConfig {
+    private fun loadMainConfig(errors: MutableList<ConfigError>, useNewSystem: Boolean): MainConfig {
         val file = dataDir.resolve("config.yml")
-        updater.sync(file, "config.yml", defaultMainConfigYaml(), "schema-version", CURRENT_SCHEMA_VERSION)
+        if (useNewSystem) {
+            updater.sync(file, "config.yml", defaultNewMainConfigYaml(), "schema-version", CURRENT_SCHEMA_VERSION)
+        } else {
+            updater.sync(file, "config.yml", legacyMainConfigYaml(), "schema-version", LEGACY_SCHEMA_VERSION)
+        }
         val root = runCatching { yamlLoader(file).load() }.getOrElse {
             errors += ConfigError("config.yml", "<root>", it.message ?: "Failed to parse YAML")
-            return MainConfig()
+            return MainConfig(useNewConfigSystem = useNewSystem)
         }
 
         val schema = root.node("schema-version").getInt(1)
@@ -96,12 +114,19 @@ class ConfigLoader(private val dataDir: Path) {
             errors += ConfigError("config.yml", "schema-version", "Must be >= 1")
         }
 
-        val lang = root.node("language").getString("en") ?: "en"
-        val legacy = root.node("legacy-ampersand").getBoolean(true)
-        val debug = root.node("debug").getBoolean(false)
-        val updateChecker = root.node("update-checker").getBoolean(true)
-        val headFallback = root.node("head-loading-fallback").getString("<gray>[?]</gray>") ?: "<gray>[?]</gray>"
-        val disabled = root.node("disabled-modules").getList(String::class.java, emptyList())?.toSet() ?: emptySet()
+        val effectiveNew = root.node("use-new-config-system").getBoolean(useNewSystem)
+        val lang = readString(root, "general", "language", "language", "en")
+        val legacy = readBoolean(root, "formatting", "legacy-ampersand", "legacy-ampersand", true)
+        val debug = readBoolean(root, "general", "debug", "debug", false)
+        val updateChecker = readBoolean(root, "general", "update-checker", "update-checker", true)
+        val headFallback = readString(root, "formatting", "head-loading-fallback", "head-loading-fallback", "<gray>[?]</gray>")
+
+        val disabledNode = if (!root.node("modules", "disabled").virtual()) {
+            root.node("modules", "disabled")
+        } else {
+            root.node("disabled-modules")
+        }
+        val disabled = disabledNode.getList(String::class.java, emptyList())?.toSet() ?: emptySet()
 
         val intervals = mutableMapOf(
             "nametag" to 1,
@@ -111,23 +136,33 @@ class ConfigLoader(private val dataDir: Path) {
             "bossbar" to 1,
             "belowname" to 1,
         )
-        val intervalsNode = root.node("update-intervals")
+        val intervalsNode = if (!root.node("performance", "update-intervals").virtual()) {
+            root.node("performance", "update-intervals")
+        } else {
+            root.node("update-intervals")
+        }
+        val intervalsPrefix = if (!root.node("performance", "update-intervals").virtual()) "performance.update-intervals" else "update-intervals"
         for ((key, child) in intervalsNode.childrenMap()) {
             val k = key.toString()
             val v = child.getInt(-1)
             if (v < 1) {
-                errors += ConfigError("config.yml", "update-intervals.$k", "Must be >= 1 tick")
+                errors += ConfigError("config.yml", "$intervalsPrefix.$k", "Must be >= 1 tick")
             } else {
                 intervals[k] = v
             }
         }
 
         val defaults = MessageColors()
-        val colorsNode = root.node("colors")
+        val colorsNode = if (!root.node("formatting", "colors").virtual()) {
+            root.node("formatting", "colors")
+        } else {
+            root.node("colors")
+        }
+        val colorsPrefix = if (!root.node("formatting", "colors").virtual()) "formatting.colors" else "colors"
         fun color(key: String, fallback: String): String {
             val value = colorsNode.node(key).getString(fallback) ?: fallback
             if (!HEX_COLOR.matches(value)) {
-                errors += ConfigError("config.yml", "colors.$key", "Expected a #RRGGBB hex color")
+                errors += ConfigError("config.yml", "$colorsPrefix.$key", "Expected a #RRGGBB hex color")
                 return fallback
             }
             return value
@@ -138,7 +173,19 @@ class ConfigLoader(private val dataDir: Path) {
             color("error", defaults.error),
         )
 
-        return MainConfig(schema, lang, legacy, debug, updateChecker, headFallback, disabled, intervals, colors)
+        return MainConfig(schema, lang, legacy, debug, updateChecker, headFallback, disabled, intervals, colors, effectiveNew)
+    }
+
+    private fun readString(root: ConfigurationNode, section: String, nestedKey: String, legacyKey: String, default: String): String {
+        val nested = root.node(section, nestedKey)
+        if (!nested.virtual()) return nested.getString(default) ?: default
+        return root.node(legacyKey).getString(default) ?: default
+    }
+
+    private fun readBoolean(root: ConfigurationNode, section: String, nestedKey: String, legacyKey: String, default: Boolean): Boolean {
+        val nested = root.node(section, nestedKey)
+        if (!nested.virtual()) return nested.getBoolean(default)
+        return root.node(legacyKey).getBoolean(default)
     }
 
     private fun loadIcons(errors: MutableList<ConfigError>): List<IconDefinition> {
@@ -207,19 +254,103 @@ class ConfigLoader(private val dataDir: Path) {
         return result
     }
 
-    private fun loadProfiles(errors: MutableList<ConfigError>): List<LoadedProfileData> {
+    private fun loadProfiles(errors: MutableList<ConfigError>, useNewSystem: Boolean): List<LoadedProfileData> {
         val dir = dataDir.resolve("profiles")
-        val files = Files.list(dir).use { stream ->
+        val profileDirs = Files.list(dir).use { stream ->
+            stream.filter { Files.isDirectory(it) && Files.exists(it.resolve("profile.yml")) }
+                .sorted()
+                .toList()
+        }
+        val flatFiles = Files.list(dir).use { stream ->
             stream.filter { Files.isRegularFile(it) && (it.toString().endsWith(".yml") || it.toString().endsWith(".yaml")) }
                 .sorted()
                 .toList()
         }
-        if (files.isEmpty()) {
-            val defaultProfile = dir.resolve("default.yml")
-            writeDefaultProfile(defaultProfile)
-            return loadProfileFiles(listOf(defaultProfile), errors)
+
+        if (profileDirs.isEmpty() && flatFiles.isEmpty()) {
+            if (useNewSystem) {
+                val defaultDir = dir.resolve("default")
+                writeDefaultModularProfile(defaultDir)
+                return loadProfileDirectories(listOf(defaultDir), errors)
+            } else {
+                val defaultProfile = dir.resolve("default.yml")
+                writeDefaultProfile(defaultProfile)
+                return loadProfileFiles(listOf(defaultProfile), errors)
+            }
         }
-        return loadProfileFiles(files, errors)
+
+        val loadedById = LinkedHashMap<String, LoadedProfileData>()
+        if (useNewSystem) {
+            for (p in loadProfileDirectories(profileDirs, errors)) {
+                loadedById[p.id] = p
+            }
+            for (p in loadProfileFiles(flatFiles, errors)) {
+                loadedById.putIfAbsent(p.id, p)
+            }
+        } else {
+            for (p in loadProfileFiles(flatFiles, errors)) {
+                loadedById[p.id] = p
+            }
+            for (p in loadProfileDirectories(profileDirs, errors)) {
+                loadedById.putIfAbsent(p.id, p)
+            }
+        }
+        return loadedById.values.toList()
+    }
+
+    private fun loadProfileDirectories(dirs: List<Path>, errors: MutableList<ConfigError>): List<LoadedProfileData> {
+        val result = mutableListOf<LoadedProfileData>()
+        for (dir in dirs) {
+            val dirName = dir.fileName.toString()
+            val profileFile = dir.resolve("profile.yml")
+            val meta = runCatching { yamlLoader(profileFile).load() }.getOrElse {
+                errors += ConfigError("profiles/$dirName/profile.yml", "<root>", it.message ?: "Failed to parse YAML")
+                continue
+            }
+            val id = meta.node("id").getString(dirName)?.trim()?.takeIf { it.isNotEmpty() } ?: dirName
+            val priority = meta.node("priority").getInt(0)
+            val cond = meta.node("condition").getString("true") ?: "true"
+            val surfacesNode = meta.node("surfaces")
+
+            val merged = BasicConfigurationNode.root()
+            merged.node("id").set(id)
+            merged.node("priority").set(priority)
+            merged.node("condition").set(cond)
+
+            for ((surfaceId, candidates) in MODULAR_SURFACE_FILES) {
+                val surfaceFile = candidates.firstNotNullOfOrNull { name ->
+                    val path = dir.resolve(name)
+                    if (Files.isRegularFile(path)) path else null
+                }
+                val toggleNode = when (surfaceId) {
+                    "sidebar" -> if (!surfacesNode.node("scoreboard").virtual()) {
+                        surfacesNode.node("scoreboard")
+                    } else {
+                        surfacesNode.node("sidebar")
+                    }
+                    else -> surfacesNode.node(surfaceId)
+                }
+                val hasToggle = !toggleNode.virtual()
+                val toggleEnabled = toggleNode.getBoolean(true)
+
+                if (surfaceFile != null) {
+                    val surfaceRoot = runCatching { yamlLoader(surfaceFile).load() }.getOrElse {
+                        errors += ConfigError("profiles/$dirName/${surfaceFile.fileName}", "<root>", it.message ?: "Failed to parse YAML")
+                        continue
+                    }
+                    val target = merged.node(surfaceId)
+                    target.from(surfaceRoot)
+                    if (hasToggle) {
+                        target.node("enabled").set(toggleEnabled)
+                    }
+                } else if (hasToggle && !toggleEnabled) {
+                    merged.node(surfaceId, "enabled").set(false)
+                }
+            }
+
+            result += LoadedProfileData(id, priority, cond, merged)
+        }
+        return result
     }
 
     private fun loadProfileFiles(files: List<Path>, errors: MutableList<ConfigError>): List<LoadedProfileData> {
@@ -238,18 +369,19 @@ class ConfigLoader(private val dataDir: Path) {
         return result
     }
 
-    private fun loadLang(language: String, errors: MutableList<ConfigError>): Map<String, String> {
+    private fun loadLang(language: String, errors: MutableList<ConfigError>, useNewSystem: Boolean): Map<String, String> {
+        val folderName = if (useNewSystem) "translations" else "lang"
         val safeLanguage = if (SAFE_LANG_CODE.matches(language)) {
             language
         } else {
-            errors += ConfigError("config.yml", "language", "Invalid language code '$language'")
+            errors += ConfigError("config.yml", if (useNewSystem) "general.language" else "language", "Invalid language code '$language'")
             DEFAULT_LANGUAGE
         }
-        val langDir = dataDir.resolve("lang").toAbsolutePath().normalize()
+        val langDir = dataDir.resolve(folderName).toAbsolutePath().normalize()
         for (code in BUNDLED_LANGUAGES) {
             val target = langDir.resolve("$code.yml")
             bundledLang(code)?.let { text ->
-                updater.sync(target, "lang/$code.yml", text, "config-version", CURRENT_LANG_VERSION)
+                updater.sync(target, "$folderName/$code.yml", text, "config-version", CURRENT_LANG_VERSION)
             }
         }
         val map = mutableMapOf<String, String>()
@@ -261,7 +393,7 @@ class ConfigLoader(private val dataDir: Path) {
         val file = langDir.resolve("$safeLanguage.yml").normalize()
         if (file.startsWith(langDir) && Files.exists(file)) {
             val root = runCatching { yamlLoader(file).load() }.getOrElse {
-                errors += ConfigError("lang/$safeLanguage.yml", "<root>", it.message ?: "Failed to parse YAML")
+                errors += ConfigError("$folderName/$safeLanguage.yml", "<root>", it.message ?: "Failed to parse YAML")
                 return map
             }
             flattenMessages("", root, map)
@@ -288,9 +420,56 @@ class ConfigLoader(private val dataDir: Path) {
         }
     }
 
-    private fun defaultMainConfigYaml(): String =
+    private fun defaultNewMainConfigYaml(): String =
         """
+        # Placard Configuration
         schema-version: $CURRENT_SCHEMA_VERSION
+
+        # Modular configuration layout:
+        #   - profiles/<name>/profile.yml + per-surface YAML files (tablist.yml, scoreboard.yml, ...)
+        #   - database/placard.db
+        #   - translations/<lang>.yml
+        use-new-config-system: true
+
+        general:
+          # Active translation file in translations/<language>.yml (bundled: en, tr)
+          language: en
+          # Enable verbose diagnostic logging
+          debug: false
+          # Check GitHub / Modrinth for newer Placard releases on startup
+          update-checker: true
+
+        formatting:
+          # Convert legacy & and &#RRGGBB codes to MiniMessage automatically
+          legacy-ampersand: true
+          # Placeholder shown while a player head texture is still loading
+          head-loading-fallback: "<gray>[?]</gray>"
+          # Command message accent palette (#RRGGBB)
+          colors:
+            primary: "#8fa8ff"
+            secondary: "#9ad1c4"
+            error: "#e58b8b"
+
+        modules:
+          # Surface modules to disable completely (nametag, belowname, hologram, sidebar, tablist, bossbar)
+          disabled: []
+
+        performance:
+          # Per-surface update intervals in server ticks (20 ticks = 1 second)
+          update-intervals:
+            nametag: 1
+            hologram: 2
+            sidebar: 1
+            tablist: 1
+            bossbar: 1
+            belowname: 1
+        """.trimIndent() + "\n"
+
+    private fun legacyMainConfigYaml(): String =
+        """
+        schema-version: $LEGACY_SCHEMA_VERSION
+        # Set to true and restart/reload to back up old files to .old/ and migrate to the modular layout
+        use-new-config-system: false
         language: en
         legacy-ampersand: true
         debug: false
@@ -311,22 +490,7 @@ class ConfigLoader(private val dataDir: Path) {
         """.trimIndent() + "\n"
 
     private fun writeDefaultIcons(path: Path) {
-        Files.writeString(
-            path,
-            """
-            icons:
-              coin:
-                type: sprite
-                atlas: "minecraft:items"
-                sprite: "minecraft:item/gold_nugget"
-                fallback: "<gold>[C]</gold>"
-              self_head:
-                type: head
-                source: "<ph:player_name>"
-                hat: true
-                fallback: "<gray>[H]</gray>"
-            """.trimIndent() + "\n",
-        )
+        Files.writeString(path, DefaultIcons.yaml())
     }
 
     private fun writeDefaultAnimations(path: Path) {
@@ -343,13 +507,161 @@ class ConfigLoader(private val dataDir: Path) {
         )
     }
 
-    private fun writeDefaultProfile(path: Path) {
+    fun createProfile(id: String, useNewSystem: Boolean): Boolean {
+        if (!isValidProfileId(id)) return false
+        val profilesDir = dataDir.resolve("profiles")
+        Files.createDirectories(profilesDir)
+        val dirTarget = profilesDir.resolve(id)
+        val ymlTarget = profilesDir.resolve("$id.yml")
+        val yamlTarget = profilesDir.resolve("$id.yaml")
+        if (Files.exists(dirTarget) || Files.exists(ymlTarget) || Files.exists(yamlTarget)) {
+            return false
+        }
+        if (useNewSystem) {
+            writeDefaultModularProfile(dirTarget, id, priority = 10, condition = "permission:placard.profile.$id")
+        } else {
+            writeDefaultProfile(ymlTarget, id, priority = 10, condition = "permission:placard.profile.$id")
+        }
+        return true
+    }
+
+    fun deleteProfile(id: String): Boolean {
+        if (!SAFE_PROFILE_ID.matches(id)) return false
+        val profilesDir = dataDir.resolve("profiles").toAbsolutePath().normalize()
+        var deleted = false
+
+        val dirTarget = profilesDir.resolve(id).normalize()
+        if (dirTarget.startsWith(profilesDir) && Files.isDirectory(dirTarget)) {
+            Files.walk(dirTarget).use { stream ->
+                stream.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
+            deleted = true
+        }
+        for (ext in listOf("yml", "yaml")) {
+            val fileTarget = profilesDir.resolve("$id.$ext").normalize()
+            if (fileTarget.startsWith(profilesDir) && Files.isRegularFile(fileTarget)) {
+                Files.deleteIfExists(fileTarget)
+                deleted = true
+            }
+        }
+        return deleted
+    }
+
+    private fun writeDefaultModularProfile(
+        dir: Path,
+        id: String = "default",
+        priority: Int = 0,
+        condition: String = "true",
+    ) {
+        Files.createDirectories(dir)
+        Files.writeString(
+            dir.resolve("profile.yml"),
+            """
+            # Profile metadata, matching condition, and per-surface toggles.
+            # Higher priority profiles win when multiple profiles match a player.
+            #
+            # Condition examples:
+            #   "true"                                    -> matches everyone
+            #   "permission:group.vip"                    -> requires permission
+            #   "group:vip" / "in_group:vip,mvp"          -> LuckPerms group (or group.<name> perm)
+            #   "weight:>=50"                             -> LuckPerms primary group weight
+            #   "world:lobby,arena_*"                     -> world name or wildcard
+            #   "server:survival"                         -> Velocity backend server name
+            #   "gamemode:survival,adventure"             -> player gamemode
+            #   "%health% < 10 and not sneaking"          -> placeholder comparisons
+            # Combine with: and (&&), or (||), not (!), and parentheses (...)
+            id: $id
+            priority: $priority
+            condition: "$condition"
+
+            # Toggle individual surfaces for this profile.
+            # Each surface reads its settings from the matching YAML file in this folder:
+            #   nametag.yml, scoreboard.yml, tablist.yml, bossbar.yml, belowname.yml
+            surfaces:
+              nametag: true
+              scoreboard: true
+              tablist: true
+              bossbar: false
+              belowname: false
+            """.trimIndent() + "\n",
+        )
+        Files.writeString(
+            dir.resolve("nametag.yml"),
+            """
+            mode: DISPLAY
+            offset:
+              x: 0.0
+              y: 0.25
+              z: 0.0
+            lines:
+              - "<icon:self_head> <gradient:#8fa8ff:#9ad1c4><ph:player_name></gradient>"
+            """.trimIndent() + "\n",
+        )
+        Files.writeString(
+            dir.resolve("scoreboard.yml"),
+            """
+            title: "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
+            lines:
+              - "<gray>Player: <white><ph:player_name></white>"
+              - "<gray>Online: <green><ph:online></green>"
+              - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
+              - "<gray>World: <aqua><ph:world></aqua>"
+              - ""
+              - "<icon:coin> <gold>Placard</gold>"
+            """.trimIndent() + "\n",
+        )
+        Files.writeString(
+            dir.resolve("tablist.yml"),
+            """
+            sort-mode: ALPHABETICAL
+            header:
+              - ""
+              - "<gradient:#8fa8ff:#9ad1c4><bold>PLACARD</bold></gradient>"
+              - "<gray>Online: <white><ph:online></white>"
+              - ""
+            footer:
+              - ""
+              - "<gray>Ping: <yellow><ph:ping>ms</yellow>"
+              - ""
+            player-format: "<icon:self_head> <white><ph:player_name></white>"
+            """.trimIndent() + "\n",
+        )
+        Files.writeString(
+            dir.resolve("bossbar.yml"),
+            """
+            bars:
+              welcome:
+                priority: 10
+                condition: "true"
+                text: "<gold>Welcome <white><ph:player_name></white>!"
+                progress: "1.0"
+                color: "YELLOW"
+                overlay: "PROGRESS"
+            """.trimIndent() + "\n",
+        )
+        Files.writeString(
+            dir.resolve("belowname.yml"),
+            """
+            condition: "true"
+            number: "<ph:health>"
+            text: "<red>HP</red>"
+            fancy-display: "<red><ph:health> HP</red>"
+            """.trimIndent() + "\n",
+        )
+    }
+
+    private fun writeDefaultProfile(
+        path: Path,
+        id: String = "default",
+        priority: Int = 0,
+        condition: String = "true",
+    ) {
         Files.writeString(
             path,
             """
-            id: default
-            priority: 0
-            condition: "true"
+            id: $id
+            priority: $priority
+            condition: "$condition"
 
             nametag:
               mode: DISPLAY
@@ -405,11 +717,24 @@ class ConfigLoader(private val dataDir: Path) {
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
-        const val CURRENT_LANG_VERSION = 3
+        const val LEGACY_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
+        const val CURRENT_LANG_VERSION = 4
         private const val DEFAULT_LANGUAGE = "en"
         val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
         private val SAFE_LANG_CODE = Regex("^[a-zA-Z0-9_-]{1,32}$")
+        val SAFE_PROFILE_ID = Regex("^[a-zA-Z0-9_-]{1,48}$")
+        private val RESERVED_PROFILE_IDS = setOf("create", "delete", "reset")
         val BUNDLED_LANGUAGES = listOf("en", "tr")
+
+        fun isValidProfileId(id: String): Boolean =
+            SAFE_PROFILE_ID.matches(id) && id.lowercase() !in RESERVED_PROFILE_IDS
+        private val MODULAR_SURFACE_FILES = linkedMapOf(
+            "nametag" to listOf("nametag.yml", "nametag.yaml"),
+            "sidebar" to listOf("scoreboard.yml", "scoreboard.yaml", "sidebar.yml", "sidebar.yaml"),
+            "tablist" to listOf("tablist.yml", "tablist.yaml"),
+            "bossbar" to listOf("bossbar.yml", "bossbar.yaml"),
+            "belowname" to listOf("belowname.yml", "belowname.yaml"),
+        )
     }
 }

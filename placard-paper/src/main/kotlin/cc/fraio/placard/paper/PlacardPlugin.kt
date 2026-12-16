@@ -8,6 +8,7 @@ import cc.fraio.placard.api.action.ActionContext
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.config.ConfigMigrator
 import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.storage.SqlitePlayerStorage
 import cc.fraio.placard.core.storage.YamlHologramStorage
@@ -62,7 +63,13 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val dataDir = dataFolder.toPath()
         scheduler = PaperScheduler(this)
 
-        val playerStorage = SqlitePlayerStorage(dataDir.resolve("placard.db"), scheduler)
+        ConfigMigrator.migrateIfNeeded(dataDir, logger)
+        val dbPath = if (ConfigMigrator.shouldUseNewSystem(dataDir)) {
+            dataDir.resolve("database").resolve("placard.db")
+        } else {
+            dataDir.resolve("placard.db")
+        }
+        val playerStorage = SqlitePlayerStorage(dbPath, scheduler)
 
         engine = PlacardEngine(
             dataDir = dataDir,

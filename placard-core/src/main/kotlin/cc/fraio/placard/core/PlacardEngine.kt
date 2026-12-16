@@ -85,7 +85,7 @@ class PlacardEngine(
     @Volatile
     private var surfaceSnapshot: List<Surface> = emptyList()
     private val surfaceConfigParsers = ConcurrentHashMap<String, (org.spongepowered.configurate.ConfigurationNode) -> SurfaceConfig?>()
-    private val configLoader = ConfigLoader(dataDir)
+    private val configLoader = ConfigLoader(dataDir, logger)
     private val tickCounter = AtomicLong(0L)
 
     @Volatile
@@ -105,6 +105,18 @@ class PlacardEngine(
     }
 
     override fun currentTick(): Long = tickCounter.get()
+
+    fun createProfile(id: String): Boolean {
+        if (!configLoader.createProfile(id, mainConfig.useNewConfigSystem)) return false
+        reload()
+        return true
+    }
+
+    fun deleteProfile(id: String): Boolean {
+        if (!configLoader.deleteProfile(id)) return false
+        reload()
+        return true
+    }
 
     override fun setProfileOverride(viewer: UUID, profileId: String?, persist: Boolean): Boolean {
         val session = viewers.get(viewer) ?: return false
