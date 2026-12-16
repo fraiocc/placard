@@ -2,6 +2,20 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.5.1]
+
+### Fixed
+- Fixed `meta:` condition operator parsing in `BuiltinConditions` so `meta:key==value` and `meta:key!=value` evaluate properly alongside `meta:key=value`, and added `BuiltinConditionsTest`.
+- Masked `UPDATE_LIST_ORDER` in `PacketEventsTabPackets.sendPlayerInfoBatch` for pre-`1.21.2` clients.
+- Replaced regex scanning in `ProxyBridgeHook.detectProxyMode()` with real Configurate YAML parsing of `paper-global.yml` (`proxies.velocity.enabled`) to prevent false positives on standalone servers.
+- Hardened `PlacardVelocityPlugin` library downloads to always close non-200 HTTP streams and clean up partial `.part` files on failure, and added clean `ProxyShutdownEvent` task cancellation + channel unregister in `VelocityBridge`.
+- Supported `type: head` fallback text in `placard-velocity` `icons.yml` for full parity with Paper's `icons.yml`, and made `VelocityMotdManager.setMaintenance` persist asynchronously.
+
+### Performance
+- Skipped `Array` + `Component.join` allocations in `NametagRenderCache.renderLines` on unchanged equal-value dynamic lines.
+- Pre-cached `PlayerRankSnapshot.metaValues` in `LuckPermsHook` and precomputed `group.<name>` fallback permission strings in `BuiltinConditions`.
+- Fast-pathed empty templates (`""`) in `TemplateEngine`, checked snapshot cache before `activeEntityKeys` updates in `PlaceholderRegistryImpl`, avoided redundant CAS loops in `ViewerSessionImpl.markDirty`/`updateSurfaceBits`, eliminated duplicate `buildSignature()` calls in `VelocityBridge`, and avoided empty list allocations in `PacketEventsTabPackets.addFakeEntries`.
+
 ## [1.5.0]
 
 ### Added
