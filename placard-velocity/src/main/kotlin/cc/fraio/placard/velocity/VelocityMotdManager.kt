@@ -28,6 +28,7 @@ import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.roundToInt
 
 class VelocityMotdManager(
+    private val plugin: Any,
     private val server: ProxyServer,
     private val dataDir: Path,
     private val logger: Logger,
@@ -57,9 +58,11 @@ class VelocityMotdManager(
 
     fun setMaintenance(enabled: Boolean): Boolean {
         config = config.copy(maintenance = enabled)
-        runCatching { VelocityMotdConfig.saveMaintenanceFlag(dataDir, enabled) }.onFailure { err ->
-            logger.warn("Failed to save maintenance state to motd.yml", err)
-        }
+        server.scheduler.buildTask(plugin, Runnable {
+            runCatching { VelocityMotdConfig.saveMaintenanceFlag(dataDir, enabled) }.onFailure { err ->
+                logger.warn("Failed to save maintenance state to motd.yml", err)
+            }
+        }).schedule()
         return enabled
     }
 
@@ -246,7 +249,7 @@ class VelocityMotdManager(
         if (!args.hasNext()) return Tag.selfClosingInserting(Component.empty())
         val alias = args.pop().value()
         val def = ctx.cfg.spriteIcons[alias] ?: return Tag.selfClosingInserting(Component.empty())
-        if (!ctx.supportsSprites) {
+        if (!ctx.supportsSprites || def.sprite.isEmpty()) {
             return Tag.selfClosingInserting(miniMessage.deserialize(def.fallback))
         }
         val atlasKey = parseKeyOrNull(def.atlas) ?: return Tag.selfClosingInserting(miniMessage.deserialize(def.fallback))

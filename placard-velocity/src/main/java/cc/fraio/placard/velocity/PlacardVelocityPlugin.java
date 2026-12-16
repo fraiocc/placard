@@ -94,17 +94,23 @@ public final class PlacardVelocityPlugin {
             .GET()
             .build();
         HttpResponse<InputStream> resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        if (resp.statusCode() != 200) {
-            throw new IOException("HTTP " + resp.statusCode() + " downloading " + url);
-        }
         Path tmp = target.resolveSibling(target.getFileName() + ".part");
         try (InputStream in = resp.body()) {
+            if (resp.statusCode() != 200) {
+                throw new IOException("HTTP " + resp.statusCode() + " downloading " + url);
+            }
             Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException err) {
+            Files.deleteIfExists(tmp);
+            throw err;
         }
         try {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException ignored) {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException err) {
+            Files.deleteIfExists(tmp);
+            throw err;
         }
     }
 }

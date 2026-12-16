@@ -1,5 +1,7 @@
 package cc.fraio.placard.velocity
 
+import com.velocitypowered.api.event.Subscribe
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
 import com.velocitypowered.api.command.SimpleCommand
 import com.velocitypowered.api.proxy.ProxyServer
 import net.kyori.adventure.text.minimessage.MiniMessage
@@ -17,13 +19,14 @@ internal class PlacardVelocityBootstrap(
     private lateinit var bridge: VelocityBridge
 
     fun start() {
-        motdManager = VelocityMotdManager(server, dataDir, logger)
+        motdManager = VelocityMotdManager(plugin, server, dataDir, logger)
         motdManager.reload()
         server.eventManager.register(plugin, motdManager)
 
         bridge = VelocityBridge(plugin, server)
         bridge.register()
         server.eventManager.register(plugin, bridge)
+        server.eventManager.register(plugin, this)
 
         val meta = server.commandManager.metaBuilder("vplacard")
             .aliases("placardproxy")
@@ -32,6 +35,13 @@ internal class PlacardVelocityBootstrap(
         server.commandManager.register(meta, VelocityCommand())
 
         logger.info("Placard Velocity companion enabled (MOTD + network placeholder bridge).")
+    }
+
+    @Subscribe
+    fun onProxyShutdown(event: ProxyShutdownEvent) {
+        if (::bridge.isInitialized) {
+            bridge.unregister()
+        }
     }
 
     private inner class VelocityCommand : SimpleCommand {

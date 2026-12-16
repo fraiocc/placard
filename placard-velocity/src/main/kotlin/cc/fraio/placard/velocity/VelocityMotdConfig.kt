@@ -105,6 +105,8 @@ data class VelocityMotdConfig(
                     if (sprite.isNotEmpty()) {
                         out[alias] = VelocitySpriteIcon(alias, atlas, sprite, fallback)
                     }
+                } else if (type == "head" && fallback.isNotEmpty()) {
+                    out[alias] = VelocitySpriteIcon(alias, "", "", fallback)
                 }
             }
             return out

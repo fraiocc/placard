@@ -8,6 +8,7 @@ import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
 import com.velocitypowered.api.proxy.server.RegisteredServer
+import com.velocitypowered.api.scheduler.ScheduledTask
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.util.concurrent.TimeUnit
@@ -19,13 +20,21 @@ class VelocityBridge(
 ) {
     @Volatile
     private var lastSignature: String = ""
+    @Volatile
+    private var periodicTask: ScheduledTask? = null
     private val broadcastScheduled = AtomicBoolean(false)
 
     fun register() {
         server.channelRegistrar.register(CHANNEL)
-        server.scheduler.buildTask(plugin, Runnable { broadcastIfChanged() })
+        periodicTask = server.scheduler.buildTask(plugin, Runnable { broadcastIfChanged() })
             .repeat(2L, TimeUnit.SECONDS)
             .schedule()
+    }
+
+    fun unregister() {
+        periodicTask?.cancel()
+        periodicTask = null
+        runCatching { server.channelRegistrar.unregister(CHANNEL) }
     }
 
     @Subscribe
@@ -62,17 +71,28 @@ class VelocityBridge(
     }
 
     fun broadcastIfChanged() {
-        val sig = buildSignature()
-        if (sig == lastSignature) return
-        lastSignature = sig
-        broadcastAll()
-    }
-
-    fun broadcastAll() {
-        lastSignature = buildSignature()
         val networkOnline = server.playerCount
         val networkMax = server.configuration.showMaxPlayers
         val allServers = server.allServers
+        val sig = buildSignature(networkOnline, networkMax, allServers)
+        if (sig == lastSignature) return
+        lastSignature = sig
+        broadcastSnapshot(networkOnline, networkMax, allServers)
+    }
+
+    fun broadcastAll() {
+        val networkOnline = server.playerCount
+        val networkMax = server.configuration.showMaxPlayers
+        val allServers = server.allServers
+        lastSignature = buildSignature(networkOnline, networkMax, allServers)
+        broadcastSnapshot(networkOnline, networkMax, allServers)
+    }
+
+    private fun broadcastSnapshot(
+        networkOnline: Int,
+        networkMax: Int,
+        allServers: Collection<RegisteredServer>,
+    ) {
         val counts = LinkedHashMap<String, Int>(allServers.size)
         for (srv in allServers) {
             counts[srv.serverInfo.name] = srv.playersConnected.size
@@ -97,10 +117,14 @@ class VelocityBridge(
         target.sendPluginMessage(CHANNEL, payload)
     }
 
-    private fun buildSignature(): String {
+    private fun buildSignature(
+        networkOnline: Int,
+        networkMax: Int,
+        allServers: Collection<RegisteredServer>,
+    ): String {
         val sb = StringBuilder(64)
-        sb.append(server.playerCount).append(':')
-        for (srv in server.allServers) {
+        sb.append(networkOnline).append('/').append(networkMax).append(':')
+        for (srv in allServers) {
             sb.append(srv.serverInfo.name).append('=').append(srv.playersConnected.size).append(',')
         }
         return sb.toString()
