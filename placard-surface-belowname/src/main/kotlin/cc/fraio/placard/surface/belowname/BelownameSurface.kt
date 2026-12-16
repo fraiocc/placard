@@ -69,6 +69,22 @@ class BelownameSurface(
         batchCache.invalidate()
     }
 
+    fun cleanupAll() {
+        for ((uuid, state) in states) {
+            val viewer = engine.viewers.get(uuid)
+            synchronized(state) {
+                if (viewer != null) {
+                    removeIfCreated(viewer, state)
+                } else {
+                    state.created = false
+                    state.lastBatch = null
+                }
+            }
+        }
+        states.clear()
+        batchCache.invalidate()
+    }
+
     override fun tick(viewer: ViewerSession) {
         val state = states[viewer.uuid] ?: run {
             if (engine.viewers.get(viewer.uuid) !== viewer) return
@@ -106,8 +122,8 @@ class BelownameSurface(
             val compiledText = state.compiledText ?: return
             val compiledNumber = state.compiledNumber ?: return
             val tick = engine.currentTick()
-            val ctx = RenderContext(viewer, tick)
-            val renderedTitle = compiledText.render(ctx)
+            val renderedTitle = state.lastTitle?.takeIf { state.created && compiledText.isStatic }
+                ?: compiledText.render(RenderContext(viewer, tick))
             val supportsNumberFormat = viewer.capabilities.supportsNumberFormat
             val objectiveFormat = if (!supportsNumberFormat) {
                 ScoreNumberFormat.Default
