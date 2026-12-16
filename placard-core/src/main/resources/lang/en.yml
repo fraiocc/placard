@@ -1,4 +1,4 @@
-config-version: 3
+config-version: 4
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Only players can run this command.</error>"
 state:
@@ -14,6 +14,10 @@ profile:
   cleared: "<prefix> <gray>Profile override cleared.</gray>"
   unknown: "<prefix> <error>Profile not found:</error> <primary><id></primary>"
   switched: "<prefix> <gray>Active profile set to <primary><id></primary>.</gray>"
+  invalid-id: "<prefix> <error>Invalid profile ID:</error> <primary><id></primary> <dark_gray>(use letters, numbers, - or _)</dark_gray>"
+  exists: "<prefix> <error>Profile already exists:</error> <primary><id></primary>"
+  created: "<prefix> <gray>Created profile <primary><id></primary>.</gray>"
+  deleted: "<prefix> <gray>Deleted profile <primary><id></primary>.</gray>"
 toggle:
   changed: "<prefix> <gray>Surface <secondary><surface></secondary> turned <state>.</gray>"
   unknown: "<prefix> <error>Surface not found:</error> <primary><surface></primary>"

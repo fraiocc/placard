@@ -1,4 +1,4 @@
-config-version: 3
+config-version: 4
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Bu komutu yalnızca oyuncular kullanabilir.</error>"
 state:
@@ -14,6 +14,10 @@ profile:
   cleared: "<prefix> <gray>Profil seçimi sıfırlandı.</gray>"
   unknown: "<prefix> <error>Profil bulunamadı:</error> <primary><id></primary>"
   switched: "<prefix> <gray>Aktif profil <primary><id></primary> olarak ayarlandı.</gray>"
+  invalid-id: "<prefix> <error>Geçersiz profil ID:</error> <primary><id></primary> <dark_gray>(harf, rakam, - veya _ kullanın)</dark_gray>"
+  exists: "<prefix> <error>Profil zaten mevcut:</error> <primary><id></primary>"
+  created: "<prefix> <primary><id></primary> <gray>profili oluşturuldu.</gray>"
+  deleted: "<prefix> <primary><id></primary> <gray>profili silindi.</gray>"
 toggle:
   changed: "<prefix> <gray><secondary><surface></secondary> yüzeyi <state> konumuna alındı.</gray>"
   unknown: "<prefix> <error>Yüzey bulunamadı:</error> <primary><surface></primary>"

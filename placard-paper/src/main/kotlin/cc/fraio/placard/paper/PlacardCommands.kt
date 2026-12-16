@@ -3,6 +3,7 @@ package cc.fraio.placard.paper
 import cc.fraio.placard.api.ReloadResult
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.config.ConfigLoader
 import cc.fraio.placard.core.converter.ConverterRegistry
 import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
@@ -76,10 +77,56 @@ class PlacardCommands(
         Commands.literal("profile")
             .requires { it.sender.hasPermission("placard.command.profile") }
             .then(
+                Commands.literal("create")
+                    .requires { it.sender.hasPermission("placard.command.profile.manage") }
+                    .then(
+                    Commands.argument("name", StringArgumentType.word())
+                        .executes { ctx ->
+                            val sender = ctx.source.sender
+                            val name = StringArgumentType.getString(ctx, "name")
+                            if (!ConfigLoader.isValidProfileId(name)) {
+                                messages.send(sender, "profile.invalid-id", "id" to name)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            if (engine.profiles.get(name) != null || !engine.createProfile(name)) {
+                                messages.send(sender, "profile.exists", "id" to name)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            messages.send(sender, "profile.created", "id" to name)
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+            .then(
+                Commands.literal("delete")
+                    .requires { it.sender.hasPermission("placard.command.profile.manage") }
+                    .then(
+                    Commands.argument("name", StringArgumentType.word())
+                        .suggests { _, builder ->
+                            engine.profiles.all().map { it.id }.sorted().forEach(builder::suggest)
+                            builder.buildFuture()
+                        }
+                        .executes { ctx ->
+                            val sender = ctx.source.sender
+                            val name = StringArgumentType.getString(ctx, "name")
+                            if (!ConfigLoader.SAFE_PROFILE_ID.matches(name)) {
+                                messages.send(sender, "profile.invalid-id", "id" to name)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            if (!engine.deleteProfile(name)) {
+                                messages.send(sender, "profile.unknown", "id" to name)
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            messages.send(sender, "profile.deleted", "id" to name)
+                            Command.SINGLE_SUCCESS
+                        },
+                ),
+            )
+            .then(
                 Commands.argument("profile", StringArgumentType.word())
                     .suggests { _, builder ->
                         builder.suggest("reset")
-                        engine.profiles.all().forEach { builder.suggest(it.id) }
+                        engine.profiles.all().map { it.id }.sorted().forEach(builder::suggest)
                         builder.buildFuture()
                     }
                     .executes { ctx ->
