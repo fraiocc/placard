@@ -137,7 +137,7 @@ internal class NametagRenderCache(
             var firstChangedComponent: Component? = null
             for (i in templates.indices) {
                 val rendered = templates[i].render(ctx)
-                if (rendered !== prevParts[i]) {
+                if (rendered !== prevParts[i] && rendered != prevParts[i]) {
                     firstChanged = i
                     firstChangedComponent = rendered
                     break
