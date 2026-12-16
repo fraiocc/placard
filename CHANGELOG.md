@@ -2,6 +2,23 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.5.0]
+
+### Added
+- **Interactive Hologram Hover & Ranged Click**:
+  - Added visual hover effects (`hover-scale`, `hover-lines`) that apply on look-at via zero-allocation ray–AABB detection and automatically revert when looking away, plus `hover-actions` and `hover-distance` (`0.5`–`32.0` blocks).
+  - Added `click-distance` (`0.5`–`32.0` blocks) for ranged hover-click triggering alongside `Interaction` hitboxes (shared 250 ms cooldown prevents double-firing).
+  - Added `[actionbar]` and `[sound]` built-in actions.
+  - Added tab-completed `/placard hologram edit <id>` subcommands: `clickaction`, `clickdistance`, `hoveraction`, `hoverdistance`, `hoverscale`, and `hoverline` (with `en.yml` & `tr.yml` translations, `config-version: 5`).
+- **Optional Tablist `player-format` & Complete Active YAML Templates**:
+  - Leaving `player-format` empty or omitted in `tablist.yml` now leaves vanilla / external plugin tablist player names untouched while still applying header/footer and optional sorting.
+  - Populated every modular surface YAML template (`nametag.yml`, `scoreboard.yml`, `tablist.yml`, `bossbar.yml`, `belowname.yml`) and `motd.yml` with all supported options as active keys (optional blocks set to `enabled: false`).
+
+### Performance & Fixes
+- Added `cleanupAll()` on `disable()` for `BelownameModule`, `BossbarModule`, and `NametagModule`.
+- Added steady-state static fast-paths in `BelownameSurface` and `BossbarSurface` (zero `RenderContext` allocation on unchanged static entries) and deterministic `thenBy { it.id }` sorting in `BossbarConfig`.
+- Updated `docs/images/benchmark.svg` with `v1.5.0` results (`1.48 ms` wall tick / `6.67 ms` total CPU at 500 viewers, 20 Hz — `73.3×` faster than `v0.5.2`).
+
 ## [1.4.0]
 
 ### Added
