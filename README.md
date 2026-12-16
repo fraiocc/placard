@@ -30,7 +30,9 @@ Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
   - **Tablist**: Diffed header/footer, per-viewer display names, `UPDATE_LIST_ORDER` sorting (`NONE`, `ALPHABETICAL`, `PROFILE_PRIORITY`, `PLACEHOLDER`), single-packet batching, async `O(N)` rebuilds with `O(1)` shared deltas, **playerlist objective** (slot `0`, `INTEGER`/`HEARTS`, `fancy-value`), **custom multi-layout grids** (`COLUMNS`/`ROWS`, fixed slots, skins, player groups with overflow), and lock-free `ADD_PLAYER` re-apply hooks.
   - **Bossbar**: Multi-bar per-profile boss bars with condition filtering, dynamic templated `text`, `progress`, `color`, and `overlay`, flags, and minimal per-field packet diffing.
 - **MiniMessage + Object Components (`1.21.9+`).** Built-in `<icon:alias>` for atlas `<sprite>` and player `<head>` components with automatic `<fallback>` for older clients, `<anim:id>` frame animations, `<cond:expr>...</cond>` inline conditionals, `%placeholder%` shorthand, and optional legacy `&`/`&#RRGGBB` conversion.
-- **Per-viewer profiles & conditions.** Prioritized YAML profiles (`profiles/*.yml`) with per-surface `enabled` toggles and rich boolean expressions (`permission:`, `any_permission:`, `all_permissions:`, `world:` wildcards, `player:`, `protocol:`, `client:`, `gamemode:`, `sneaking`, `invisible`, `region:`, `distance:`, `y:`, and `%placeholder%` operators `==`, `!=`, `>`, `<`, `>=`, `<=`, `between`, `in`, `contains`, `startsWith`, `endsWith`, `matches` with `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in SQLite.
+- **Server List MOTD & Velocity companion.** Native `1.21.9+` / `26.x` atlas sprite MOTDs with pixel-accurate `<center>`, 16-color hover lists, custom version text, rotating 64×64 PNG favicons (`motd-icons/`), Minecraft `26.4+` `contact` details, maintenance mode (`/placard maintenance`), plus an optional lightweight `placard-velocity` companion (`3.4+` & `4.x`) with `placard:bridge` live network placeholders.
+- **Modular configuration & automatic migration.** Clean folder-based profiles (`profiles/<name>/profile.yml` + `scoreboard.yml`, `tablist.yml`, `nametag.yml`, `bossbar.yml`, `belowname.yml`), `translations/`, `database/`, and 100+ version-annotated default icons in `icons.yml`. Legacy setups can opt in via `use-new-config-system: true` to back up everything to `.old/` and migrate losslessly.
+- **Per-viewer profiles & conditions.** Prioritized YAML profiles with per-surface `enabled` toggles and rich boolean expressions (`permission:`, `group:`, `in_group:`, `weight:`, `meta:`, `server:`, `world:` wildcards, `player:`, `protocol:`, `client:`, `gamemode:`, `sneaking`, `invisible`, `region:`, `distance:`, `y:`, and `%placeholder%` operators `==`, `!=`, `>`, `<`, `>=`, `<=`, `between`, `in`, `contains`, `startsWith`, `endsWith`, `matches` with `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in `database/placard.db`.
 - **Built-in plugin converters.** Migrate existing configs from **TAB**, **FeatherBoard**, **DecentHolograms**, and **FancyHolograms** using `/placard import <source>`, with clear warnings for unsupported features.
 - **Live in-game hologram editor.** Create, edit lines, adjust every `text_display` style property, move, teleport, and remove holograms with full Brigadier tab completion (`/placard hologram edit <id> ...`).
 - **Atomic hot reload & hash-tracked auto-updater.** `/placard reload` validates every YAML file before applying changes—invalid configs never disrupt active displays. Config and language files auto-update defaults while preserving user edits and merging missing keys.
@@ -49,8 +51,8 @@ Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-view
 ## Installation
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (**required** for Minecraft `26.4+`; `2.14.0+` works on `1.21.11`–`26.3`). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
-2. Drop `placard-1.3.0.jar` into your `plugins/` folder and start the server (Java 21+ required).
-3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `profiles/default.yml`, `holograms/`).
+2. Drop `placard-1.4.0.jar` into your `plugins/` folder and start the server (Java 21+ required; Java 25+ for Minecraft `26.x`).
+3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `motd.yml`, `profiles/default/`, `translations/`, `holograms/`).
 4. Run `/placard reload` in-game to validate and apply changes live.
 
 ## Commands
@@ -61,6 +63,8 @@ Root command: `/placard` (alias: `/plcd`, base permission: `placard.command`).
 | :--- | :--- | :--- |
 | `/placard reload` | Validate and reload all configuration files | `placard.command.reload` |
 | `/placard profile <id\|reset>` | Override or reset your active profile | `placard.command.profile` |
+| `/placard profile create <name>` | Create a new profile folder (or legacy file) with defaults | `placard.command.profile.manage` |
+| `/placard profile delete <name>` | Delete a profile folder/file and reload | `placard.command.profile.manage` |
 | `/placard toggle <surface>` | Toggle a surface (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`) | `placard.command.toggle` |
 | `/placard preview <template>` | Preview a MiniMessage / icon template in chat | `placard.command.preview` |
 | `/placard icon list` | List all configured sprite and head icons | `placard.command.icon` |
@@ -70,6 +74,7 @@ Root command: `/placard` (alias: `/plcd`, base permission: `placard.command`).
 | `/placard hologram create <id> <text>` | Create a hologram at your location | `placard.command.hologram` |
 | `/placard hologram edit <id> <action>` | Edit lines, style, view distance, or position | `placard.command.hologram` |
 | `/placard hologram remove <id>` | Remove a hologram | `placard.command.hologram` |
+| `/placard maintenance [on\|off]` | Toggle Server List MOTD maintenance mode | `placard.command.maintenance` |
 | `/placard dump` | Print version, server info, modules, and counts | `placard.command.dump` |
 | `/placard debug` | Toggle runtime debug mode | `placard.command.debug` |
 
@@ -100,6 +105,8 @@ If **PlaceholderAPI** is installed, any unrecognized placeholder is automaticall
 | `health` / `max_health` | Current / maximum health (rounded) |
 | `level` | Experience level |
 | `x`, `y`, `z` | Player's block coordinates |
+| `group`, `primary_group`, `prefix`, `suffix`, `group_weight`, `meta:<key>` | LuckPerms rank metadata (when LuckPerms is installed) |
+| `network_online`, `network_max`, `server`, `server_online:<name>` | Velocity proxy network counters (when `placard-velocity` is connected) |
 
 ## Developer API
 
@@ -111,7 +118,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.fraiocc.placard:placard-api:v1.3.0")
+    compileOnly("com.github.fraiocc.placard:placard-api:v1.4.0")
 }
 ```
 
@@ -156,7 +163,7 @@ You can also register custom `PlaceholderProvider`s (with Folia `ThreadAffinity`
 ./gradlew clean test build
 ```
 
-Output jar: `placard-paper/build/libs/placard-1.3.0.jar` (and `placard-velocity/build/libs/placard-velocity-1.3.0.jar` for Velocity).
+Output jar: `placard-paper/build/libs/placard-1.4.0.jar` (and `placard-velocity/build/libs/placard-velocity-1.4.0.jar` for Velocity).
 
 ## Documentation
 

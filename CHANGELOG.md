@@ -2,6 +2,17 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.4.0]
+
+### Added
+- **Modular configuration system (`use-new-config-system`) & automatic `.old/` migration**:
+  - Folder-based profiles (`profiles/<name>/profile.yml` with `id`, `priority`, `condition` guide comments, and `surfaces:` enable/disable toggles + separate `scoreboard.yml`, `tablist.yml`, `nametag.yml`, `bossbar.yml`, `belowname.yml` files).
+  - Redesigned sectioned `config.yml` (`schema-version: 4`: `general`, `formatting`, `modules`, `performance`), dedicated `database/` directory for SQLite files (`placard.db`, `-wal`, `-shm`), and `translations/` directory (`en.yml`, `tr.yml`).
+  - Fresh installs start directly in the modular layout; legacy setups keep `use-new-config-system: false` and can opt in anytime to automatically back up all old files to `Placard/.old/<timestamp>/` and migrate losslessly.
+- **100+ curated, version-annotated default icons** in `icons.yml` covering `1.21.9+` (HUD/GUI, economy, combat, tools, armor, utility, *The Copper Age*), `1.21.11+` (*Mounts of Mayhem*), `26.1+` (*Tiny Takeover*), `26.2+` (*Chaos Cubed*), and `26.4+` (*Deep Freeze*).
+- **`/placard profile create <name>` & `/placard profile delete <name>`** commands with tab-completion, `placard.command.profile.manage` permission, path-traversal / reserved-name guards, and localized `en.yml` + `tr.yml` messages (`config-version: 4`).
+- Updated `README.md`, `docs/configuration.md`, and `docs/sprite-head-cheatsheet.md`.
+
 ## [1.3.0]
 
 ### Added
