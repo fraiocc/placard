@@ -111,6 +111,22 @@ class NametagSurface(
         renderCache.clear()
     }
 
+    fun cleanupAll() {
+        for ((uuid, state) in viewerStates) {
+            val viewer = engine.viewers.get(uuid)
+            synchronized(state) {
+                if (viewer != null) {
+                    cleanupViewer(viewer, state)
+                }
+                state.tracked.clear()
+                state.trackedIds.clear()
+                state.invalidateSnapshot()
+            }
+        }
+        viewerStates.clear()
+        renderCache.clear()
+    }
+
     override fun tick(viewer: ViewerSession) {
         val state = viewerStates[viewer.uuid] ?: return
         synchronized(state) {
