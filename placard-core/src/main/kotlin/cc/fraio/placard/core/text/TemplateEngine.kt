@@ -57,6 +57,7 @@ class TemplateEngine(
         compileUncached(raw).render(context)
 
     private fun compileUncached(raw: String): Template {
+        if (raw.isEmpty()) return StaticTemplate("", Component.empty())
         var normalized = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
         normalized = PERCENT_PLACEHOLDER.replace(normalized) { "<ph:${it.groupValues[1]}>" }
         val hasDynamic = DYNAMIC_HINT.containsMatchIn(normalized) ||

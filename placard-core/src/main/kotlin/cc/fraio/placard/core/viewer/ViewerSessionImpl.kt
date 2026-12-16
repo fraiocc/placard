@@ -64,8 +64,10 @@ class ViewerSessionImpl(
         val bit = surfaceBit(surfaceId)
         if (bit != 0) {
             if (enabled) {
+                if ((bits.get() and bit) == 0) return
                 bits.getAndUpdate { it and bit.inv() }
             } else {
+                if ((bits.get() and bit) != 0) return
                 bits.getAndUpdate { it or bit }
             }
             return
@@ -99,6 +101,7 @@ class ViewerSessionImpl(
     override fun markDirty(surfaceId: String) {
         val bit = surfaceBit(surfaceId)
         if (bit != 0) {
+            if ((dirtyBits.get() and bit) != 0) return
             dirtyBits.getAndUpdate { it or bit }
             return
         }

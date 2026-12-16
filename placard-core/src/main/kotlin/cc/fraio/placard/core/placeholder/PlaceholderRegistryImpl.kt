@@ -51,9 +51,9 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
             if (direct.affinity == ThreadAffinity.ANY) {
                 return direct.resolve(viewer, "")
             }
-            markEntityKeyActive(rawKey)
             val cached = snapshots[viewer.uuid]?.get(rawKey)
             if (cached != null) return cached
+            markEntityKeyActive(rawKey)
             if (isSameRegion?.invoke(viewer) == false) return null
             val resolved = direct.resolve(viewer, "")
             if (resolved != null) {
