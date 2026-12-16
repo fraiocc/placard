@@ -2,32 +2,72 @@
 
 All files live under `plugins/Placard/` and are validated on `/placard reload`. If validation fails, the active configuration is preserved.
 
+## Directory Layout (New Modular System)
+```text
+plugins/Placard/
+├── config.yml                  # Main plugin settings (schema-version: 4)
+├── icons.yml                   # 100+ version-annotated sprite & player head icons
+├── animations.yml              # Reusable frame animations
+├── motd.yml                    # Server List MOTD & maintenance mode
+├── motd-icons/                 # Optional 64x64 PNG server icons
+├── database/
+│   └── placard.db              # SQLite player preferences (+ -wal / -shm)
+├── translations/
+│   ├── en.yml
+│   └── tr.yml
+├── holograms/                  # Per-hologram YAML files
+└── profiles/
+    └── default/
+        ├── profile.yml         # id, priority, condition, and per-surface enabled toggles
+        ├── nametag.yml
+        ├── scoreboard.yml      # (sidebar.yml alias also accepted)
+        ├── tablist.yml
+        ├── bossbar.yml
+        └── belowname.yml
+```
+
+### Migrating from Legacy Configs
+Fresh installs start directly in the modular layout (`use-new-config-system: true`). Existing legacy setups keep `use-new-config-system: false` until you opt in:
+1. Set `use-new-config-system: true` in `config.yml`.
+2. Restart the server (recommended so `placard.db` moves cleanly) or run `/placard reload`.
+3. Placard automatically backs up every old file to `plugins/Placard/.old/<timestamp>/` and migrates `config.yml`, `lang/` → `translations/`, `placard.db*` → `database/`, and flat `profiles/*.yml` → `profiles/<id>/profile.yml` + per-surface YAML files losslessly.
+
 ## `config.yml`
 ```yaml
-schema-version: 3
-language: en
-legacy-ampersand: true
-debug: false
-update-checker: true
-head-loading-fallback: "<gray>[?]</gray>"
-disabled-modules: []
-update-intervals:
-  nametag: 1
-  hologram: 2
-  sidebar: 1
-  tablist: 1
-  bossbar: 1
-  belowname: 1
-colors:
-  primary: "#8fa8ff"
-  secondary: "#9ad1c4"
-  error: "#e58b8b"
+schema-version: 4
+use-new-config-system: true
+
+general:
+  language: en
+  debug: false
+  update-checker: true
+
+formatting:
+  legacy-ampersand: true
+  head-loading-fallback: "<gray>[?]</gray>"
+  colors:
+    primary: "#8fa8ff"
+    secondary: "#9ad1c4"
+    error: "#e58b8b"
+
+modules:
+  disabled: []
+
+performance:
+  update-intervals:
+    nametag: 1
+    hologram: 2
+    sidebar: 1
+    tablist: 1
+    bossbar: 1
+    belowname: 1
 ```
-- `schema-version`: Automatically updated on startup/reload (`ConfigUpdater` replaces unmodified default files in full and merges only missing keys into customized files, including `lang/*.yml`).
-- `legacy-ampersand`: Converts legacy `&a` / `&#RRGGBB` codes to MiniMessage before parsing.
-- `disabled-modules`: Module IDs to skip at startup (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`, or third-party module IDs).
-- `update-intervals`: Tick intervals (`>= 1`) per surface.
-- `colors`: `#RRGGBB` values behind the `<primary>`, `<secondary>` and `<error>` tags used in `lang/*.yml`.
+- `schema-version`: Automatically updated on startup/reload (`ConfigUpdater` replaces unmodified default files in full and merges only missing keys into customized files, including `translations/*.yml`).
+- `use-new-config-system`: Enables the modular directory layout and triggers automatic `.old/` backup + migration on legacy setups.
+- `formatting.legacy-ampersand`: Converts legacy `&a` / `&#RRGGBB` codes to MiniMessage before parsing.
+- `modules.disabled`: Module IDs to skip at startup (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`, or third-party module IDs).
+- `performance.update-intervals`: Tick intervals (`>= 1`) per surface.
+- `formatting.colors`: `#RRGGBB` values behind the `<primary>`, `<secondary>` and `<error>` tags used in `translations/*.yml`.
 
 ## `icons.yml`
 ```yaml
@@ -55,13 +95,29 @@ animations:
 ```
 Use `<anim:sparkle>` inside any template.
 
-## `profiles/*.yml`
-Each profile defines `id`, `priority` (higher wins), `condition`, and optional `nametag`, `belowname`, `sidebar`, `tablist`, and `bossbar` sections. Any surface section can set `enabled: false` to stay inactive without removing its block.
+## `profiles/<name>/`
+Each profile lives in its own folder under `profiles/<name>/` with a `profile.yml` header and separate per-surface YAML files (`nametag.yml`, `scoreboard.yml`, `tablist.yml`, `bossbar.yml`, `belowname.yml`). Flat `profiles/*.yml` files remain supported for backward compatibility and `/placard import`.
+
+```yaml
+# profiles/default/profile.yml
+id: default
+priority: 0
+condition: "true"
+
+surfaces:
+  nametag: true
+  scoreboard: true
+  tablist: true
+  bossbar: false
+  belowname: false
+```
 
 ### Conditions
 Supported expressions:
 - `true`, `false`
 - `permission:<node>`, `any_permission:<a,b>`, `all_permissions:<a,b>`
+- `group:<name[,name2]>`, `in_group:<name[,name2]>`, `weight:<op><num>`, `meta:<key> <op> <value>` (LuckPerms, with `group.<name>` permission fallback)
+- `server:<name[,name2]>` (Velocity backend server name via `placard-velocity` bridge)
 - `world:<name>` (supports comma lists and `*` wildcards, e.g. `world:lobby,arena_*`)
 - `player:<name[,name2]>`, `uuid:<uuid[,uuid2]>`
 - `profile:<id[,id2]>`, `surface:<surface_id>`

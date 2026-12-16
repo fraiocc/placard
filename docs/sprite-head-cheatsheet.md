@@ -29,6 +29,16 @@ icons:
 ```
 `source` accepts a player name, UUID, or `<ph:player_name>`. Online player profiles resolve immediately; offline/external skins resolve asynchronously and display `head-loading-fallback` (`<gray>[?]</gray>` by default) until cached.
 
+## Built-in Default Icons (`icons.yml`)
+Placard ships with 100+ preconfigured vanilla icons grouped by client version support:
+- **`1.21.9+`**: `self_head`, HUD/GUI icons (`heart`, `heart_hardcore`, `armor`, `food`, `ping_1`..`ping_5`, `checkmark`, `cross`, `info`), economy/valuables (`coin`, `diamond`, `emerald`, `nether_star`, ...), combat & tools (`sword`, `mace`, `trident`, `totem`, `wind_charge`, ...), ranks (`crown`, `elytra`), utility (`compass`, `clock`, `key`, ...), and *The Copper Age* (`copper_nugget`, `copper_sword`, `copper_lantern`, `copper_torch`).
+- **`1.21.11+`** (*Mounts of Mayhem*): `diamond_spear`, `netherite_spear`, `golden_spear`, `iron_spear`, `copper_spear`, `diamond_nautilus_armor`, `netherite_nautilus_armor`, `netherite_horse_armor`, `nautilus_shell`.
+- **`26.1+`** (*Tiny Takeover*): `golden_dandelion`.
+- **`26.2+`** (*Chaos Cubed*): `sulfur_cube_bucket`, `disc_bounce`, `sulfur`, `cinnabar`, `sulfur_spike`.
+- **`26.4+`** (*Deep Freeze*): `disc_flurry`, `icicle`, `ice_crystal`, `brittle_ice`, `soulshale`.
+
+Clients older than the sprite's version automatically display its configured `fallback` text.
+
 ## Previewing In-Game
 - `/placard icon list`
 - `/placard icon preview <alias>`
