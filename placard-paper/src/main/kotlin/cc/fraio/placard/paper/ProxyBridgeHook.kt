@@ -100,9 +100,11 @@ class ProxyBridgeHook(
         if (paperGlobal) return true
         val velocityFile = plugin.server.worldContainer.toPath().resolve("config").resolve("paper-global.yml")
         if (java.nio.file.Files.isRegularFile(velocityFile)) {
-            val content = java.nio.file.Files.readString(velocityFile)
-            val velocitySection = content.substringAfter("velocity:", "")
-            if (velocitySection.isNotEmpty() && Regex("(?m)^\\s+enabled:\\s*true\\b").containsMatchIn(velocitySection.take(256))) {
+            val root = org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
+                .path(velocityFile)
+                .build()
+                .load()
+            if (root.node("proxies", "velocity", "enabled").getBoolean(false)) {
                 return true
             }
         }

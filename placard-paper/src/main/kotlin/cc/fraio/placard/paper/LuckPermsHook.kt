@@ -26,6 +26,7 @@ data class PlayerRankSnapshot(
     val prefixValue: PlaceholderValue = PlaceholderValue(prefix, trustedMiniMessage = true)
     val suffixValue: PlaceholderValue = PlaceholderValue(suffix, trustedMiniMessage = true)
     val weightValue: PlaceholderValue = PlaceholderValue(weight.toString())
+    val metaValues: Map<String, PlaceholderValue> = if (meta.isEmpty()) emptyMap() else meta.mapValues { PlaceholderValue(it.value) }
 }
 
 class LuckPermsHook private constructor(
@@ -118,8 +119,7 @@ class LuckPermsHook private constructor(
         })
         reg.register(provider("meta") { viewer, args ->
             if (args.isBlank()) return@provider EMPTY_VALUE
-            val value = snapshot(viewer.uuid)?.meta?.get(args.lowercase()) ?: ""
-            if (value.isEmpty()) EMPTY_VALUE else PlaceholderValue(value)
+            snapshot(viewer.uuid)?.metaValues?.get(args.lowercase()) ?: EMPTY_VALUE
         })
     }
 

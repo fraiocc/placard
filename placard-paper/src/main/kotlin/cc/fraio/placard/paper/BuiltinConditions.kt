@@ -54,6 +54,7 @@ object BuiltinConditions {
     ): Condition {
         val groups = raw.split(',').mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
         if (groups.isEmpty()) return Condition { false }
+        val permNodes = groups.map { "group.$it" }
         return Condition { viewer ->
             val rank = rankLookup(viewer.uuid)
             if (rank != null) {
@@ -63,7 +64,7 @@ object BuiltinConditions {
                     rank.primaryGroup in groups || rank.inheritedGroups.any { it in groups }
                 }
             } else {
-                groups.any { permissionChecker(viewer, "group.$it") }
+                permNodes.any { permissionChecker(viewer, it) }
             }
         }
     }
@@ -112,6 +113,24 @@ object BuiltinConditions {
     ): Condition {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return Condition { false }
+        val neqIdx = trimmed.indexOf("!=")
+        if (neqIdx > 0) {
+            val key = trimmed.substring(0, neqIdx).trim().lowercase()
+            val expected = trimmed.substring(neqIdx + 2).trim()
+            return Condition { viewer ->
+                val actual = rankLookup(viewer.uuid)?.meta?.get(key) ?: return@Condition true
+                !actual.equals(expected, ignoreCase = true)
+            }
+        }
+        val eqEqIdx = trimmed.indexOf("==")
+        if (eqEqIdx > 0) {
+            val key = trimmed.substring(0, eqEqIdx).trim().lowercase()
+            val expected = trimmed.substring(eqEqIdx + 2).trim()
+            return Condition { viewer ->
+                val actual = rankLookup(viewer.uuid)?.meta?.get(key) ?: return@Condition false
+                actual.equals(expected, ignoreCase = true)
+            }
+        }
         val eqIdx = trimmed.indexOf('=')
         if (eqIdx > 0) {
             val key = trimmed.substring(0, eqIdx).trim().lowercase()
