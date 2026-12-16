@@ -291,7 +291,7 @@ internal class TabLayoutRenderer(
         val slotCount = layout.slotCount
         val assigned = HashSet<UUID>((allPlayers.size * 4) / 3 + 1)
         val filled = ArrayList<FilledSlot>(minOf(allPlayers.size, slotCount))
-        val defaultPlayerTemplate = engine.templates.compile(config.playerFormat)
+        val defaultPlayerTemplate = engine.templates.compile(config.playerFormat.ifBlank { "<ph:player_name>" })
         val viewerCtx = RenderContext(viewer, tick)
 
         for (group in compiled.groups) {

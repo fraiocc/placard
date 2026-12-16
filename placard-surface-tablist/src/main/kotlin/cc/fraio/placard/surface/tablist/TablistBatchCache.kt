@@ -124,11 +124,16 @@ internal class TablistBatchCache(
         existing: CachedRenderedBatch?,
     ): CachedRenderedBatch {
         val entries = getSortedEntries(config, tick)
-        val compiledFormat = engine.templates.compile(config.playerFormat)
-        val cacheCap = maxOf(MIN_NAME_CACHE_SIZE, entries.size * 2)
-        val names = ArrayList<Component>(entries.size)
-        for (target in entries) {
-            names.add(getRenderedPlayerName(viewer, target, config.playerFormat, compiledFormat, supportsObjects, tick, cacheCap))
+        val names = if (config.hasPlayerFormat) {
+            val compiledFormat = engine.templates.compile(config.playerFormat)
+            val cacheCap = maxOf(MIN_NAME_CACHE_SIZE, entries.size * 2)
+            ArrayList<Component>(entries.size).also { list ->
+                for (target in entries) {
+                    list.add(getRenderedPlayerName(viewer, target, config.playerFormat, compiledFormat, supportsObjects, tick, cacheCap))
+                }
+            }
+        } else {
+            emptyList()
         }
         return if (existing != null && existing.sortMode == config.sortMode && sameBatchContent(existing, entries, names)) {
             existing.tick = tick
@@ -175,13 +180,15 @@ internal class TablistBatchCache(
         val total = entries.size
         val prevTotal = prev.entries.size
         val prevHadOrder = prev.sortMode != TabSortMode.NONE && includeOrder
+        val hasFormat = names.isNotEmpty()
+        val prevHasFormat = prev.names.isNotEmpty()
         val updates = ArrayList<TabPlayerUpdate>()
         for (i in entries.indices) {
             val target = entries[i]
-            val displayName = names[i]
+            val displayName = if (hasFormat) names[i] else null
             val prevIdx = prev.indexByUuid[target.uuid]
-            val prevName = if (prevIdx != null) prev.names[prevIdx] else null
-            val nameChanged = prevName == null || (prevName !== displayName && prevName != displayName)
+            val prevName = if (prevHasFormat && prevIdx != null) prev.names[prevIdx] else null
+            val nameChanged = hasFormat && (prevName == null || (prevName !== displayName && prevName != displayName))
             var orderChanged = false
             var newOrder = 0
             if (includeOrder) {
@@ -211,10 +218,10 @@ internal class TablistBatchCache(
         entries: List<ViewerSession>,
         names: List<Component>,
     ): Boolean {
-        if (existing.entries.size != entries.size) return false
+        if (existing.entries.size != entries.size || existing.names.size != names.size) return false
         for (i in entries.indices) {
             if (existing.entries[i].uuid != entries[i].uuid) return false
-            if (existing.names[i] !== names[i] && existing.names[i] != names[i]) return false
+            if (names.isNotEmpty() && existing.names[i] !== names[i] && existing.names[i] != names[i]) return false
         }
         return true
     }
@@ -370,14 +377,20 @@ internal class CachedRenderedBatch(
     fun fullUpdates(includeOrder: Boolean): List<TabPlayerUpdate> {
         val existing = if (includeOrder) cachedFullWithOrder else cachedFullNoOrder
         if (existing != null) return existing
+        val hasFormat = names.isNotEmpty()
+        if (!hasFormat && !includeOrder) {
+            val empty = emptyList<TabPlayerUpdate>()
+            cachedFullNoOrder = empty
+            return empty
+        }
         val total = entries.size
         val built = ArrayList<TabPlayerUpdate>(total)
         for (i in entries.indices) {
             built.add(
                 TabPlayerUpdate(
                     target = entries[i].uuid,
-                    displayName = names[i],
-                    updateDisplayName = true,
+                    displayName = if (hasFormat) names[i] else null,
+                    updateDisplayName = hasFormat,
                     listOrder = if (includeOrder) total - i else 0,
                     updateListOrder = includeOrder,
                 ),

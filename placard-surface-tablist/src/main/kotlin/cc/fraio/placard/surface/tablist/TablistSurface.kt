@@ -166,6 +166,12 @@ class TablistSurface(
                 }
             }
 
+            if (!config.hasPlayerFormat && config.sortMode == TabSortMode.NONE) {
+                state.lastBatch = null
+                state.pendingResync.clear()
+                return
+            }
+
             val supportsObjects = viewer.capabilities.supportsObjectComponents
             val batch = batchCache.getRenderedBatch(viewer, config, supportsObjects, tick)
             val prevBatch = state.lastBatch
@@ -176,9 +182,14 @@ class TablistSurface(
             }
 
             if (prevBatch === batch && pending.isNotEmpty()) {
+                val hasFormat = batch.names.isNotEmpty()
+                val sendOrder = config.sortMode != TabSortMode.NONE && viewer.capabilities.supportsListOrder
+                if (!hasFormat && !sendOrder) {
+                    pending.clear()
+                    return
+                }
                 val resyncUpdates = ArrayList<TabPlayerUpdate>(pending.size)
                 val total = batch.entries.size
-                val sendOrder = config.sortMode != TabSortMode.NONE && viewer.capabilities.supportsListOrder
                 val iter = pending.iterator()
                 while (iter.hasNext()) {
                     val targetUuid = iter.next()
@@ -186,8 +197,8 @@ class TablistSurface(
                     val idx = batch.indexByUuid[targetUuid] ?: continue
                     resyncUpdates += TabPlayerUpdate(
                         target = targetUuid,
-                        displayName = batch.names[idx],
-                        updateDisplayName = true,
+                        displayName = if (hasFormat) batch.names[idx] else null,
+                        updateDisplayName = hasFormat,
                         listOrder = if (sendOrder) total - idx else 0,
                         updateListOrder = sendOrder,
                     )
@@ -234,13 +245,15 @@ class TablistSurface(
             val updates = ArrayList<TabPlayerUpdate>()
             var legacyTeamCreates: ArrayList<Pair<String, String>>? = null
 
+            val hasFormat = names.isNotEmpty()
+            val prevHasFormat = prevBatch != null && prevBatch.names.isNotEmpty()
             for (i in entries.indices) {
                 val target = entries[i]
-                val displayName = names[i]
+                val displayName = if (hasFormat) names[i] else null
                 val forced = pending.remove(target.uuid)
                 val prevIdx = prevBatch?.indexByUuid?.get(target.uuid)
-                val prevName = if (prevIdx != null) prevBatch.names[prevIdx] else null
-                val nameChanged = forced || prevName == null || (prevName !== displayName && prevName != displayName)
+                val prevName = if (prevHasFormat && prevIdx != null) prevBatch.names[prevIdx] else null
+                val nameChanged = hasFormat && (forced || prevName == null || (prevName !== displayName && prevName != displayName))
 
                 var orderChanged = false
                 var newOrder = 0

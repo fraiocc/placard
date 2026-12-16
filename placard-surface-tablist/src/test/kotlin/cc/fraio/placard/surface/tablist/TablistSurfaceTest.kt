@@ -327,4 +327,72 @@ class TablistSurfaceTest {
         verify(exactly = 1) { tab.removeFakeEntries(v1.uuid, match { it.size == 4 }) }
         verify(exactly = 1) { tab.setPlayersListed(v1.uuid, match { it.size == 3 }, true) }
     }
+
+    @Test
+    fun `omitted player-format leaves player names untouched while supporting header, footer, and sorting`() {
+        val tab = mockk<TabPackets>(relaxed = true)
+        val backend = mockk<PacketBackend>(relaxed = true)
+        every { backend.tab } returns tab
+
+        val scheduler = object : Scheduler {
+            override fun runPlayer(uuid: UUID, task: () -> Unit) = task()
+            override fun runGlobal(task: () -> Unit) = task()
+            override fun runAt(world: String, x: Double, y: Double, z: Double, task: () -> Unit) = task()
+            override fun runAsync(task: () -> Unit) = task()
+            override fun runPlayerTimer(uuid: UUID, delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask = mockk(relaxed = true)
+            override fun runGlobalTimer(delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask = mockk(relaxed = true)
+        }
+        val playerStorage = object : PlayerStorage {
+            override fun load(uuid: UUID) = CompletableFuture.completedFuture(PlayerSettings(uuid))
+            override fun save(settings: PlayerSettings) = CompletableFuture.completedFuture<Void>(null)
+            override fun close() {}
+        }
+        val holoStorage = object : HologramStorage {
+            override fun loadAll() = CompletableFuture.completedFuture(emptyList<HologramDefinition>())
+            override fun save(definition: HologramDefinition) = CompletableFuture.completedFuture<Void>(null)
+            override fun delete(id: String) = CompletableFuture.completedFuture(true)
+        }
+        val engine = PlacardEngine(
+            tempDir,
+            Logger.getAnonymousLogger(),
+            scheduler,
+            backend,
+            playerStorage,
+            holoStorage,
+            null,
+            { _, _ -> true },
+            { "world" },
+        )
+
+        engine.profiles.register(
+            SimpleProfile(
+                "default",
+                0,
+                { true },
+                mapOf(
+                    "tablist" to TablistConfig(
+                        header = listOf("<aqua>Header"),
+                        footer = listOf("<gray>Footer"),
+                        playerFormat = "",
+                        sortMode = TabSortMode.ALPHABETICAL,
+                    ),
+                ),
+            ),
+        )
+
+        val surface = TablistSurface(engine)
+        val viewer = engine.handleViewerJoin(UUID.randomUUID(), "Alex", ViewerCapabilities(773, true, true, true, true, false))
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+
+        verify(exactly = 1) { tab.sendHeaderFooter(viewer.uuid, any(), any()) }
+        verify(exactly = 1) {
+            tab.sendPlayerInfoBatch(
+                viewer.uuid,
+                match { list ->
+                    list.size == 1 && !list[0].updateDisplayName && list[0].displayName == null && list[0].updateListOrder
+                },
+            )
+        }
+    }
 }
