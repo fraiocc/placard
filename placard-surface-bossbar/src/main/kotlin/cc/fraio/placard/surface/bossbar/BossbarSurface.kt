@@ -50,6 +50,16 @@ class BossbarSurface(
         }
     }
 
+    fun cleanupAll() {
+        for ((uuid, state) in states) {
+            synchronized(state) {
+                removeAll(uuid, state)
+            }
+        }
+        states.clear()
+        compiledConfigs.clear()
+    }
+
     override fun tick(viewer: ViewerSession) {
         val state = states[viewer.uuid] ?: run {
             if (engine.viewers.get(viewer.uuid) !== viewer) return
@@ -67,15 +77,13 @@ class BossbarSurface(
                 return
             }
 
-            val compiledBars = if (state.lastConfig === config && state.lastCompiled != null) {
-                state.lastCompiled!!
-            } else {
-                compiledFor(config).also {
+            val compiledBars = state.lastCompiled?.takeIf { state.lastConfig === config }
+                ?: compiledFor(config).also {
                     state.lastConfig = config
                     state.lastCompiled = it
                 }
-            }
-            val ctx = RenderContext(viewer, engine.currentTick())
+            var ctx: RenderContext? = null
+            val tick = engine.currentTick()
             val useMask = compiledBars.size <= 32
             var visibleMask = 0
             var visibleCount = 0
@@ -95,9 +103,19 @@ class BossbarSurface(
                 }
 
                 val existing = activeBars?.get(bar.id)
-                val title = compiled.titleTemplate.render(ctx)
+                if (existing != null &&
+                    compiled.titleTemplate.isStatic &&
+                    compiled.staticProgress != null &&
+                    compiled.staticColor != null &&
+                    compiled.staticOverlay != null &&
+                    existing.lastFlags == bar.flags
+                ) {
+                    continue
+                }
+                val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
+                val title = compiled.titleTemplate.render(renderCtx)
 
-                val progressComp = compiled.progressTemplate?.render(ctx)
+                val progressComp = compiled.progressTemplate?.render(renderCtx)
                 val progress = compiled.staticProgress
                     ?: if (existing != null && progressComp != null && existing.lastProgressComp === progressComp) {
                         existing.lastProgress
@@ -107,7 +125,7 @@ class BossbarSurface(
                         1f
                     }
 
-                val colorComp = compiled.colorTemplate?.render(ctx)
+                val colorComp = compiled.colorTemplate?.render(renderCtx)
                 val color = compiled.staticColor
                     ?: if (existing != null && colorComp != null && existing.lastColorComp === colorComp) {
                         existing.lastColor
@@ -117,7 +135,7 @@ class BossbarSurface(
                         BossBarColor.PURPLE
                     }
 
-                val overlayComp = compiled.overlayTemplate?.render(ctx)
+                val overlayComp = compiled.overlayTemplate?.render(renderCtx)
                 val overlay = compiled.staticOverlay
                     ?: if (existing != null && overlayComp != null && existing.lastOverlayComp === overlayComp) {
                         existing.lastOverlay

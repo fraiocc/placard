@@ -22,6 +22,7 @@ class BossbarModule : PlacardModule {
     }
 
     override fun disable() {
+        surface?.cleanupAll()
         engine?.unregisterSurface(id)
         surface = null
         engine = null
