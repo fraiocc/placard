@@ -11,6 +11,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPl
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerListHeaderAndFooter
 import net.kyori.adventure.text.Component
+import java.util.Collections
 import java.util.EnumSet
 import java.util.UUID
 
@@ -24,10 +25,11 @@ internal class PacketEventsTabPackets(
 
     override fun sendPlayerInfoBatch(viewer: UUID, updates: List<TabPlayerUpdate>) {
         if (updates.isEmpty()) return
+        val allowOrder = supportsListOrder(viewer)
 
         var singleMask = -1
         for (i in updates.indices) {
-            val m = actionMask(updates[i])
+            val m = actionMask(updates[i], allowOrder)
             if (m == 0) continue
             if (singleMask == -1) {
                 singleMask = m
@@ -42,7 +44,7 @@ internal class PacketEventsTabPackets(
             val list = ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>(updates.size)
             for (i in updates.indices) {
                 val u = updates[i]
-                if (actionMask(u) == 0) continue
+                if (actionMask(u, allowOrder) == 0) continue
                 list += toPlayerInfo(u)
             }
             send(viewer, WrapperPlayServerPlayerInfoUpdate(ACTION_SETS[singleMask], list))
@@ -52,7 +54,7 @@ internal class PacketEventsTabPackets(
         val buckets = arrayOfNulls<ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>>(8)
         for (i in updates.indices) {
             val u = updates[i]
-            val mask = actionMask(u)
+            val mask = actionMask(u, allowOrder)
             if (mask == 0) continue
             val bucket = buckets[mask] ?: ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>().also { buckets[mask] = it }
             bucket += toPlayerInfo(u)
@@ -63,10 +65,10 @@ internal class PacketEventsTabPackets(
         }
     }
 
-    private fun actionMask(u: TabPlayerUpdate): Int {
+    private fun actionMask(u: TabPlayerUpdate, allowOrder: Boolean): Int {
         var mask = 0
         if (u.updateDisplayName) mask = mask or 1
-        if (u.updateListOrder) mask = mask or 2
+        if (allowOrder && u.updateListOrder) mask = mask or 2
         if (u.updateLatency) mask = mask or 4
         return mask
     }
@@ -87,9 +89,9 @@ internal class PacketEventsTabPackets(
         val infos = ArrayList<WrapperPlayServerPlayerInfoUpdate.PlayerInfo>(entries.size)
         for (entry in entries) {
             val props = if (!entry.textureValue.isNullOrBlank()) {
-                mutableListOf(TextureProperty("textures", entry.textureValue, entry.textureSignature))
+                Collections.singletonList(TextureProperty("textures", entry.textureValue, entry.textureSignature))
             } else {
-                mutableListOf()
+                Collections.emptyList()
             }
             val profile = UserProfile(entry.uuid, entry.name, props)
             infos += WrapperPlayServerPlayerInfoUpdate.PlayerInfo(
