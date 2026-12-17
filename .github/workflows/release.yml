@@ -93,8 +93,18 @@ jobs:
             exit 1
           fi
 
+          VELOCITY_JAR="placard-velocity/build/libs/placard-velocity-${VERSION}.jar"
+          if [ ! -f "$VELOCITY_JAR" ]; then
+            echo "::error::Expected Velocity jar not found: $VELOCITY_JAR"
+            exit 1
+          fi
+
           HASH=$(sha256sum "$JAR" | awk '{print $1}')
-          printf '%s  placard-%s.jar\n' "$HASH" "$VERSION" > "placard-${VERSION}.jar.sha256"
+          VELOCITY_HASH=$(sha256sum "$VELOCITY_JAR" | awk '{print $1}')
+          {
+            printf '%s  placard-%s.jar\n' "$HASH" "$VERSION"
+            printf '%s  placard-velocity-%s.jar\n' "$VELOCITY_HASH" "$VERSION"
+          } > "placard-${VERSION}.jar.sha256"
 
       - name: Generate Changelog
         if: steps.version.outputs.should_release == 'true'
@@ -178,11 +188,12 @@ jobs:
 
           out.extend([
               "### Requirements",
-              "- **Server:** Paper, Purpur, or Folia `1.21.11` / `26.x`",
+              "- **Backend:** Paper, Purpur, or Folia `1.21.11` – `26.4`",
+              f"- **Proxy (Optional):** Velocity `3.4+` / `4.x` (`placard-velocity-{version}.jar`)",
               "- **Java:** Java 21+",
-              "- **Required Plugin:** [PacketEvents](https://modrinth.com/plugin/packetevents) `2.14.0+`",
+              "- **Required Plugin (Backend):** [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (`2.14.0+` on `1.21.11`–`26.3`)",
               "",
-              "### Checksum (SHA-256)",
+              "### Checksums (SHA-256)",
               "```text",
               sha_line,
               "```",
@@ -196,6 +207,7 @@ jobs:
               f.write("\n".join(out) + "\n")
 
       - name: Create Git Tag & GitHub Release
+        id: gh_release
         if: steps.version.outputs.should_release == 'true'
         shell: bash
         env:
@@ -204,6 +216,12 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            echo "Tag ${TAG} was already created remotely; skipping."
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Release $TAG"
@@ -216,7 +234,16 @@ jobs:
 
           gh release create "$TAG" \
             "placard-paper/build/libs/placard-${VERSION}.jar" \
+            "placard-velocity/build/libs/placard-velocity-${VERSION}.jar" \
             "placard-${VERSION}.jar.sha256" \
             --title "Placard ${TAG}" \
             --notes-file release_notes.md \
             "${FLAGS[@]}"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to Modrinth & Hangar via Comet
+        if: steps.version.outputs.should_release == 'true' && steps.gh_release.outputs.created == 'true'
+        uses: fraiocc/comet@v0.5.3
+        with:
+          comet-token: ${{ secrets.COMET_TOKEN }}
+          tag: ${{ steps.version.outputs.tag }}

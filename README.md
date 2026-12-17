@@ -14,6 +14,10 @@ Supports Paper, Purpur and **Folia** (`1.21.11` & `26.x`).
   <a href="https://discord.gg/N9Jr94Wvcf"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/social/discord-plural_vector.svg" alt="Join our Discord" height="48"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/fraiocc/placard/releases/latest"><img src="https://comet.fraio.cc/api/badge/fraiocc/placard?style=strip" alt="Releases"></a>
+</p>
+
 Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
 
 </div>
