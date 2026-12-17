@@ -6,9 +6,12 @@ import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.placeholder.PlaceholderRegistryImpl
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.minimessage.Context
 import net.kyori.adventure.text.minimessage.MiniMessage
+import net.kyori.adventure.text.minimessage.tag.Modifying
 import net.kyori.adventure.text.minimessage.tag.Tag
 import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
@@ -44,6 +47,9 @@ internal class TemplateTagResolver(
                     }
                 }
             })
+            .resolver(TagResolver.resolver("scroll") { args, _ -> resolveScroll(args, context.tick) })
+            .resolver(TagResolver.resolver("anim_gradient") { args, _ -> resolveAnimGradient(args, context.tick) })
+            .resolver(TagResolver.resolver("agradient") { args, _ -> resolveAnimGradient(args, context.tick) })
         extraTagResolver()?.invoke(subject)?.let(builder::resolver)
         return builder.build()
     }
@@ -115,6 +121,69 @@ internal class TemplateTagResolver(
         return Tag.selfClosingInserting(ctx.deserialize(frame))
     }
 
+    private fun resolveScroll(args: ArgumentQueue, tick: Long): Tag {
+        val width = if (args.hasNext()) args.pop().value().toIntOrNull()?.coerceIn(1, 128) ?: 16 else 16
+        val speed = if (args.hasNext()) args.pop().value().toIntOrNull()?.coerceIn(1, 200) ?: 4 else 4
+        val gap = if (args.hasNext()) args.pop().value().toIntOrNull()?.coerceIn(0, 32) ?: 3 else 3
+        val step = Math.floorDiv(tick, speed.toLong())
+        return Modifying { current, depth ->
+            if (depth != 0) return@Modifying Component.empty()
+            val plain = current.plainText()
+            if (plain.length <= width) return@Modifying Component.text(plain).style(current.style())
+            val padded = plain + " ".repeat(gap)
+            val len = padded.length
+            val start = Math.floorMod(step, len.toLong()).toInt()
+            val window = buildString(width) {
+                for (i in 0 until width) {
+                    append(padded[(start + i) % len])
+                }
+            }
+            Component.text(window).style(current.style())
+        }
+    }
+
+    private fun resolveAnimGradient(args: ArgumentQueue, tick: Long): Tag {
+        val rawArgs = mutableListOf<String>()
+        while (args.hasNext()) rawArgs.add(args.pop().value())
+        var period = 40
+        if (rawArgs.size >= 3) {
+            val maybeSpeed = rawArgs.last().toIntOrNull()
+            if (maybeSpeed != null) {
+                period = maybeSpeed.coerceIn(4, 400)
+                rawArgs.removeAt(rawArgs.lastIndex)
+            }
+        }
+        val parsedColors = rawArgs.mapNotNull(::parseColor)
+        val colors = if (parsedColors.size >= 2) parsedColors else DEFAULT_GRADIENT_COLORS
+        val phase = Math.floorMod(tick, period.toLong()).toFloat() / period.toFloat()
+
+        return Modifying { current, depth ->
+            if (depth != 0) return@Modifying Component.empty()
+            val plain = current.plainText()
+            if (plain.isEmpty()) return@Modifying Component.empty()
+            val style = current.style()
+            val builder = Component.text().style(style)
+            val n = plain.length
+            val segCount = colors.size
+            for (i in 0 until n) {
+                val t = ((i.toFloat() / n.coerceAtLeast(1).toFloat()) + phase) % 1.0f
+                val scaled = t * segCount
+                val idx = scaled.toInt().coerceIn(0, segCount - 1)
+                val nextIdx = (idx + 1) % segCount
+                val localT = scaled - idx
+                val c = TextColor.lerp(localT, colors[idx], colors[nextIdx])
+                builder.append(Component.text(plain[i].toString(), style.color(c)))
+            }
+            builder.build()
+        }
+    }
+
+    private fun parseColor(raw: String): TextColor? {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("#")) return TextColor.fromHexString(trimmed)
+        return NamedTextColor.NAMES.value(trimmed.lowercase()) ?: TextColor.fromHexString("#$trimmed")
+    }
+
     private fun markSkinSurfacesDirty(viewer: ViewerSession) {
         viewer.markDirty("nametag")
         viewer.markDirty("sidebar")
@@ -150,6 +219,7 @@ internal class TemplateTagResolver(
 
     private companion object {
         const val MAX_ANIM_DEPTH = 4
+        val DEFAULT_GRADIENT_COLORS = listOf(TextColor.color(0x8FA8FF), TextColor.color(0x9AD1C4))
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val INLINE_PH = Regex("^<ph:([^>]+)>$")
         val INLINE_PERCENT_PH = Regex("^%([a-zA-Z0-9_.:-]+)%$")

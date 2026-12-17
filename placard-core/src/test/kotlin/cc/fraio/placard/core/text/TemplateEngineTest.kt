@@ -200,6 +200,25 @@ class TemplateEngineTest {
         assertTrue(viewerB.consumeDirty("tablist"))
     }
 
+    @Test
+    fun `renders scroll and anim_gradient tags dynamically across ticks`() {
+        val engine = newEngine()
+        val v = viewer(true)
+
+        val scrollTpl = engine.compile("<scroll:6:2:2>PLACARD SERVER</scroll>")
+        val s0 = flattenText(scrollTpl.render(RenderContext(v, 0L)))
+        val s1 = flattenText(scrollTpl.render(RenderContext(v, 2L)))
+        assertEquals("PLACAR", s0)
+        assertEquals("LACARD", s1)
+
+        val gradTpl = engine.compile("<anim_gradient:#ff0000:#0000ff:20>HELLO</anim_gradient>")
+        val g0 = gradTpl.render(RenderContext(v, 0L))
+        val g1 = gradTpl.render(RenderContext(v, 10L))
+        assertEquals("HELLO", flattenText(g0))
+        assertEquals("HELLO", flattenText(g1))
+        assertTrue(g0 != g1, "Animated gradient should shift colors across ticks")
+    }
+
     private fun flattenText(component: Component): String {
         val sb = StringBuilder()
         if (component is TextComponent) sb.append(component.content())

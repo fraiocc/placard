@@ -222,7 +222,13 @@ class TemplateEngine(
 
     private fun buildMemoPlan(normalized: String, segments: List<TemplateSegment>): MemoPlan? {
         if (segments.size != 1 || segments[0] !is TemplateSegment.Literal) return null
-        if (normalized.contains("<icon:")) return null
+        if (normalized.contains("<icon:") ||
+            normalized.contains("<scroll") ||
+            normalized.contains("<anim_gradient") ||
+            normalized.contains("<agradient")
+        ) {
+            return null
+        }
         val phKeys = PH_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         val animIds = ANIM_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         if (phKeys.isEmpty() && animIds.isEmpty()) return null
@@ -347,7 +353,7 @@ class TemplateEngine(
         const val MAX_MEMO_VIEWERS = 2048
         const val MAX_VALUE_CACHE = 512
         const val NULL_SENTINEL = "\u0000"
-        val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback)(:|>)")
+        val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback|scroll|anim_gradient|agradient)(:|>)")
         val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)")
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val PH_TAG_REGEX = Regex("<ph(?:_raw)?:([^>]+)>")
