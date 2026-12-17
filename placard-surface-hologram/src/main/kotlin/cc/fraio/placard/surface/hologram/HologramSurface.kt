@@ -66,6 +66,9 @@ class HologramSurface(
         synchronized(state) {
             for (entry in state.spawned.values) {
                 viewer.untrackEntity(entry.displayEntityId)
+                for (attId in entry.attachmentEntityIds) {
+                    viewer.untrackEntity(attId)
+                }
                 entry.interactionEntityId?.let { inter ->
                     viewer.untrackEntity(inter)
                     interactionTargets[viewer.uuid]?.remove(inter)
@@ -166,7 +169,10 @@ class HologramSurface(
                 current = null
             }
             val isHovered = def.id == nextHoverId
-            val activeLines = if (isHovered && def.hoverLines.isNotEmpty()) def.hoverLines else def.lines
+            val rawActiveLines = if (isHovered && def.hoverLines.isNotEmpty()) def.hoverLines else def.lines
+            val parsedLines = renderer.parseLines(rawActiveLines)
+            val activeLines = parsedLines.textLines
+            val activeAttachments = parsedLines.attachments
             val activeStyle = if (isHovered && def.hoverScale != 1.0f) {
                 def.style.copy(
                     scaleX = def.style.scaleX * def.hoverScale,
@@ -206,6 +212,9 @@ class HologramSurface(
                     compiled = initial.compiled,
                     lastLineComponents = initial.lineComponents,
                 )
+                if (activeAttachments.isNotEmpty()) {
+                    spawnAttachments(viewer, spawned, activeAttachments, loc, activeStyle, def.viewDistance, tick)
+                }
                 viewerMap[def.id] = spawned
                 if (def.clickActions.isNotEmpty()) {
                     attachClickInteractionLocked(viewer, spawned, def, loc, renderer.interactionWidth(def), renderer.interactionHeight(def))
@@ -219,7 +228,8 @@ class HologramSurface(
                     renderer.renderLines(activeLines, renderCtx, current)
                 }
                 val viewDistanceChanged = current.lastViewDistance != def.viewDistance
-                if (viewDistanceChanged || (current.lastStyle !== activeStyle && current.lastStyle != activeStyle)) {
+                val styleChanged = current.lastStyle !== activeStyle && current.lastStyle != activeStyle
+                if (viewDistanceChanged || styleChanged) {
                     current.lastText = rendered
                     current.lastStyle = activeStyle
                     current.lastViewDistance = def.viewDistance
@@ -235,6 +245,14 @@ class HologramSurface(
                         current.displayEntityId,
                         DisplayMetadata.textOnly(rendered),
                     )
+                }
+                if (current.attachmentSpecs != activeAttachments || styleChanged || viewDistanceChanged) {
+                    destroyAttachments(viewer, current)
+                    if (activeAttachments.isNotEmpty()) {
+                        spawnAttachments(viewer, current, activeAttachments, loc, activeStyle, def.viewDistance, tick)
+                    }
+                } else if (current.attachmentSpecs.isNotEmpty()) {
+                    tickAttachmentSpin(viewer, current, tick)
                 }
                 if (def.clickActions.isNotEmpty()) {
                     val translationChanged = current.lastInteractionTx != def.style.translationX ||
@@ -458,26 +476,92 @@ class HologramSurface(
         }
     }
 
+    private fun spawnAttachments(
+        viewer: ViewerSession,
+        spawned: SpawnedHologram,
+        specs: List<DisplayAttachmentSpec>,
+        loc: HologramLocation,
+        style: cc.fraio.placard.api.hologram.HologramStyle,
+        viewDistance: Double,
+        tick: Long,
+    ) {
+        val ids = IntArray(specs.size)
+        val rot = ((tick % 40L).toFloat() / 40f) * (Math.PI * 2.0).toFloat()
+        for (i in specs.indices) {
+            val spec = specs[i]
+            val attId = engine.packetBackend.nextEntityId()
+            ids[i] = attId
+            viewer.trackEntity(attId)
+            engine.packetBackend.entities.spawnDisplay(
+                viewer.uuid,
+                DisplayEntitySpec(
+                    entityId = attId,
+                    uuid = UUID.randomUUID(),
+                    kind = spec.kind,
+                    x = loc.x,
+                    y = loc.y,
+                    z = loc.z,
+                    yaw = loc.yaw,
+                    pitch = loc.pitch,
+                    metadata = renderer.buildAttachmentMetadata(spec, style, viewDistance, if (spec.spin) rot else 0f),
+                ),
+            )
+        }
+        spawned.attachmentEntityIds = ids
+        spawned.attachmentSpecs = specs
+    }
+
+    private fun tickAttachmentSpin(viewer: ViewerSession, spawned: SpawnedHologram, tick: Long) {
+        val specs = spawned.attachmentSpecs
+        val ids = spawned.attachmentEntityIds
+        val rot = ((tick % 40L).toFloat() / 40f) * (Math.PI * 2.0).toFloat()
+        var spinMeta: List<cc.fraio.placard.core.packet.MetadataEntry>? = null
+        for (i in specs.indices) {
+            if (!specs[i].spin || i >= ids.size) continue
+            val meta = spinMeta ?: DisplayMetadata.spinOnly(rot).also { spinMeta = it }
+            engine.packetBackend.entities.updateMetadata(viewer.uuid, ids[i], meta)
+        }
+    }
+
+    private fun destroyAttachments(viewer: ViewerSession, spawned: SpawnedHologram) {
+        val ids = spawned.attachmentEntityIds
+        if (ids.isEmpty()) return
+        for (id in ids) viewer.untrackEntity(id)
+        engine.packetBackend.entities.destroy(viewer.uuid, ids)
+        spawned.attachmentEntityIds = IntArray(0)
+        spawned.attachmentSpecs = emptyList()
+    }
+
     private fun destroySingle(viewer: ViewerSession, spawned: SpawnedHologram) {
         val interId = spawned.interactionEntityId
-        val ids = if (interId != null) {
+        val attIds = spawned.attachmentEntityIds
+        val total = 1 + (if (interId != null) 1 else 0) + attIds.size
+        val ids = IntArray(total)
+        var idx = 0
+        ids[idx++] = spawned.displayEntityId
+        viewer.untrackEntity(spawned.displayEntityId)
+        if (interId != null) {
             interactionTargets[viewer.uuid]?.remove(interId)
             viewer.untrackEntity(interId)
-            viewer.untrackEntity(spawned.displayEntityId)
-            intArrayOf(spawned.displayEntityId, interId)
-        } else {
-            viewer.untrackEntity(spawned.displayEntityId)
-            intArrayOf(spawned.displayEntityId)
+            ids[idx++] = interId
+        }
+        for (attId in attIds) {
+            viewer.untrackEntity(attId)
+            ids[idx++] = attId
         }
         engine.packetBackend.entities.destroy(viewer.uuid, ids)
     }
 
     private fun destroyAllFor(viewer: ViewerSession, map: MutableMap<String, SpawnedHologram>) {
         if (map.isEmpty()) return
-        val ids = ArrayList<Int>(map.size)
+        val ids = ArrayList<Int>(map.size * 2)
         for (entry in map.values) {
             ids.add(entry.displayEntityId)
             viewer.untrackEntity(entry.displayEntityId)
+            for (attId in entry.attachmentEntityIds) {
+                ids.add(attId)
+                viewer.untrackEntity(attId)
+            }
             entry.interactionEntityId?.let { inter ->
                 ids.add(inter)
                 viewer.untrackEntity(inter)

@@ -60,4 +60,74 @@ object DisplayMetadata {
 
     fun textOnly(text: Component): List<MetadataEntry> =
         listOf(MetadataEntry.ComponentVal(23, text))
+
+    fun itemDisplay(
+        itemKey: String,
+        billboard: BillboardMode = BillboardMode.CENTER,
+        translationX: Float = 0f,
+        translationY: Float = 0f,
+        translationZ: Float = 0f,
+        scaleX: Float = 0.75f,
+        scaleY: Float = 0.75f,
+        scaleZ: Float = 0.75f,
+        rotYRadians: Float = 0f,
+        viewRange: Float = 1.0f,
+        interpolationDuration: Int = 0,
+    ): List<MetadataEntry> {
+        val entries = ArrayList<MetadataEntry>(9)
+        if (interpolationDuration > 0) {
+            entries += MetadataEntry.IntVal(8, 0)
+            entries += MetadataEntry.IntVal(9, interpolationDuration)
+        }
+        entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
+        entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
+        if (rotYRadians != 0f) {
+            val half = rotYRadians * 0.5f
+            entries += MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
+        }
+        entries += MetadataEntry.ByteVal(15, billboard.wireValue)
+        if (viewRange != 1.0f) entries += MetadataEntry.FloatVal(17, viewRange)
+        entries += MetadataEntry.ItemVal(23, itemKey)
+        entries += MetadataEntry.ByteVal(24, 7) // GROUND display transform
+        return entries
+    }
+
+    fun blockDisplay(
+        blockKey: String,
+        billboard: BillboardMode = BillboardMode.FIXED,
+        translationX: Float = -0.3f,
+        translationY: Float = 0f,
+        translationZ: Float = -0.3f,
+        scaleX: Float = 0.6f,
+        scaleY: Float = 0.6f,
+        scaleZ: Float = 0.6f,
+        rotYRadians: Float = 0f,
+        viewRange: Float = 1.0f,
+        interpolationDuration: Int = 0,
+    ): List<MetadataEntry> {
+        val entries = ArrayList<MetadataEntry>(8)
+        if (interpolationDuration > 0) {
+            entries += MetadataEntry.IntVal(8, 0)
+            entries += MetadataEntry.IntVal(9, interpolationDuration)
+        }
+        entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
+        entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
+        if (rotYRadians != 0f) {
+            val half = rotYRadians * 0.5f
+            entries += MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
+        }
+        entries += MetadataEntry.ByteVal(15, billboard.wireValue)
+        if (viewRange != 1.0f) entries += MetadataEntry.FloatVal(17, viewRange)
+        entries += MetadataEntry.BlockStateVal(23, blockKey)
+        return entries
+    }
+
+    fun spinOnly(rotYRadians: Float, interpolationDuration: Int = 2): List<MetadataEntry> {
+        val half = rotYRadians * 0.5f
+        return listOf(
+            MetadataEntry.IntVal(8, 0),
+            MetadataEntry.IntVal(9, interpolationDuration),
+            MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half)),
+        )
+    }
 }

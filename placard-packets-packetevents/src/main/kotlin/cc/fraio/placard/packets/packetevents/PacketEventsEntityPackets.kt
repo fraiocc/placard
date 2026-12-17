@@ -8,6 +8,10 @@ import cc.fraio.placard.core.packet.MetadataEntry
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
+import com.github.retrooper.packetevents.protocol.item.ItemStack
+import com.github.retrooper.packetevents.protocol.item.type.ItemTypes
+import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes
+import com.github.retrooper.packetevents.util.Quaternion4f
 import com.github.retrooper.packetevents.util.Vector3d
 import com.github.retrooper.packetevents.util.Vector3f
 import com.github.retrooper.packetevents.wrapper.PacketWrapper
@@ -25,6 +29,8 @@ internal class PacketEventsEntityPackets(
     override fun spawnDisplay(viewer: UUID, spec: DisplayEntitySpec) {
         val type = when (spec.kind) {
             DisplayKind.TEXT -> EntityTypes.TEXT_DISPLAY
+            DisplayKind.ITEM -> EntityTypes.ITEM_DISPLAY
+            DisplayKind.BLOCK -> EntityTypes.BLOCK_DISPLAY
         }
         val spawn = WrapperPlayServerSpawnEntity(
             spec.entityId,
@@ -88,6 +94,26 @@ internal class PacketEventsEntityPackets(
             EntityDataTypes.VECTOR3F,
             Vector3f(entry.x, entry.y, entry.z),
         )
+        is MetadataEntry.QuaternionVal -> EntityData(
+            entry.index,
+            EntityDataTypes.QUATERNION,
+            Quaternion4f(entry.x, entry.y, entry.z, entry.w),
+        )
+        is MetadataEntry.ItemVal -> {
+            val normalized = normalizeKey(entry.itemKey)
+            val itemType = ItemTypes.getByName(normalized) ?: ItemTypes.STONE
+            EntityData(entry.index, EntityDataTypes.ITEMSTACK, ItemStack.builder().type(itemType).build())
+        }
+        is MetadataEntry.BlockStateVal -> {
+            val normalized = normalizeKey(entry.blockKey)
+            val globalId = StateTypes.getByName(normalized)?.createBlockState()?.globalId ?: 1
+            EntityData(entry.index, EntityDataTypes.BLOCK_STATE, globalId)
+        }
+    }
+
+    private fun normalizeKey(raw: String): String {
+        val trimmed = raw.trim().lowercase()
+        return if (':' in trimmed) trimmed else "minecraft:$trimmed"
     }
 
     override fun destroy(viewer: UUID, entityIds: IntArray) {

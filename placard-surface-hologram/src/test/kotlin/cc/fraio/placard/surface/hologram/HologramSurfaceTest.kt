@@ -8,6 +8,7 @@ import cc.fraio.placard.api.hologram.HologramSource
 import cc.fraio.placard.api.viewer.ViewerCapabilities
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
+import cc.fraio.placard.core.packet.DisplayKind
 import cc.fraio.placard.core.packet.EntityPackets
 import cc.fraio.placard.core.packet.InteractionSpec
 import cc.fraio.placard.core.packet.MetadataEntry
@@ -303,5 +304,47 @@ class HologramSurfaceTest {
         // Out of clickDistance (distance 10 > 6): ranged click returns false
         pos = HologramSurface.ViewerPosition("world", -6.0, 64.0, 0.0, eyeY = 65.62, dirX = 1.0, dirY = 0.0, dirZ = 0.0)
         assertEquals(false, surface.handlePlayerClick(viewer.uuid))
+    }
+
+    @Test
+    fun `spawns unified text, 3D item, and 3D block displays in one hologram and cleans all up together`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "mixed",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 3.0, 65.0, 0.0),
+                lines = listOf(
+                    "[item:diamond_sword scale=0.8 spin=true] <gold>PvP Shop",
+                    "[block:emerald_block scale=0.6 spin=false]",
+                    "<gray>Right click to open",
+                ),
+                viewDistance = 16.0,
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+
+        verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, match { it.kind == DisplayKind.TEXT }) }
+        verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, match { it.kind == DisplayKind.ITEM }) }
+        verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, match { it.kind == DisplayKind.BLOCK }) }
+
+        // Next tick spins only the spinning item attachment (1 quaternion metadata update)
+        surface.tick(viewer)
+        verify(exactly = 1) {
+            entities.updateMetadata(viewer.uuid, any(), match { list -> list.any { it is MetadataEntry.QuaternionVal } })
+        }
+
+        // Cleanup destroys all 3 display entities together
+        surface.cleanupAll()
+        verify(exactly = 1) { entities.destroy(viewer.uuid, match { it.size == 3 }) }
     }
 }
