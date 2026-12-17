@@ -812,12 +812,12 @@ class ConfigLoader(
     companion object {
         const val LEGACY_SCHEMA_VERSION = 3
         const val CURRENT_SCHEMA_VERSION = 4
-        const val CURRENT_LANG_VERSION = 5
+        const val CURRENT_LANG_VERSION = 6
         private const val DEFAULT_LANGUAGE = "en"
         val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
         private val SAFE_LANG_CODE = Regex("^[a-zA-Z0-9_-]{1,32}$")
         val SAFE_PROFILE_ID = Regex("^[a-zA-Z0-9_-]{1,48}$")
-        private val RESERVED_PROFILE_IDS = setOf("create", "delete", "reset")
+        private val RESERVED_PROFILE_IDS = setOf("create", "delete", "reset", "list")
         val BUNDLED_LANGUAGES = listOf("en", "tr")
 
         fun isValidProfileId(id: String): Boolean =

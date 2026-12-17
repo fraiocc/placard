@@ -1,4 +1,4 @@
-config-version: 5
+config-version: 6
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Bu komutu yalnızca oyuncular kullanabilir.</error>"
 state:
@@ -18,6 +18,8 @@ profile:
   exists: "<prefix> <error>Profil zaten mevcut:</error> <primary><id></primary>"
   created: "<prefix> <primary><id></primary> <gray>profili oluşturuldu.</gray>"
   deleted: "<prefix> <primary><id></primary> <gray>profili silindi.</gray>"
+  list-header: "<prefix> <gray>Profiller <dark_gray>(<primary><count></primary>)</dark_gray></gray>"
+  list-entry: "<dark_gray>  -</dark_gray> <primary><id></primary> <dark_gray>(öncelik: <secondary><priority></secondary>)</dark_gray>"
 toggle:
   changed: "<prefix> <gray><secondary><surface></secondary> yüzeyi <state> konumuna alındı.</gray>"
   unknown: "<prefix> <error>Yüzey bulunamadı:</error> <primary><surface></primary>"
@@ -52,6 +54,10 @@ hologram:
   list-entry: "<dark_gray>  -</dark_gray> <primary><id></primary> <dark_gray>[<location>]</dark_gray>"
   location-entity: "varlık"
   created: "<prefix> <primary><id></primary> <gray>hologramı oluşturuldu.</gray>"
+  cloned: "<prefix> <primary><source></primary> <gray>hologramı <primary><id></primary> olarak kopyalandı.</gray>"
+  exists: "<prefix> <error>Hologram zaten mevcut:</error> <primary><id></primary>"
+  tp-button: "<secondary>[TP]</secondary>"
+  tp-hover: "<gray><primary><id></primary> hologramına ışınlanmak için tıkla</gray>"
   removed: "<prefix> <primary><id></primary> <gray>hologramı silindi.</gray>"
   moved: "<prefix> <primary><id></primary> <gray>konumunuza taşındı.</gray>"
   teleported: "<prefix> <primary><id></primary> <gray>hologramına ışınlandınız.</gray>"

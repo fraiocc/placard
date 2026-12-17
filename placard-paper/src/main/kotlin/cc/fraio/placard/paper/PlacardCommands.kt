@@ -77,6 +77,16 @@ class PlacardCommands(
         Commands.literal("profile")
             .requires { it.sender.hasPermission("placard.command.profile") }
             .then(
+                Commands.literal("list").executes { ctx ->
+                    val all = engine.profiles.all()
+                    messages.send(ctx.source.sender, "profile.list-header", "count" to all.size)
+                    for (p in all) {
+                        messages.send(ctx.source.sender, "profile.list-entry", "id" to p.id, "priority" to p.priority)
+                    }
+                    Command.SINGLE_SUCCESS
+                },
+            )
+            .then(
                 Commands.literal("create")
                     .requires { it.sender.hasPermission("placard.command.profile.manage") }
                     .then(

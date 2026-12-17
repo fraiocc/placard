@@ -1,4 +1,4 @@
-config-version: 5
+config-version: 6
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Only players can run this command.</error>"
 state:
@@ -18,6 +18,8 @@ profile:
   exists: "<prefix> <error>Profile already exists:</error> <primary><id></primary>"
   created: "<prefix> <gray>Created profile <primary><id></primary>.</gray>"
   deleted: "<prefix> <gray>Deleted profile <primary><id></primary>.</gray>"
+  list-header: "<prefix> <gray>Profiles <dark_gray>(<primary><count></primary>)</dark_gray></gray>"
+  list-entry: "<dark_gray>  -</dark_gray> <primary><id></primary> <dark_gray>(priority: <secondary><priority></secondary>)</dark_gray>"
 toggle:
   changed: "<prefix> <gray>Surface <secondary><surface></secondary> turned <state>.</gray>"
   unknown: "<prefix> <error>Surface not found:</error> <primary><surface></primary>"
@@ -52,6 +54,10 @@ hologram:
   list-entry: "<dark_gray>  -</dark_gray> <primary><id></primary> <dark_gray>[<location>]</dark_gray>"
   location-entity: "entity"
   created: "<prefix> <gray>Created hologram <primary><id></primary>.</gray>"
+  cloned: "<prefix> <gray>Cloned <primary><source></primary> to <primary><id></primary>.</gray>"
+  exists: "<prefix> <error>Hologram already exists:</error> <primary><id></primary>"
+  tp-button: "<secondary>[TP]</secondary>"
+  tp-hover: "<gray>Click to teleport to <primary><id></primary></gray>"
   removed: "<prefix> <gray>Removed hologram <primary><id></primary>.</gray>"
   moved: "<prefix> <gray>Moved <primary><id></primary> to your location.</gray>"
   teleported: "<prefix> <gray>Teleported to <primary><id></primary>.</gray>"

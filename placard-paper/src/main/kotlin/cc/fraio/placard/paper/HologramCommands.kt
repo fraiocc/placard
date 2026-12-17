@@ -16,6 +16,9 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.command.CommandSender
@@ -31,20 +34,73 @@ class HologramCommands(
             .requires { it.sender.hasPermission("placard.command.hologram") }
             .then(listNode())
             .then(createNode())
+            .then(cloneNode())
             .then(editNode())
             .then(removeNode())
 
     private fun listNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("list").executes { ctx ->
+            val sender = ctx.source.sender
             val all = engine.holograms.all()
-            messages.send(ctx.source.sender, "hologram.list-header", "count" to all.size)
+            messages.send(sender, "hologram.list-header", "count" to all.size)
             for (h in all) {
                 val loc = h.location?.let { "${it.world} (${it.x.toInt()}, ${it.y.toInt()}, ${it.z.toInt()})" }
                     ?: engine.messages["hologram.location-entity"].orEmpty()
-                messages.send(ctx.source.sender, "hologram.list-entry", "id" to h.id, "location" to loc)
+                val base = messages.get("hologram.list-entry", "id" to h.id, "location" to loc)
+                if (sender is Player && h.location != null) {
+                    val tpBtn = messages.get("hologram.tp-button")
+                        .clickEvent(ClickEvent.runCommand("/placard hologram edit ${h.id} teleport"))
+                        .hoverEvent(HoverEvent.showText(messages.get("hologram.tp-hover", "id" to h.id)))
+                    sender.sendMessage(base.append(Component.space()).append(tpBtn))
+                } else {
+                    sender.sendMessage(base)
+                }
             }
             Command.SINGLE_SUCCESS
         }
+
+    private fun cloneNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("clone").then(
+            Commands.argument("source", StringArgumentType.word())
+                .suggests { _, b ->
+                    engine.holograms.all().map { it.id }.sorted().forEach(b::suggest)
+                    b.buildFuture()
+                }
+                .then(
+                    Commands.argument("new_id", StringArgumentType.word()).executes { ctx ->
+                        val player = ctx.source.sender as? Player ?: run {
+                            messages.send(ctx.source.sender, "player-only")
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        val sourceId = StringArgumentType.getString(ctx, "source")
+                        val newId = StringArgumentType.getString(ctx, "new_id")
+                        val source = engine.holograms.get(sourceId)
+                        if (source == null) {
+                            messages.send(player, "hologram.unknown", "id" to sourceId)
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        if (!VALID_ID.matches(newId)) {
+                            messages.send(player, "hologram.invalid-id", "id" to newId)
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        if (engine.holograms.get(newId) != null) {
+                            messages.send(player, "hologram.exists", "id" to newId)
+                            return@executes Command.SINGLE_SUCCESS
+                        }
+                        val loc = player.location
+                        val cloned = source.copy(
+                            id = newId,
+                            source = HologramSource.CONFIG,
+                            location = HologramLocation(loc.world.name, loc.x, loc.y + 1.5, loc.z, loc.yaw, loc.pitch),
+                        )
+                        engine.holograms.register(cloned)
+                        saveHologram(cloned)
+                        refreshHologramsNow()
+                        messages.send(player, "hologram.cloned", "source" to sourceId, "id" to newId)
+                        Command.SINGLE_SUCCESS
+                    },
+                ),
+        )
 
     private fun createNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("create").then(
