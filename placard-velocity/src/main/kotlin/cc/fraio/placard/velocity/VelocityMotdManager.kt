@@ -221,11 +221,12 @@ class VelocityMotdManager(
     private fun deserializeMotd(raw: String, ctx: PingContext): Component {
         var text = if (ctx.cfg.legacyAmpersandSupport) convertLegacyAmpersand(raw) else raw
         text = PERCENT_PH.replace(text) { "<ph:${it.groupValues[1]}>" }
-        val resolver = TagResolver.builder()
+        val resolver = ctx.cachedResolver ?: TagResolver.builder()
             .resolver(TagResolver.resolver("ph") { args, _ -> resolvePlaceholder(args, ctx) })
             .resolver(TagResolver.resolver("icon") { args, _ -> resolveIconTag(args, ctx) })
             .resolver(TagResolver.resolver("sprite") { args, _ -> resolveSpriteTag(args, ctx) })
             .build()
+            .also { ctx.cachedResolver = it }
         return miniMessage.deserialize(text, resolver)
     }
 
@@ -320,13 +321,27 @@ class VelocityMotdManager(
     }
 
     private fun convertLegacyAmpersand(input: String): String {
-        if (input.indexOf('&') < 0) return input
+        if (input.indexOf('&') < 0 && input.indexOf('§') < 0) return input
         val sb = StringBuilder(input.length + 16)
         var i = 0
-        while (i < input.length) {
+        val n = input.length
+        while (i < n) {
             val c = input[i]
-            if (c == '&' && i + 1 < input.length) {
-                val tag = LEGACY_TAGS[input[i + 1].lowercaseChar()]
+            if ((c == '&' || c == '§') && i + 1 < n) {
+                val next = input[i + 1]
+                if (next == '#' && i + 7 < n && isHexRange(input, i + 2, 6)) {
+                    sb.append("<#").append(input, i + 2, i + 8).append('>')
+                    i += 8
+                    continue
+                }
+                if ((next == 'x' || next == 'X') && i + 13 < n && isLegacyHexSequence(input, i)) {
+                    sb.append("<#")
+                    for (k in 0 until 6) sb.append(input[i + 3 + k * 2])
+                    sb.append('>')
+                    i += 14
+                    continue
+                }
+                val tag = LEGACY_TAGS[next.lowercaseChar()]
                 if (tag != null) {
                     sb.append(tag)
                     i += 2
@@ -339,12 +354,34 @@ class VelocityMotdManager(
         return sb.toString()
     }
 
+    private fun isHexRange(s: String, start: Int, count: Int): Boolean {
+        for (j in start until start + count) {
+            val ch = s[j]
+            val ok = (ch in '0'..'9') || (ch in 'a'..'f') || (ch in 'A'..'F')
+            if (!ok) return false
+        }
+        return true
+    }
+
+    private fun isLegacyHexSequence(s: String, start: Int): Boolean {
+        for (k in 0 until 6) {
+            val sep = s[start + 2 + k * 2]
+            if (sep != '&' && sep != '§') return false
+            val ch = s[start + 3 + k * 2]
+            val ok = (ch in '0'..'9') || (ch in 'a'..'f') || (ch in 'A'..'F')
+            if (!ok) return false
+        }
+        return true
+    }
+
     private data class PingContext(
         val online: Int,
         val maxPlayers: Int,
         val supportsSprites: Boolean,
         val cfg: VelocityMotdConfig,
-    )
+    ) {
+        var cachedResolver: TagResolver? = null
+    }
 
     companion object {
         const val PROTOCOL_1_21_9 = 773

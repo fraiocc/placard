@@ -59,19 +59,25 @@ public final class PlacardVelocityPlugin {
         Path libsDir = dataDir.resolve("libs");
         Files.createDirectories(libsDir);
         HttpClient client = null;
-        for (String[] lib : LIBRARIES) {
-            Path target = libsDir.resolve(lib[1]);
-            if (!Files.isRegularFile(target) || Files.size(target) == 0L) {
-                if (client == null) {
-                    client = HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(15))
-                        .followRedirects(HttpClient.Redirect.NORMAL)
-                        .build();
-                    logger.info("Downloading Placard Velocity runtime libraries to {}...", libsDir);
+        try {
+            for (String[] lib : LIBRARIES) {
+                Path target = libsDir.resolve(lib[1]);
+                if (!Files.isRegularFile(target) || Files.size(target) == 0L) {
+                    if (client == null) {
+                        client = HttpClient.newBuilder()
+                            .connectTimeout(Duration.ofSeconds(15))
+                            .followRedirects(HttpClient.Redirect.NORMAL)
+                            .build();
+                        logger.info("Downloading Placard Velocity runtime libraries to {}...", libsDir);
+                    }
+                    downloadFromMirrors(client, lib[0], target);
                 }
-                downloadFromMirrors(client, lib[0], target);
+                server.getPluginManager().addToClasspath(this, target);
             }
-            server.getPluginManager().addToClasspath(this, target);
+        } finally {
+            if (client != null) {
+                client.close();
+            }
         }
     }
 

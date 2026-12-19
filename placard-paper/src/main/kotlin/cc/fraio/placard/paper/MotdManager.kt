@@ -243,7 +243,7 @@ class MotdManager(
     internal fun deserializeMotd(raw: String, ctx: MotdPingContext): Component {
         var text = if (engine.mainConfig.legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
         text = PERCENT_PH.replace(text) { "<ph:${it.groupValues[1]}>" }
-        val resolver = buildResolver(ctx)
+        val resolver = ctx.cachedResolver ?: buildResolver(ctx).also { ctx.cachedResolver = it }
         return miniMessage.deserialize(text, resolver)
     }
 
@@ -315,7 +315,7 @@ class MotdManager(
             return "20.0"
         } ?: return "20.0"
         val clamped = tps.coerceIn(0.0, 20.0)
-        return String.format("%.1f", clamped)
+        return String.format(java.util.Locale.ROOT, "%.1f", clamped)
     }
 
     private fun computeCenterSpaces(component: Component): Int {
@@ -367,7 +367,9 @@ class MotdManager(
         val supportsSprites: Boolean,
         val serverVersion: String = "1.21.11",
         val tps: String = "20.0",
-    )
+    ) {
+        var cachedResolver: TagResolver? = null
+    }
 
     companion object {
         const val PROTOCOL_1_21_9 = 773

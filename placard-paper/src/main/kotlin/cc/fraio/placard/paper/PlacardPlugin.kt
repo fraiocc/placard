@@ -48,6 +48,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private val packetBackend = PacketEventsBackend()
     private val viewerTimers = ConcurrentHashMap<UUID, ScheduledTask>()
     private val playerSnapshots = ConcurrentHashMap<UUID, TargetPlayerState>()
+    private val viewerPositions = ConcurrentHashMap<UUID, HologramSurface.ViewerPosition>()
     private val playerPings = ConcurrentHashMap<UUID, Int>()
     private lateinit var scheduler: PaperScheduler
     private var updateChecker: UpdateChecker? = null
@@ -137,9 +138,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
         val initialMain = engine.loadMainConfig()
         engine.modules.register(NametagModule(playerSnapshots::get))
-        engine.modules.register(HologramModule { uuid ->
-            playerSnapshots[uuid]?.let { HologramSurface.ViewerPosition(it.world, it.x, it.y, it.z) }
-        })
+        engine.modules.register(HologramModule(viewerPositions::get))
         engine.modules.register(SidebarModule())
         engine.modules.register(TablistModule())
         engine.modules.register(BossbarModule())
@@ -219,13 +218,14 @@ class PlacardPlugin : JavaPlugin(), Listener {
             engine.placeholders.refreshEntitySnapshots(session)
             viewerTimers.remove(player.uniqueId)?.cancel()
             lateinit var timerHandle: ScheduledTask
+            var localTick = 0L
             timerHandle = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
                 if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) {
                     timerHandle.cancel()
                     viewerTimers.remove(player.uniqueId, timerHandle)
                     return@runPlayerTimer
                 }
-                val tick = engine.currentTick()
+                localTick++
                 val surfaces = engine.registeredSurfaces()
                 val intervals = engine.mainConfig.surfaceIntervalsTicks
                 val hasDirty = session.hasDirty()
@@ -233,7 +233,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
                     var anyDue = false
                     for (i in surfaces.indices) {
                         val interval = (intervals[surfaces[i].id] ?: 1).coerceAtLeast(1)
-                        if (tick % interval == 0L) {
+                        if (localTick % interval == 0L) {
                             anyDue = true
                             break
                         }
@@ -246,7 +246,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
                     val surface = surfaces[i]
                     val interval = (intervals[surface.id] ?: 1).coerceAtLeast(1)
                     val dirty = hasDirty && session.consumeDirty(surface.id)
-                    if (dirty || tick % interval == 0L) {
+                    if (dirty || localTick % interval == 0L) {
                         try {
                             surface.tick(session)
                         } catch (err: Throwable) {
@@ -268,6 +268,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val uuid = event.player.uniqueId
         viewerTimers.remove(uuid)?.cancel()
         playerSnapshots.remove(uuid)
+        viewerPositions.remove(uuid)
         playerPings.remove(uuid)
         papiHook?.clear(uuid)
         luckPermsHook?.clear(uuid)
@@ -285,6 +286,26 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val y = player.y
         val z = player.z
         val worldName = player.world.name
+        val yawRad = Math.toRadians(player.yaw.toDouble())
+        val pitchRad = Math.toRadians(player.pitch.toDouble())
+        val cosPitch = kotlin.math.cos(pitchRad)
+        val dirX = -cosPitch * kotlin.math.sin(yawRad)
+        val dirY = -kotlin.math.sin(pitchRad)
+        val dirZ = cosPitch * kotlin.math.cos(yawRad)
+        val eyeY = y + player.eyeHeight
+        val prevPos = viewerPositions[uuid]
+        if (prevPos == null ||
+            prevPos.world != worldName ||
+            prevPos.x != x ||
+            prevPos.y != y ||
+            prevPos.z != z ||
+            prevPos.eyeY != eyeY ||
+            prevPos.dirX != dirX ||
+            prevPos.dirY != dirY ||
+            prevPos.dirZ != dirZ
+        ) {
+            viewerPositions[uuid] = HologramSurface.ViewerPosition(worldName, x, y, z, eyeY, dirX, dirY, dirZ)
+        }
         val entityId = player.entityId
         val sneaking = player.isSneaking
         val invisible = player.isInvisible
@@ -386,7 +407,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         engine.actions.register(object : Action {
             override val id: String = "sound"
             override fun execute(viewer: ViewerSession, context: ActionContext) {
-                val parts = context.arguments.trim().split(Regex("\\s+"))
+                val parts = context.arguments.trim().split(SOUND_SPLIT_REGEX)
                 val rawKey = parts.firstOrNull()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
                 val key = runCatching {
                     if (':' in rawKey) Key.key(rawKey) else Key.key("minecraft", rawKey)
@@ -441,5 +462,6 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
     private companion object {
         const val BSTATS_PLUGIN_ID = 35807
+        val SOUND_SPLIT_REGEX = Regex("\\s+")
     }
 }
