@@ -1,120 +1,80 @@
 <div align="center">
 
-<a href="https://fraio.cc"><img src="https://cdn.fraio.cc/fraio.svg" alt="Fraio" width="96"></a>
+<a href="https://fraio.cc"><img src="https://cdn.fraio.cc/fraio.svg" alt="Fraio" width="92"></a>
 
 # Placard
 
-**Modular, per-viewer packet display engine for your Minecraft server.**
-
-Supports Paper, Purpur and **Folia** (`1.21.11` & `26.x`).
+Packet-based display engine for **Paper**, **Purpur**, **Folia** (`1.21.11` – `26.4`), and **Velocity** (`3.4+` / `4.x`).
 
 <p align="center">
-  <a href="https://modrinth.com/plugin/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/modrinth_vector.svg" alt="Available on Modrinth" height="48"></a>&nbsp;&nbsp;&nbsp;
-  <a href="https://hangar.papermc.io/fraio/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/hangar_vector.svg" alt="Available on Hangar" height="48"></a>&nbsp;&nbsp;&nbsp;
-  <a href="https://discord.gg/N9Jr94Wvcf"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/social/discord-plural_vector.svg" alt="Join our Discord" height="48"></a>
+  <a href="https://modrinth.com/plugin/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/modrinth_vector.svg" alt="Available on Modrinth" height="44"></a>&nbsp;&nbsp;&nbsp;
+  <a href="https://hangar.papermc.io/fraio/placard"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/hangar_vector.svg" alt="Available on Hangar" height="44"></a>&nbsp;&nbsp;&nbsp;
+  <a href="https://discord.gg/N9Jr94Wvcf"><img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/social/discord-plural_vector.svg" alt="Join our Discord" height="44"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/fraiocc/placard/releases/latest"><img src="https://comet.fraio.cc/api/badge/fraiocc/placard?style=strip" alt="Releases"></a>
 </p>
 
-Found a bug? Report it at [report.fraio.cc](https://report.fraio.cc)
-
 </div>
 
 ---
 
-## Features
+Placard draws nametags, belowname, holograms, sidebars, tablists, bossbars, and server list MOTDs purely through packets — no world entities, no NMS, and no main-thread I/O. Every player gets their own view based on prioritized profiles and boolean conditions.
 
-- **Six packet-based surfaces.**
-  - **Nametags** (`DISPLAY` & `TEAM`): Multi-line virtual `text_display` passengers with merged passenger lists, `name_tag_distance` support on `26.2+`, collision rules, sneak hiding, and per-target placeholder rendering.
-  - **Belowname**: Packet-based `BELOW_NAME` scoreboard slot (`slot 2`) with per-target numeric scores, MiniMessage titles, `1.20.3+` `fancy-display` (`ScoreNumberFormat`), `O(N)` shared batch diffing, and automatic conflict resync.
-  - **Holograms**: 64-block spatial-grid indexed, distance-hysteresis `text_display` holograms with full styling (`billboard`, `alignment`, `scale`, `translation`, `background-color`, `text-opacity`, `line-width`, `shadow`, `see-through`) and virtual `Interaction` click targets.
-  - **Sidebar**: Flicker-free component lines (up to 15), multi-board condition selection, `ScoreNumberFormat` (`blank`, `default`, `fixed:<template>`), and automatic resync against external scoreboard conflicts.
-  - **Tablist**: Diffed header/footer, per-viewer display names, `UPDATE_LIST_ORDER` sorting (`NONE`, `ALPHABETICAL`, `PROFILE_PRIORITY`, `PLACEHOLDER`), single-packet batching, async `O(N)` rebuilds with `O(1)` shared deltas, **playerlist objective** (slot `0`, `INTEGER`/`HEARTS`, `fancy-value`), **custom multi-layout grids** (`COLUMNS`/`ROWS`, fixed slots, skins, player groups with overflow), and lock-free `ADD_PLAYER` re-apply hooks.
-  - **Bossbar**: Multi-bar per-profile boss bars with condition filtering, dynamic templated `text`, `progress`, `color`, and `overlay`, flags, and minimal per-field packet diffing.
-- **MiniMessage + Object Components (`1.21.9+`).** Built-in `<icon:alias>` for atlas `<sprite>` and player `<head>` components with automatic `<fallback>` for older clients, `<anim:id>` frame animations, `<cond:expr>...</cond>` inline conditionals, `%placeholder%` shorthand, and optional legacy `&`/`&#RRGGBB` conversion.
-- **Server List MOTD & Velocity companion.** Native `1.21.9+` / `26.x` atlas sprite MOTDs with pixel-accurate `<center>`, 16-color hover lists, custom version text, rotating 64×64 PNG favicons (`motd-icons/`), Minecraft `26.4+` `contact` details, maintenance mode (`/placard maintenance`), plus an optional lightweight `placard-velocity` companion (`3.4+` & `4.x`) with `placard:bridge` live network placeholders.
-- **Modular configuration & automatic migration.** Clean folder-based profiles (`profiles/<name>/profile.yml` + `scoreboard.yml`, `tablist.yml`, `nametag.yml`, `bossbar.yml`, `belowname.yml`), `translations/`, `database/`, and 100+ version-annotated default icons in `icons.yml`. Legacy setups can opt in via `use-new-config-system: true` to back up everything to `.old/` and migrate losslessly.
-- **Per-viewer profiles & conditions.** Prioritized YAML profiles with per-surface `enabled` toggles and rich boolean expressions (`permission:`, `group:`, `in_group:`, `weight:`, `meta:`, `server:`, `world:` wildcards, `player:`, `protocol:`, `client:`, `gamemode:`, `sneaking`, `invisible`, `region:`, `distance:`, `y:`, and `%placeholder%` operators `==`, `!=`, `>`, `<`, `>=`, `<=`, `between`, `in`, `contains`, `startsWith`, `endsWith`, `matches` with `and`/`or`/`not`) plus persistent per-player profile overrides and surface toggles in `database/placard.db`.
-- **Built-in plugin converters.** Migrate existing configs from **TAB**, **FeatherBoard**, **DecentHolograms**, and **FancyHolograms** using `/placard import <source>`, with clear warnings for unsupported features.
-- **Live in-game hologram editor.** Create, edit lines, adjust every `text_display` style property, move, teleport, and remove holograms with full Brigadier tab completion (`/placard hologram edit <id> ...`).
-- **Atomic hot reload & hash-tracked auto-updater.** `/placard reload` validates every YAML file before applying changes—invalid configs never disrupt active displays. Config and language files auto-update defaults while preserving user edits and merging missing keys.
-- **Native Folia & high-concurrency design.** Per-player entity-scheduler ticking, async SQLite/YAML/skin I/O, value-deduplicated concurrent template caching, compact bitmask session state, and component tree diffing built for 5,000+ viewers.
-- **Zero NMS / Reflection.** All packets go through a clean `PacketBackend` SPI backed by external PacketEvents `2.15.1+`. A single Java 21 bytecode jar runs on both `1.21.11` (Java 21) and `26.x` (Java 25+, verified through `26.4`).
-- **Lightweight jar.** `PlacardPluginLoader` downloads runtime libraries (`kotlin-stdlib`, `configurate-yaml`, `sqlite-jdbc`) automatically via Paper's library loader.
+## Surfaces
+
+| Surface | What it does |
+| :--- | :--- |
+| **Sidebar** | Flicker-free 15-line scoreboards, multi-board conditions, `ScoreNumberFormat` (`blank`, `default`, `fixed`), and external conflict resync. |
+| **Tablist** | Diffed header/footer, optional `player-format`, `UPDATE_LIST_ORDER` sorting, playerlist objective (`INTEGER`/`HEARTS`), and custom 80-slot grid layouts. |
+| **Nametags** | Multi-line `text_display` passengers (with `26.2+` `name_tag_distance` and passenger merging) or classic `TEAM` prefix/suffix with collision and sneak rules. |
+| **Belowname** | Packet `BELOW_NAME` slot with per-target scores, `1.20.3+` `fancy-display`, `O(N)` batch diffing, and conflict resync. |
+| **Holograms** | Spatial-grid `text_display` holograms with inline spinning 3D `[item:...]` / `[block:...]` displays, per-viewer pages, hover scale/lines, ranged clicks, live editor, and floating popups. |
+| **Bossbars** | Multiple simultaneous bars per profile with condition filtering, dynamic `progress`/`color`/`overlay`/flags, and per-field diffing. |
+| **Server List MOTD** | Rotating MOTDs with `1.21.9+` atlas sprites, pixel-centered `<center>`, hover lists, custom version text, `26.4+` `contact`, 64×64 favicons, and maintenance mode. |
+
+## Core Design
+
+- **Zero NMS, Folia-native.** Backed by external PacketEvents (`2.15.1+` on `26.4+`, `2.14.0+` on `1.21.11`–`26.3`). Single Java 21 bytecode JAR runs on both `1.21.11` (Java 21) and `26.x` (Java 25+).
+- **Modular profiles & safe reloads.** Profiles live in `profiles/<name>/` (`profile.yml` + per-surface YAMLs), with `translations/` and `database/`. `/placard reload` validates every file atomically before applying; legacy setups can migrate automatically with a full `.old/` backup.
+- **Conditions & LuckPerms.** Combine `permission:`, `group:`, `in_group:`, `weight:`, `meta:`, `world:` wildcards, `server:`, `region:`, `protocol:`, `client:`, and `%placeholder%` operators with `and` / `or` / `not`.
+- **Icons & built-in animations.** 100+ version-annotated (`1.21.9+`–`26.4+`) sprites and player heads via `<icon:alias>` with `<fallback>`, plus zero-config `<scroll>` and `<anim_gradient>` tags alongside `animations.yml`.
+- **Drop-in converters.** Import existing configs from **TAB**, **FeatherBoard**, **DecentHolograms**, and **FancyHolograms** via `/placard import <source>`.
 
 ## Performance
 
-Measured on **500 viewers** (8 Folia region threads) and an extreme **5,000-viewer** stress test (16 region threads) with all 6 surfaces ticking at `interval = 1` (20 Hz):
+Measured at 20 Hz (`interval = 1`) with all 6 in-game surfaces and hover holograms active:
 
 <p align="center">
   <img src="docs/images/benchmark.svg" alt="Placard Folia Benchmark" width="880">
 </p>
 
-## Installation
+- **500 viewers (8 Folia region threads):** `1.48 ms` wall tick (`3.0%` budget), `6.67 ms` total CPU (`73.3×` faster than `v0.5.2`).
+- **5,000 viewers (16 region threads):** `7.39 ms` wall tick, `41.6 MB` heap (`8.5 KB/player`), `0` errors.
 
-1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (**required** for Minecraft `26.4+`; `2.14.0+` works on `1.21.11`–`26.3`). [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) and [MiniPlaceholders](https://modrinth.com/plugin/miniplaceholders) (`3.x`) are optional.
-2. Drop `placard-1.6.1.jar` into your `plugins/` folder and start the server (Java 21+ required; Java 25+ for Minecraft `26.x`).
-3. Edit the generated files in `plugins/Placard/` (`config.yml`, `icons.yml`, `animations.yml`, `motd.yml`, `profiles/default/`, `translations/`, `holograms/`).
-4. Run `/placard reload` in-game to validate and apply changes live.
+## Quick Start
 
-## Commands
+1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (`2.14.0+` on `1.21.11`–`26.3`). LuckPerms, PlaceholderAPI, and MiniPlaceholders `3.x` are optional.
+2. Drop `placard-1.7.0.jar` into `plugins/` and start the server.
+3. Edit `plugins/Placard/profiles/default/` (or create a profile with `/placard profile create <name>`).
+4. Run `/placard reload`.
 
-Root command: `/placard` (alias: `/plcd`, base permission: `placard.command`).
+```yaml
+# plugins/Placard/profiles/default/scoreboard.yml
+title: "<anim_gradient:#ffd23f:#3ee0d0><bold>PLACARD</bold></anim_gradient>"
+number-format: blank
+lines:
+  - "<gray>Player: <white><ph:player_name>"
+  - "<gray>Health: <red><ph:health><dark_gray>/<gray><ph:max_health>"
+  - "<gray>Online: <green><ph:network_online>"
+```
 
-| Command | Description | Permission |
-| :--- | :--- | :--- |
-| `/placard reload` | Validate and reload all configuration files | `placard.command.reload` |
-| `/placard profile <id\|reset>` | Override or reset your active profile | `placard.command.profile` |
-| `/placard profile create <name>` | Create a new profile folder (or legacy file) with defaults | `placard.command.profile.manage` |
-| `/placard profile delete <name>` | Delete a profile folder/file and reload | `placard.command.profile.manage` |
-| `/placard toggle <surface>` | Toggle a surface (`nametag`, `belowname`, `hologram`, `sidebar`, `tablist`, `bossbar`) | `placard.command.toggle` |
-| `/placard preview <template>` | Preview a MiniMessage / icon template in chat | `placard.command.preview` |
-| `/placard icon list` | List all configured sprite and head icons | `placard.command.icon` |
-| `/placard icon preview <alias>` | Preview a configured icon in chat | `placard.command.icon` |
-| `/placard import <source>` | Import configs from `tab`, `featherboard`, `decentholograms`, or `fancyholograms` | `placard.command.import` |
-| `/placard hologram list` | List all loaded holograms | `placard.command.hologram` |
-| `/placard hologram create <id> <text>` | Create a hologram at your location | `placard.command.hologram` |
-| `/placard hologram edit <id> <action>` | Edit lines, style, view distance, or position | `placard.command.hologram` |
-| `/placard hologram remove <id>` | Remove a hologram | `placard.command.hologram` |
-| `/placard maintenance [on\|off]` | Toggle Server List MOTD maintenance mode | `placard.command.maintenance` |
-| `/placard dump` | Print version, server info, modules, and counts | `placard.command.dump` |
-| `/placard debug` | Toggle runtime debug mode | `placard.command.debug` |
+## Velocity Companion (Optional)
 
-## Template Tags & Placeholders
-
-### Tags
-
-| Tag | Description |
-| :--- | :--- |
-| `<ph:key>` / `%key%` | Inserts a placeholder value (MiniMessage-escaped by default) |
-| `<ph_raw:key>` | Inserts a placeholder value parsed as MiniMessage / legacy formatting |
-| `<icon:alias>` | Renders a sprite or player head from `icons.yml` (falls back on pre-1.21.9 clients) |
-| `<anim:id>` | Renders the current frame of an animation from `animations.yml` |
-| `<cond:expr>...</cond>` | Renders inner content only when `expr` evaluates to `true` for the viewer |
-| `<fallback>...</fallback>` | Renders inner content only for clients without `1.21.9+` object component support |
-
-### Built-in Placeholders
-
-If **PlaceholderAPI** is installed, any unrecognized placeholder is automatically resolved through PlaceholderAPI.
-
-| Placeholder | Description |
-| :--- | :--- |
-| `player_name` / `player` | Player's username |
-| `player_uuid` | Player's UUID |
-| `online` | Current online player count |
-| `ping` | Player's latency in milliseconds |
-| `world` | Current world name |
-| `health` / `max_health` | Current / maximum health (rounded) |
-| `level` | Experience level |
-| `x`, `y`, `z` | Player's block coordinates |
-| `group`, `primary_group`, `prefix`, `suffix`, `group_weight`, `meta:<key>` | LuckPerms rank metadata (when LuckPerms is installed) |
-| `network_online`, `network_max`, `server`, `server_online:<name>` | Velocity proxy network counters (when `placard-velocity` is connected) |
+Drop `placard-velocity-1.7.0.jar` (`53 KB`, no extra dependencies) into Velocity `3.4+` / `4.x` `plugins/` to add proxy-level MOTD (`/vplacard`) and the spoof-safe `placard:bridge` channel. Backend servers automatically gain `<ph:network_online>`, `<ph:network_max>`, `<ph:server>`, `<ph:server_online:<name>>`, and the `server:` condition without central config lock-in.
 
 ## Developer API
-
-Add `placard-api` via [JitPack](https://jitpack.io/#fraiocc/placard) as `compileOnly` in your Gradle build:
 
 ```kotlin
 repositories {
@@ -122,70 +82,41 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.fraiocc.placard:placard-api:v1.6.1")
+    compileOnly("com.github.fraiocc.placard:placard-api:v1.7.0")
 }
 ```
 
-### Kotlin DSL
-
 ```kotlin
-import cc.fraio.placard.api.PlacardProvider
-import cc.fraio.placard.api.dsl.placard
-import cc.fraio.placard.api.placeholder.PlaceholderValue
-
 val placard = PlacardProvider.get()
 
 placard(placard) {
     placeholder("elo") { viewer, _ -> PlaceholderValue(getElo(viewer.uuid).toString()) }
 
-    hologram("arena_lobby") {
+    hologram("arena_board") {
         location("world", 0.5, 66.0, 0.5)
-        lines("<gold><bold>ARENA</bold></gold>", "<gray>Your ELO: <white><ph:elo></white>")
-        clickAction("[command] join arena")
-    }
-
-    profile("vip") {
-        priority = 10
-        condition = permission("group.vip") and world("lobby")
+        page("[item:diamond_sword scale=0.8 spin=true]", "<gold>Page <ph:holo_page>/<ph:holo_pages>: Kills")
+        page("[block:emerald_block scale=0.6 spin=true]", "<green>Page <ph:holo_page>/<ph:holo_pages>: Wins")
+        clickAction("[next_page]")
     }
 }
+
+placard.spawnPopup(PopupSpec(HologramLocation("world", 0.5, 67.5, 0.5), "<gold>+250 XP"))
 ```
 
-### Custom Surface Modules (`ServiceLoader`)
+Custom surfaces can also be registered via `ServiceLoader` (`META-INF/services/cc.fraio.placard.api.module.PlacardModule`).
 
-Implement `cc.fraio.placard.api.module.PlacardModule` and register it in:
+## Documentation & Building
 
-```text
-META-INF/services/cc.fraio.placard.api.module.PlacardModule
-```
-
-You can also register custom `PlaceholderProvider`s (with Folia `ThreadAffinity`), `Condition` factories, and `Action` factories directly on `Placard`. See the [API Guide](docs/api-guide.md) for details.
-
-## Building
+- [Configuration Reference](docs/configuration.md) · [Developer API Guide](docs/api-guide.md) · [Architecture](docs/architecture.md) · [Sprite & Head Cheatsheet](docs/sprite-head-cheatsheet.md)
+- Bug reports: [report.fraio.cc](https://report.fraio.cc)
 
 ```bash
 ./gradlew clean test build
 ```
 
-Output jar: `placard-paper/build/libs/placard-1.6.1.jar` (and `placard-velocity/build/libs/placard-velocity-1.6.1.jar` for Velocity).
+Output jars: `placard-paper/build/libs/placard-1.7.0.jar` and `placard-velocity/build/libs/placard-velocity-1.7.0.jar`.
 
-## Documentation
+## Contributing & License
 
-- [Architecture](docs/architecture.md)
-- [Configuration Reference](docs/configuration.md)
-- [API Guide](docs/api-guide.md)
-- [Sprite & Head Cheatsheet](docs/sprite-head-cheatsheet.md)
-
-## Contributing
-
-Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before submitting changes.
-
-## License
-
-Licensed under the [GNU Lesser General Public License v3.0](LICENSE).
-
----
-
-<div align="center">
-  <sub>Made by Fraio</sub>
-</div>
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).  
+Licensed under [LGPL-3.0](LICENSE).
