@@ -62,8 +62,20 @@ class TablistSurface(
             }
         }
         batchCache.invalidateBatches()
-        objectiveCache.invalidate()
         viewer.markDirty(id)
+    }
+
+    fun cleanupAll() {
+        for ((uuid, state) in states) {
+            val viewer = engine.viewers.get(uuid)
+            synchronized(state) {
+                if (viewer != null) {
+                    clearViewerState(viewer, state)
+                }
+            }
+        }
+        states.clear()
+        clearCaches()
     }
 
     fun clearCaches() {
@@ -117,7 +129,7 @@ class TablistSurface(
                 return
             }
             val tick = engine.currentTick()
-            val ctx = RenderContext(viewer, tick)
+            var ctx: RenderContext? = null
 
             if (state.lastConfig !== config) {
                 state.lastConfig = config
@@ -130,8 +142,12 @@ class TablistSurface(
                 state.lastFooter = null
             }
 
-            val nextHeader = renderLinesIfChanged(state.compiledHeader, state.lastHeaderLines, state.lastHeader, ctx)
-            val nextFooter = renderLinesIfChanged(state.compiledFooter, state.lastFooterLines, state.lastFooter, ctx)
+            val nextHeader = renderLinesIfChanged(state.compiledHeader, state.lastHeaderLines, state.lastHeader) {
+                ctx ?: RenderContext(viewer, tick).also { ctx = it }
+            }
+            val nextFooter = renderLinesIfChanged(state.compiledFooter, state.lastFooterLines, state.lastFooter) {
+                ctx ?: RenderContext(viewer, tick).also { ctx = it }
+            }
             if (nextHeader != null || nextFooter != null) {
                 val resolvedHeader = nextHeader ?: state.lastHeader ?: Component.empty()
                 val resolvedFooter = nextFooter ?: state.lastFooter ?: Component.empty()
@@ -346,21 +362,23 @@ class TablistSurface(
         templates: Array<Template>,
         lastLines: Array<Component?>,
         lastJoined: Component?,
-        ctx: RenderContext,
+        ctxProvider: () -> RenderContext,
     ): Component? {
         if (templates.isEmpty()) {
             return if (lastJoined == null) Component.empty() else null
         }
         if (templates.size == 1) {
-            val rendered = templates[0].render(ctx)
-            if (lastJoined != null && lastLines[0] === rendered) return null
+            if (lastJoined != null && templates[0].isStatic && lastLines[0] != null) return null
+            val rendered = templates[0].render(ctxProvider())
+            if (lastJoined != null && (lastLines[0] === rendered || lastLines[0] == rendered)) return null
             lastLines[0] = rendered
             return rendered
         }
         var changed = lastJoined == null
         for (i in templates.indices) {
-            val rendered = templates[i].render(ctx)
-            if (lastLines[i] !== rendered) {
+            if (lastJoined != null && templates[i].isStatic && lastLines[i] != null) continue
+            val rendered = templates[i].render(ctxProvider())
+            if (lastLines[i] !== rendered && lastLines[i] != rendered) {
                 lastLines[i] = rendered
                 changed = true
             }

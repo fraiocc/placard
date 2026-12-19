@@ -382,46 +382,8 @@ internal class TabLayoutRenderer(
         }
     }
 
-    private fun sortedPlayers(config: TablistConfig): List<ViewerSession> {
-        val raw = engine.viewers.all()
-        val list = ArrayList<ViewerSession>(raw.size)
-        list.addAll(raw)
-        when (config.sortMode) {
-            TabSortMode.ALPHABETICAL -> list.sortBy(::lowerNameOf)
-            TabSortMode.PROFILE_PRIORITY -> list.sortWith(
-                compareByDescending<ViewerSession> { it.activeProfile?.priority ?: Int.MIN_VALUE }
-                    .thenBy(::lowerNameOf),
-            )
-            TabSortMode.GROUP_WEIGHT -> sortListByNumericPlaceholder(list, "group_weight")
-            TabSortMode.PLACEHOLDER -> {
-                val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
-                if (phKey.isEmpty()) {
-                    list.sortBy(::lowerNameOf)
-                } else {
-                    sortListByNumericPlaceholder(list, phKey)
-                }
-            }
-            TabSortMode.NONE -> list.sortBy(::lowerNameOf)
-        }
-        return list
-    }
-
-    private fun sortListByNumericPlaceholder(list: ArrayList<ViewerSession>, phKey: String) {
-        val scored = ArrayList<Pair<ViewerSession, Double>>(list.size)
-        for (session in list) {
-            val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-            scored.add(session to score)
-        }
-        scored.sortWith(
-            compareByDescending<Pair<ViewerSession, Double>> { it.second }
-                .thenBy { lowerNameOf(it.first) },
-        )
-        list.clear()
-        for (pair in scored) list.add(pair.first)
-    }
-
-    private fun lowerNameOf(session: ViewerSession): String =
-        (session as? ViewerSessionImpl)?.nameLower ?: session.name.lowercase()
+    private fun sortedPlayers(config: TablistConfig): List<ViewerSession> =
+        TabPlayerSorter.sort(engine.viewers.all(), config, engine, preserveOrderWhenNone = false)
 
     private fun resolveSkin(spec: String?, viewer: ViewerSession, target: ViewerSession?): SkinProfile? {
         if (target != null) {

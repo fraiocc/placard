@@ -267,46 +267,8 @@ internal class TablistBatchCache(
         return sorted
     }
 
-    private fun lowerNameOf(session: ViewerSession): String =
-        (session as? ViewerSessionImpl)?.nameLower ?: session.name.lowercase()
-
     private fun sortEntries(all: Collection<ViewerSession>, config: TablistConfig): List<ViewerSession> =
-        when (config.sortMode) {
-            TabSortMode.NONE -> all.toList()
-            TabSortMode.ALPHABETICAL -> {
-                val sorted = ArrayList<ViewerSession>(all)
-                sorted.sortWith(ALPHABETICAL_COMPARATOR)
-                sorted
-            }
-            TabSortMode.PROFILE_PRIORITY -> {
-                val indexed = ArrayList<Triple<ViewerSession, Int, String>>(all.size)
-                for (session in all) {
-                    indexed.add(Triple(session, session.activeProfile?.priority ?: 0, lowerNameOf(session)))
-                }
-                indexed.sortWith(compareByDescending<Triple<ViewerSession, Int, String>> { it.second }.thenBy { it.third })
-                indexed.map { it.first }
-            }
-            TabSortMode.GROUP_WEIGHT -> sortByNumericPlaceholder(all, "group_weight")
-            TabSortMode.PLACEHOLDER -> {
-                val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
-                sortByNumericPlaceholder(all, phKey)
-            }
-        }
-
-    private fun sortByNumericPlaceholder(all: Collection<ViewerSession>, phKey: String): List<ViewerSession> {
-        val scored = ArrayList<ScoredEntry>(all.size)
-        for (session in all) {
-            val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-            scored.add(ScoredEntry(session, score, lowerNameOf(session)))
-        }
-        scored.sortWith(
-            compareByDescending<ScoredEntry> { it.score }
-                .thenBy { it.lowerName },
-        )
-        val result = ArrayList<ViewerSession>(scored.size)
-        for (entry in scored) result.add(entry.session)
-        return result
-    }
+        TabPlayerSorter.sort(all, config, engine, preserveOrderWhenNone = true)
 
     private class CachedName(
         @Volatile var tick: Long,
