@@ -263,7 +263,15 @@ class TemplateEngine(
     }
 
     private fun isDynamicAnimFrame(frame: String): Boolean =
-        frame.contains("<ph") || frame.contains('%') || frame.contains("<icon:") || frame.contains("<anim:")
+        frame.contains("<ph") ||
+            frame.contains('%') ||
+            frame.contains("<icon:") ||
+            frame.contains("<anim:") ||
+            frame.contains("<scroll", ignoreCase = true) ||
+            frame.contains("<anim_gradient", ignoreCase = true) ||
+            frame.contains("<agradient", ignoreCase = true) ||
+            frame.contains("<cond:", ignoreCase = true) ||
+            frame.contains("<fallback>", ignoreCase = true)
 
     private fun resolveSubject(context: RenderContext): ViewerSession =
         context.targetUuid?.let(viewerLookup) ?: context.viewer

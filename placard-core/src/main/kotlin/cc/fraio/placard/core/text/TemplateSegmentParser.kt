@@ -156,7 +156,6 @@ internal class TemplateSegmentParser(
             j++
         }
         if (j == valStart || j >= limit) return false
-        if (input[j] == '>' || input[j] == ')') return true
         val value = input.substring(valStart, j)
         if (value.toDoubleOrNull() == null) return false
         while (j < limit && input[j].isWhitespace()) j++

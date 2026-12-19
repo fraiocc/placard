@@ -219,6 +219,24 @@ class TemplateEngineTest {
         assertTrue(g0 != g1, "Animated gradient should shift colors across ticks")
     }
 
+    @Test
+    fun `cond body with angle bracket or paren is not misparsed and anim_gradient preserves bold`() {
+        val engine = newEngine()
+        val v = viewer(true)
+
+        val condArrow = flattenText(engine.compile("<cond:permission:placard.vip>-></cond>").render(RenderContext(v, 0L)))
+        val condParen = flattenText(engine.compile("<cond:permission:placard.vip>VIP)</cond>").render(RenderContext(v, 0L)))
+        assertEquals("->", condArrow)
+        assertEquals("VIP)", condParen)
+
+        val boldGrad = engine.compile("<anim_gradient:#ff0000:#0000ff:20><bold>HI</bold></anim_gradient>").render(RenderContext(v, 0L))
+        assertEquals("HI", flattenText(boldGrad))
+        assertTrue(
+            boldGrad.children().all { it.hasDecoration(net.kyori.adventure.text.format.TextDecoration.BOLD) },
+            "Nested bold decoration should be preserved inside anim_gradient",
+        )
+    }
+
     private fun flattenText(component: Component): String {
         val sb = StringBuilder()
         if (component is TextComponent) sb.append(component.content())

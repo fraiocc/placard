@@ -120,9 +120,11 @@ class ConditionRegistryImpl(
         val trimmed = raw.trim()
         val rangeIdx = trimmed.indexOf("..")
         if (rangeIdx > 0) {
-            val min = trimmed.substring(0, rangeIdx).trim().toIntOrNull() ?: return Condition { false }
-            val max = trimmed.substring(rangeIdx + 2).trim().toIntOrNull() ?: return Condition { false }
-            return Condition { viewer -> viewer.capabilities.protocolVersion in min..max }
+            val a = trimmed.substring(0, rangeIdx).trim().toIntOrNull() ?: return Condition { false }
+            val b = trimmed.substring(rangeIdx + 2).trim().toIntOrNull() ?: return Condition { false }
+            val lo = minOf(a, b)
+            val hi = maxOf(a, b)
+            return Condition { viewer -> viewer.capabilities.protocolVersion in lo..hi }
         }
         val ops = listOf(">=", "<=", "!=", "==", ">", "<")
         for (op in ops) {

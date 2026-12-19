@@ -209,7 +209,7 @@ object ConfigMigrator {
             val target = dbDir.resolve(source.fileName)
             if (Files.exists(target)) continue
             runCatching {
-                moveWithFallback(source, target)
+                Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
             }.onFailure { err ->
                 logger.log(
                     Level.WARNING,
@@ -230,11 +230,17 @@ object ConfigMigrator {
             runCatching {
                 val root = yamlLoader(file).load()
                 val fallbackId = file.fileName.toString().substringBeforeLast('.')
-                val id = root.node("id").getString(fallbackId)?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackId
+                val rawId = root.node("id").getString(fallbackId)?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackId
+                val id = if (ConfigLoader.isValidProfileId(rawId)) rawId else fallbackId
                 val priority = root.node("priority").getInt(0)
                 val condition = root.node("condition").getString("true") ?: "true"
 
-                val profileDir = profilesDir.resolve(id)
+                val normalizedProfiles = profilesDir.toAbsolutePath().normalize()
+                val profileDir = normalizedProfiles.resolve(id).normalize()
+                if (!profileDir.startsWith(normalizedProfiles) || profileDir == normalizedProfiles) {
+                    logger.warning("Skipping legacy profile ${file.fileName}: unsafe profile id '$rawId'")
+                    continue
+                }
                 Files.createDirectories(profileDir)
 
                 val surfaceEnabled = linkedMapOf<String, Boolean>()
@@ -271,7 +277,7 @@ object ConfigMigrator {
                     appendLine("#   \"server:survival\"                -> Velocity backend server name")
                     appendLine("#   \"%health% < 10 and not sneaking\" -> placeholder comparisons")
                     appendLine("# Combine with: and (&&), or (||), not (!), and parentheses (...)")
-                    appendLine("id: $id")
+                    appendLine("id: \"${escapeYaml(id)}\"")
                     appendLine("priority: $priority")
                     appendLine("condition: \"${escapeYaml(condition)}\"")
                     appendLine()

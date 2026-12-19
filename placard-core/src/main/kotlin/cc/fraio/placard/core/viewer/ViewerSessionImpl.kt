@@ -9,6 +9,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 class ViewerSessionImpl(
     override val uuid: UUID,
@@ -34,14 +35,15 @@ class ViewerSessionImpl(
     private val persistedDisabledBits = AtomicInteger(0)
     private val dirtyBits = AtomicInteger(0)
 
-    @Volatile
-    private var extraDisabled: MutableSet<String>? = null
+    private val extraDisabled = AtomicReference<MutableSet<String>?>(null)
+    private val persistedExtraDisabled = AtomicReference<MutableSet<String>?>(null)
+    private val extraDirty = AtomicReference<MutableSet<String>?>(null)
 
-    @Volatile
-    private var persistedExtraDisabled: MutableSet<String>? = null
-
-    @Volatile
-    private var extraDirty: MutableSet<String>? = null
+    private fun getOrCreateSet(ref: AtomicReference<MutableSet<String>?>): MutableSet<String> {
+        ref.get()?.let { return it }
+        val created = ConcurrentHashMap.newKeySet<String>()
+        return if (ref.compareAndSet(null, created)) created else ref.get() ?: created
+    }
 
     private val entityLock = Any()
     private var trackedEntities: IntArray? = null
@@ -50,7 +52,7 @@ class ViewerSessionImpl(
     override fun isSurfaceEnabled(surfaceId: String): Boolean {
         val bit = surfaceBit(surfaceId)
         if (bit != 0) return (disabledBits.get() and bit) == 0
-        return extraDisabled?.contains(surfaceId) != true
+        return extraDisabled.get()?.contains(surfaceId) != true
     }
 
     fun setSurfaceEnabled(surfaceId: String, enabled: Boolean, persist: Boolean = false) {
@@ -73,20 +75,16 @@ class ViewerSessionImpl(
             return
         }
         if (enabled) {
-            if (isPersisted) persistedExtraDisabled?.remove(surfaceId) else extraDisabled?.remove(surfaceId)
+            if (isPersisted) persistedExtraDisabled.get()?.remove(surfaceId) else extraDisabled.get()?.remove(surfaceId)
         } else {
-            val set = if (isPersisted) {
-                persistedExtraDisabled ?: ConcurrentHashMap.newKeySet<String>().also { persistedExtraDisabled = it }
-            } else {
-                extraDisabled ?: ConcurrentHashMap.newKeySet<String>().also { extraDisabled = it }
-            }
+            val set = getOrCreateSet(if (isPersisted) persistedExtraDisabled else extraDisabled)
             set.add(surfaceId)
         }
     }
 
-    fun disabledSurfacesSnapshot(): Set<String> = snapshotDisabled(disabledBits.get(), extraDisabled)
+    fun disabledSurfacesSnapshot(): Set<String> = snapshotDisabled(disabledBits.get(), extraDisabled.get())
 
-    fun persistedDisabledSurfacesSnapshot(): Set<String> = snapshotDisabled(persistedDisabledBits.get(), persistedExtraDisabled)
+    fun persistedDisabledSurfacesSnapshot(): Set<String> = snapshotDisabled(persistedDisabledBits.get(), persistedExtraDisabled.get())
 
     private fun snapshotDisabled(bits: Int, extra: MutableSet<String>?): Set<String> {
         if (bits == 0 && (extra == null || extra.isEmpty())) return emptySet()
@@ -105,12 +103,11 @@ class ViewerSessionImpl(
             dirtyBits.getAndUpdate { it or bit }
             return
         }
-        val set = extraDirty ?: ConcurrentHashMap.newKeySet<String>().also { extraDirty = it }
-        set.add(surfaceId)
+        getOrCreateSet(extraDirty).add(surfaceId)
     }
 
     fun hasDirty(): Boolean =
-        dirtyBits.get() != 0 || (extraDirty?.isNotEmpty() == true)
+        dirtyBits.get() != 0 || (extraDirty.get()?.isNotEmpty() == true)
 
     fun consumeDirty(surfaceId: String): Boolean {
         val bit = surfaceBit(surfaceId)
@@ -119,7 +116,7 @@ class ViewerSessionImpl(
             val prev = dirtyBits.getAndUpdate { it and bit.inv() }
             return (prev and bit) != 0
         }
-        val extra = extraDirty ?: return false
+        val extra = extraDirty.get() ?: return false
         return extra.remove(surfaceId)
     }
 

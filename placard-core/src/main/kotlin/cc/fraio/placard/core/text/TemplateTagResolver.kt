@@ -128,43 +128,84 @@ internal class TemplateTagResolver(
         val step = Math.floorDiv(tick, speed.toLong())
         return Modifying { current, depth ->
             if (depth != 0) return@Modifying Component.empty()
-            val plain = current.plainText()
-            if (plain.length <= width) return@Modifying Component.text(plain).style(current.style())
-            val padded = plain + " ".repeat(gap)
-            val len = padded.length
+            val glyphs = collectStyledCodePoints(current)
+            if (glyphs.size <= width) return@Modifying current
+            val baseStyle = current.style()
+            val len = glyphs.size + gap
             val start = Math.floorMod(step, len.toLong()).toInt()
-            val window = buildString(width) {
-                for (i in 0 until width) {
-                    append(padded[(start + i) % len])
+            val builder = Component.text()
+            var runStyle: net.kyori.adventure.text.format.Style? = null
+            val runBuf = StringBuilder(width)
+            for (i in 0 until width) {
+                val pos = (start + i) % len
+                val cp = if (pos < glyphs.size) glyphs[pos].codePoint else ' '.code
+                val st = if (pos < glyphs.size) glyphs[pos].style else baseStyle
+                if (runStyle != null && runStyle != st && runBuf.isNotEmpty()) {
+                    builder.append(Component.text(runBuf.toString(), runStyle))
+                    runBuf.setLength(0)
                 }
+                runStyle = st
+                runBuf.appendCodePoint(cp)
             }
-            Component.text(window).style(current.style())
+            if (runBuf.isNotEmpty() && runStyle != null) {
+                builder.append(Component.text(runBuf.toString(), runStyle))
+            }
+            builder.build()
         }
     }
 
     private fun resolveAnimGradient(args: ArgumentQueue, tick: Long): Tag {
-        val rawArgs = mutableListOf<String>()
-        while (args.hasNext()) rawArgs.add(args.pop().value())
         var period = 40
-        if (rawArgs.size >= 3) {
-            val maybeSpeed = rawArgs.last().toIntOrNull()
+        var c0: TextColor? = null
+        var c1: TextColor? = null
+        var extraColors: ArrayList<TextColor>? = null
+        var lastToken: String? = null
+        var tokenCount = 0
+        while (args.hasNext()) {
+            val tok = args.pop().value()
+            if (lastToken != null) {
+                parseColor(lastToken)?.let { col ->
+                    when {
+                        c0 == null -> c0 = col
+                        c1 == null -> c1 = col
+                        else -> (extraColors ?: ArrayList<TextColor>(4).also { extraColors = it }).add(col)
+                    }
+                }
+            }
+            lastToken = tok
+            tokenCount++
+        }
+        if (lastToken != null) {
+            val maybeSpeed = if (tokenCount >= 3) lastToken.toIntOrNull() else null
             if (maybeSpeed != null) {
                 period = maybeSpeed.coerceIn(4, 400)
-                rawArgs.removeAt(rawArgs.lastIndex)
+            } else {
+                parseColor(lastToken)?.let { col ->
+                    when {
+                        c0 == null -> c0 = col
+                        c1 == null -> c1 = col
+                        else -> (extraColors ?: ArrayList<TextColor>(4).also { extraColors = it }).add(col)
+                    }
+                }
             }
         }
-        val parsedColors = rawArgs.mapNotNull(::parseColor)
-        val colors = if (parsedColors.size >= 2) parsedColors else DEFAULT_GRADIENT_COLORS
+        val colors = when {
+            extraColors != null -> ArrayList<TextColor>(2 + extraColors.size).apply {
+                c0?.let(::add); c1?.let(::add); addAll(extraColors)
+            }
+            c0 != null && c1 != null -> listOf(c0, c1)
+            else -> DEFAULT_GRADIENT_COLORS
+        }
         val phase = Math.floorMod(tick, period.toLong()).toFloat() / period.toFloat()
 
         return Modifying { current, depth ->
             if (depth != 0) return@Modifying Component.empty()
-            val plain = current.plainText()
-            if (plain.isEmpty()) return@Modifying Component.empty()
-            val style = current.style()
-            val builder = Component.text().style(style)
-            val n = plain.length
+            val glyphs = collectStyledCodePoints(current)
+            if (glyphs.isEmpty()) return@Modifying Component.empty()
+            val builder = Component.text()
+            val n = glyphs.size
             val segCount = colors.size
+            val cpBuf = StringBuilder(2)
             for (i in 0 until n) {
                 val t = ((i.toFloat() / n.coerceAtLeast(1).toFloat()) + phase) % 1.0f
                 val scaled = t * segCount
@@ -172,10 +213,38 @@ internal class TemplateTagResolver(
                 val nextIdx = (idx + 1) % segCount
                 val localT = scaled - idx
                 val c = TextColor.lerp(localT, colors[idx], colors[nextIdx])
-                builder.append(Component.text(plain[i].toString(), style.color(c)))
+                cpBuf.setLength(0)
+                cpBuf.appendCodePoint(glyphs[i].codePoint)
+                builder.append(Component.text(cpBuf.toString(), glyphs[i].style.color(c)))
             }
             builder.build()
         }
+    }
+
+    private class StyledCodePoint(
+        val codePoint: Int,
+        val style: net.kyori.adventure.text.format.Style,
+    )
+
+    private fun collectStyledCodePoints(root: Component): List<StyledCodePoint> {
+        val out = ArrayList<StyledCodePoint>()
+        fun walk(comp: Component, parentStyle: net.kyori.adventure.text.format.Style) {
+            val merged = comp.style().merge(parentStyle, net.kyori.adventure.text.format.Style.Merge.Strategy.IF_ABSENT_ON_TARGET)
+            if (comp is net.kyori.adventure.text.TextComponent) {
+                val content = comp.content()
+                var idx = 0
+                while (idx < content.length) {
+                    val cp = content.codePointAt(idx)
+                    out.add(StyledCodePoint(cp, merged))
+                    idx += Character.charCount(cp)
+                }
+            }
+            for (child in comp.children()) {
+                walk(child, merged)
+            }
+        }
+        walk(root, net.kyori.adventure.text.format.Style.empty())
+        return out
     }
 
     private fun parseColor(raw: String): TextColor? {
@@ -207,11 +276,14 @@ internal class TemplateTagResolver(
     }
 
     private fun collectRemainingArgs(args: ArgumentQueue): String {
-        val parts = mutableListOf<String>()
+        if (!args.hasNext()) return ""
+        val first = args.pop().value()
+        if (!args.hasNext()) return first
+        val sb = StringBuilder(first)
         while (args.hasNext()) {
-            parts.add(args.pop().value())
+            sb.append(':').append(args.pop().value())
         }
-        return parts.joinToString(":")
+        return sb.toString()
     }
 
     private fun parseKeyOrNull(raw: String): Key? =
