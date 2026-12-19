@@ -25,6 +25,7 @@ import java.util.UUID
 
 internal class PacketEventsEntityPackets(
     private val send: (UUID, PacketWrapper<*>) -> Unit,
+    private val clientVersionLookup: (UUID) -> com.github.retrooper.packetevents.protocol.player.ClientVersion? = { null },
 ) : EntityPackets {
     override fun spawnDisplay(viewer: UUID, spec: DisplayEntitySpec) {
         val type = when (spec.kind) {
@@ -72,19 +73,23 @@ internal class PacketEventsEntityPackets(
 
     override fun updateMetadata(viewer: UUID, entityId: Int, metadata: List<MetadataEntry>) {
         if (metadata.isEmpty()) return
+        val clientVersion = clientVersionLookup(viewer)
         val data = if (metadata.size == 1) {
-            Collections.singletonList(toEntityData(metadata[0]))
+            Collections.singletonList(toEntityData(metadata[0], clientVersion))
         } else {
             val list = ArrayList<EntityData<*>>(metadata.size)
             for (i in metadata.indices) {
-                list.add(toEntityData(metadata[i]))
+                list.add(toEntityData(metadata[i], clientVersion))
             }
             list
         }
         send(viewer, WrapperPlayServerEntityMetadata(entityId, data))
     }
 
-    private fun toEntityData(entry: MetadataEntry): EntityData<*> = when (entry) {
+    private fun toEntityData(
+        entry: MetadataEntry,
+        clientVersion: com.github.retrooper.packetevents.protocol.player.ClientVersion?,
+    ): EntityData<*> = when (entry) {
         is MetadataEntry.ByteVal -> EntityData(entry.index, EntityDataTypes.BYTE, entry.value)
         is MetadataEntry.IntVal -> EntityData(entry.index, EntityDataTypes.INT, entry.value)
         is MetadataEntry.FloatVal -> EntityData(entry.index, EntityDataTypes.FLOAT, entry.value)
@@ -106,7 +111,12 @@ internal class PacketEventsEntityPackets(
         }
         is MetadataEntry.BlockStateVal -> {
             val normalized = normalizeKey(entry.blockKey)
-            val globalId = StateTypes.getByName(normalized)?.createBlockState()?.globalId ?: 1
+            val stateType = StateTypes.getByName(normalized) ?: StateTypes.STONE
+            val globalId = if (clientVersion != null) {
+                stateType.createBlockState(clientVersion).globalId
+            } else {
+                stateType.createBlockState().globalId
+            }
             EntityData(entry.index, EntityDataTypes.BLOCK_STATE, globalId)
         }
     }

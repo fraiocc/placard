@@ -115,6 +115,10 @@ class HologramCommands(
                         messages.send(player, "hologram.invalid-id", "id" to id)
                         return@executes Command.SINGLE_SUCCESS
                     }
+                    if (engine.holograms.get(id) != null) {
+                        messages.send(player, "hologram.already-exists", "id" to id)
+                        return@executes Command.SINGLE_SUCCESS
+                    }
                     val text = StringArgumentType.getString(ctx, "text")
                     val loc = player.location
                     val def = HologramDefinition(
@@ -287,10 +291,12 @@ class HologramCommands(
                             val id = StringArgumentType.getString(ctx, "id")
                             val yaw = FloatArgumentType.getFloat(ctx, "yaw")
                             val pitch = FloatArgumentType.getFloat(ctx, "pitch")
+                            var updated = false
                             if (updateHologram(ctx.source.sender, id) { existing ->
                                 val loc = existing.location ?: return@updateHologram existing
+                                updated = true
                                 existing.copy(location = loc.copy(yaw = yaw, pitch = pitch))
-                            }) {
+                            } && updated) {
                                 messages.send(
                                     ctx.source.sender,
                                     "hologram.style-set",

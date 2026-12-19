@@ -338,6 +338,7 @@ class HologramSurfaceTest {
         verify(exactly = 1) { entities.spawnDisplay(viewer.uuid, match { it.kind == DisplayKind.BLOCK }) }
 
         // Next tick spins only the spinning item attachment (1 quaternion metadata update)
+        engine.incrementTick()
         surface.tick(viewer)
         verify(exactly = 1) {
             entities.updateMetadata(viewer.uuid, any(), match { list -> list.any { it is MetadataEntry.QuaternionVal } })

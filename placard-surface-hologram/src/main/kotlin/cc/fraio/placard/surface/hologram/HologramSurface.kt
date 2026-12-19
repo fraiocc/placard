@@ -127,12 +127,21 @@ class HologramSurface(
 
         val hasLookDir = pos.dirX != 0.0 || pos.dirY != 0.0 || pos.dirZ != 0.0
         var hoveredDef: HologramDefinition? = null
+        var hoverCondPassed: HashSet<String>? = null
+        var hoverCondFailed: HashSet<String>? = null
         if (hasLookDir) {
             var bestDist = Double.MAX_VALUE
             for (def in worldHolograms) {
                 if (def.hoverActions.isEmpty() && def.hoverLines.isEmpty() && def.hoverScale == 1.0f) continue
                 val loc = def.location ?: continue
-                if (def.condition?.evaluate(viewer) == false) continue
+                val cond = def.condition
+                if (cond != null) {
+                    if (!cond.evaluate(viewer)) {
+                        (hoverCondFailed ?: HashSet<String>(4).also { hoverCondFailed = it }).add(def.id)
+                        continue
+                    }
+                    (hoverCondPassed ?: HashSet<String>(4).also { hoverCondPassed = it }).add(def.id)
+                }
                 val hit = hitDistance(pos, def, loc, def.hoverDistance)
                 if (hit >= 0.0 && hit < bestDist) {
                     bestDist = hit
@@ -154,7 +163,15 @@ class HologramSurface(
             val maxDist = if (existing == null) def.viewDistance else def.viewDistance + HYSTERESIS_BLOCKS
             val inRange = distSq <= maxDist * maxDist
 
-            if (!inRange || def.condition?.evaluate(viewer) == false) {
+            val cond = def.condition
+            val conditionMet = when {
+                !inRange -> false
+                cond == null -> true
+                hoverCondFailed?.contains(def.id) == true -> false
+                hoverCondPassed?.contains(def.id) == true -> true
+                else -> cond.evaluate(viewer)
+            }
+            if (!conditionMet) {
                 if (existing != null) {
                     destroySingle(viewer, existing)
                     viewerMap.remove(def.id)
@@ -174,11 +191,20 @@ class HologramSurface(
             val activeLines = parsedLines.textLines
             val activeAttachments = parsedLines.attachments
             val activeStyle = if (isHovered && def.hoverScale != 1.0f) {
-                def.style.copy(
+                val cached = current?.takeIf {
+                    it.cachedHoverSourceStyle === def.style && it.cachedHoverScale == def.hoverScale
+                }?.cachedHoverStyle
+                cached ?: def.style.copy(
                     scaleX = def.style.scaleX * def.hoverScale,
                     scaleY = def.style.scaleY * def.hoverScale,
                     scaleZ = def.style.scaleZ * def.hoverScale,
-                )
+                ).also { scaled ->
+                    if (current != null) {
+                        current.cachedHoverSourceStyle = def.style
+                        current.cachedHoverScale = def.hoverScale
+                        current.cachedHoverStyle = scaled
+                    }
+                }
             } else {
                 def.style
             }
@@ -246,13 +272,18 @@ class HologramSurface(
                         DisplayMetadata.textOnly(rendered),
                     )
                 }
-                if (current.attachmentSpecs != activeAttachments || styleChanged || viewDistanceChanged) {
+                val attachmentsChanged = current.attachmentSpecs != activeAttachments
+                if (attachmentsChanged) {
                     destroyAttachments(viewer, current)
                     if (activeAttachments.isNotEmpty()) {
                         spawnAttachments(viewer, current, activeAttachments, loc, activeStyle, def.viewDistance, tick)
                     }
                 } else if (current.attachmentSpecs.isNotEmpty()) {
-                    tickAttachmentSpin(viewer, current, tick)
+                    if (styleChanged || viewDistanceChanged) {
+                        updateAttachmentsInPlace(viewer, current, activeStyle, def.viewDistance, tick)
+                    } else {
+                        tickAttachmentSpin(viewer, current, activeStyle, tick)
+                    }
                 }
                 if (def.clickActions.isNotEmpty()) {
                     val translationChanged = current.lastInteractionTx != def.style.translationX ||
@@ -509,16 +540,55 @@ class HologramSurface(
         }
         spawned.attachmentEntityIds = ids
         spawned.attachmentSpecs = specs
+        spawned.lastSpinTick = tick
     }
 
-    private fun tickAttachmentSpin(viewer: ViewerSession, spawned: SpawnedHologram, tick: Long) {
+    private fun updateAttachmentsInPlace(
+        viewer: ViewerSession,
+        spawned: SpawnedHologram,
+        style: cc.fraio.placard.api.hologram.HologramStyle,
+        viewDistance: Double,
+        tick: Long,
+    ) {
         val specs = spawned.attachmentSpecs
         val ids = spawned.attachmentEntityIds
         val rot = ((tick % 40L).toFloat() / 40f) * (Math.PI * 2.0).toFloat()
-        var spinMeta: List<cc.fraio.placard.core.packet.MetadataEntry>? = null
         for (i in specs.indices) {
-            if (!specs[i].spin || i >= ids.size) continue
-            val meta = spinMeta ?: DisplayMetadata.spinOnly(rot).also { spinMeta = it }
+            if (i >= ids.size) break
+            val spec = specs[i]
+            val meta = renderer.buildAttachmentMetadata(spec, style, viewDistance, if (spec.spin) rot else 0f)
+            engine.packetBackend.entities.updateMetadata(viewer.uuid, ids[i], meta)
+        }
+        spawned.lastSpinTick = tick
+    }
+
+    private fun tickAttachmentSpin(
+        viewer: ViewerSession,
+        spawned: SpawnedHologram,
+        style: cc.fraio.placard.api.hologram.HologramStyle,
+        tick: Long,
+    ) {
+        if (spawned.lastSpinTick == tick) return
+        spawned.lastSpinTick = tick
+        val specs = spawned.attachmentSpecs
+        val ids = spawned.attachmentEntityIds
+        val rot = ((tick % 40L).toFloat() / 40f) * (Math.PI * 2.0).toFloat()
+        var itemSpinMeta: List<cc.fraio.placard.core.packet.MetadataEntry>? = null
+        for (i in specs.indices) {
+            val spec = specs[i]
+            if (!spec.spin || i >= ids.size) continue
+            val meta = if (spec.kind == DisplayKind.BLOCK) {
+                DisplayMetadata.spinOnlyBlock(
+                    rotYRadians = rot,
+                    baseX = style.translationX + spec.xOffset,
+                    baseY = style.translationY + spec.yOffset,
+                    baseZ = style.translationZ,
+                    halfScaleX = spec.scale * style.scaleX * 0.5f,
+                    halfScaleZ = spec.scale * style.scaleZ * 0.5f,
+                )
+            } else {
+                itemSpinMeta ?: DisplayMetadata.spinOnly(rot).also { itemSpinMeta = it }
+            }
             engine.packetBackend.entities.updateMetadata(viewer.uuid, ids[i], meta)
         }
     }

@@ -42,7 +42,9 @@ class PacketEventsBackend(
     private val fallbackEntityId = AtomicInteger(1_500_000_000)
     private var registeredHook: PacketListenerCommon? = null
 
-    override val entities: EntityPackets = PacketEventsEntityPackets(::send)
+    override val entities: EntityPackets = PacketEventsEntityPackets(::send) { viewer ->
+        userFor(viewer)?.clientVersion
+    }
     override val scoreboard: ScoreboardPackets = PacketEventsScoreboardPackets(::send)
     override val tab: TabPackets = PacketEventsTabPackets(::send) { viewer ->
         userFor(viewer)?.clientVersion?.isNewerThanOrEquals(ClientVersion.V_1_21_2) ?: true

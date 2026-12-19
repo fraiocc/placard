@@ -18,6 +18,7 @@ internal class HologramRenderer(
     private val engine: PlacardEngine,
 ) {
     private val compiledCache = ConcurrentHashMap<List<String>, CompiledHologramLines>()
+    private val parsedLinesCache = ConcurrentHashMap<List<String>, ParsedHologramLines>()
 
     @Volatile
     private var cacheGeneration: Long = 0L
@@ -27,6 +28,7 @@ internal class HologramRenderer(
     fun clearCaches() {
         cacheGeneration++
         compiledCache.clear()
+        parsedLinesCache.clear()
     }
 
     fun compiled(rawLines: List<String>): CompiledHologramLines {
@@ -189,6 +191,8 @@ internal class HologramRenderer(
         (0.35f * def.lines.size.coerceAtLeast(1)) * def.style.scaleY.coerceAtLeast(0.1f)
 
     fun parseLines(rawLines: List<String>): ParsedHologramLines {
+        parsedLinesCache[rawLines]?.let { return it }
+        if (parsedLinesCache.size >= 512) parsedLinesCache.clear()
         var hasTag = false
         for (i in rawLines.indices) {
             val l = rawLines[i]
@@ -197,7 +201,10 @@ internal class HologramRenderer(
                 break
             }
         }
-        if (!hasTag) return ParsedHologramLines(rawLines, emptyList())
+        if (!hasTag) {
+            val plain = ParsedHologramLines(rawLines, emptyList())
+            return parsedLinesCache.putIfAbsent(rawLines, plain) ?: plain
+        }
 
         val textLines = ArrayList<String>(rawLines.size)
         val attachments = ArrayList<DisplayAttachmentSpec>(2)
@@ -234,7 +241,8 @@ internal class HologramRenderer(
             attachments.add(DisplayAttachmentSpec(kind, key, scale, spin, xOffset, yOffset))
             textLines.add(remaining)
         }
-        return ParsedHologramLines(textLines, attachments)
+        val parsed = ParsedHologramLines(textLines, attachments)
+        return parsedLinesCache.putIfAbsent(rawLines, parsed) ?: parsed
     }
 
     fun buildAttachmentMetadata(
@@ -255,18 +263,30 @@ internal class HologramRenderer(
             rotYRadians = rotYRadians,
             viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
         )
-        DisplayKind.BLOCK -> DisplayMetadata.blockDisplay(
-            blockKey = spec.key,
-            billboard = BillboardMode.FIXED,
-            translationX = style.translationX + spec.xOffset - (spec.scale * style.scaleX * 0.5f),
-            translationY = style.translationY + spec.yOffset,
-            translationZ = style.translationZ - (spec.scale * style.scaleZ * 0.5f),
-            scaleX = spec.scale * style.scaleX,
-            scaleY = spec.scale * style.scaleY,
-            scaleZ = spec.scale * style.scaleZ,
-            rotYRadians = rotYRadians,
-            viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
-        )
+        DisplayKind.BLOCK -> {
+            val sx = spec.scale * style.scaleX
+            val sy = spec.scale * style.scaleY
+            val sz = spec.scale * style.scaleZ
+            val (tx, tz) = DisplayMetadata.centeredBlockTranslation(
+                baseX = style.translationX + spec.xOffset,
+                baseZ = style.translationZ,
+                halfScaleX = sx * 0.5f,
+                halfScaleZ = sz * 0.5f,
+                rotYRadians = rotYRadians,
+            )
+            DisplayMetadata.blockDisplay(
+                blockKey = spec.key,
+                billboard = BillboardMode.FIXED,
+                translationX = tx,
+                translationY = style.translationY + spec.yOffset,
+                translationZ = tz,
+                scaleX = sx,
+                scaleY = sy,
+                scaleZ = sz,
+                rotYRadians = rotYRadians,
+                viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
+            )
+        }
         DisplayKind.TEXT -> emptyList()
     }
 
@@ -312,6 +332,10 @@ internal class SpawnedHologram(
     var lastInteractionTz: Float = 0f,
     var attachmentEntityIds: IntArray = IntArray(0),
     var attachmentSpecs: List<DisplayAttachmentSpec> = emptyList(),
+    var lastSpinTick: Long = -1L,
+    var cachedHoverSourceStyle: HologramStyle? = null,
+    var cachedHoverScale: Float = 1.0f,
+    var cachedHoverStyle: HologramStyle? = null,
 )
 
 internal data class DisplayAttachmentSpec(

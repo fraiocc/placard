@@ -49,7 +49,7 @@ object DisplayMetadata {
         entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
         entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
         entries += MetadataEntry.ByteVal(15, billboard.wireValue)
-        if (viewRange != 1.0f) entries += MetadataEntry.FloatVal(17, viewRange)
+        entries += MetadataEntry.FloatVal(17, viewRange)
         entries += MetadataEntry.ComponentVal(23, text)
         entries += MetadataEntry.IntVal(24, lineWidth)
         entries += MetadataEntry.IntVal(25, backgroundColor)
@@ -86,7 +86,7 @@ object DisplayMetadata {
             entries += MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
         }
         entries += MetadataEntry.ByteVal(15, billboard.wireValue)
-        if (viewRange != 1.0f) entries += MetadataEntry.FloatVal(17, viewRange)
+        entries += MetadataEntry.FloatVal(17, viewRange)
         entries += MetadataEntry.ItemVal(23, itemKey)
         entries += MetadataEntry.ByteVal(24, 7) // GROUND display transform
         return entries
@@ -117,9 +117,23 @@ object DisplayMetadata {
             entries += MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
         }
         entries += MetadataEntry.ByteVal(15, billboard.wireValue)
-        if (viewRange != 1.0f) entries += MetadataEntry.FloatVal(17, viewRange)
+        entries += MetadataEntry.FloatVal(17, viewRange)
         entries += MetadataEntry.BlockStateVal(23, blockKey)
         return entries
+    }
+
+    fun centeredBlockTranslation(
+        baseX: Float,
+        baseZ: Float,
+        halfScaleX: Float,
+        halfScaleZ: Float,
+        rotYRadians: Float,
+    ): Pair<Float, Float> {
+        val cos = kotlin.math.cos(rotYRadians)
+        val sin = kotlin.math.sin(rotYRadians)
+        val tx = baseX - (halfScaleX * cos + halfScaleZ * sin)
+        val tz = baseZ - (-halfScaleX * sin + halfScaleZ * cos)
+        return tx to tz
     }
 
     fun spinOnly(rotYRadians: Float, interpolationDuration: Int = 2): List<MetadataEntry> {
@@ -127,6 +141,25 @@ object DisplayMetadata {
         return listOf(
             MetadataEntry.IntVal(8, 0),
             MetadataEntry.IntVal(9, interpolationDuration),
+            MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half)),
+        )
+    }
+
+    fun spinOnlyBlock(
+        rotYRadians: Float,
+        baseX: Float,
+        baseY: Float,
+        baseZ: Float,
+        halfScaleX: Float,
+        halfScaleZ: Float,
+        interpolationDuration: Int = 2,
+    ): List<MetadataEntry> {
+        val half = rotYRadians * 0.5f
+        val (tx, tz) = centeredBlockTranslation(baseX, baseZ, halfScaleX, halfScaleZ, rotYRadians)
+        return listOf(
+            MetadataEntry.IntVal(8, 0),
+            MetadataEntry.IntVal(9, interpolationDuration),
+            MetadataEntry.Vector3Val(11, tx, baseY, tz),
             MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half)),
         )
     }
