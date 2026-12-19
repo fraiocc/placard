@@ -19,6 +19,7 @@ class HologramModule(
         val holo = HologramSurface(placardEngine, locationProvider)
         engine = placardEngine
         surface = holo
+        placardEngine.popupHandler = holo::spawnPopup
         placardEngine.packetBackend.registerListener(holo)
         context.registerSurface(holo)
     }
@@ -27,6 +28,7 @@ class HologramModule(
         val currentEngine = engine
         val currentSurface = surface
         if (currentEngine != null && currentSurface != null) {
+            currentEngine.popupHandler = null
             currentSurface.cleanupAll()
             currentEngine.packetBackend.unregisterListener(currentSurface)
             currentEngine.unregisterSurface(id)

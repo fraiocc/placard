@@ -6,6 +6,7 @@ import cc.fraio.placard.api.action.ActionContext
 import cc.fraio.placard.api.condition.Condition
 import cc.fraio.placard.api.hologram.HologramDefinition
 import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.HologramPage
 import cc.fraio.placard.api.hologram.HologramSource
 import cc.fraio.placard.api.hologram.HologramStyle
 import cc.fraio.placard.api.placeholder.PlaceholderProvider
@@ -132,6 +133,7 @@ class HologramDsl(private val id: String, private val placard: Placard) {
     var hoverDistance: Double = 6.0
     var hoverScale: Float = 1.0f
     private val lineList = mutableListOf<String>()
+    private val pageList = mutableListOf<HologramPage>()
     private val actionList = mutableListOf<String>()
     private val hoverActionList = mutableListOf<String>()
     private val hoverLineList = mutableListOf<String>()
@@ -164,6 +166,10 @@ class HologramDsl(private val id: String, private val placard: Placard) {
         hoverLineList.addAll(texts)
     }
 
+    fun page(vararg texts: String, clickActions: List<String> = emptyList()) {
+        pageList += HologramPage(texts.toList(), clickActions)
+    }
+
     fun style(block: HologramStyleDsl.() -> Unit) {
         style = HologramStyleDsl(style).apply(block).build()
     }
@@ -182,6 +188,7 @@ class HologramDsl(private val id: String, private val placard: Placard) {
         hoverLines = hoverLineList.toList(),
         hoverScale = hoverScale,
         hoverDistance = hoverDistance,
+        pages = pageList.toList(),
     )
 }
 

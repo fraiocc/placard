@@ -2,6 +2,7 @@ package cc.fraio.placard.core.storage
 
 import cc.fraio.placard.api.hologram.HologramDefinition
 import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.HologramPage
 import cc.fraio.placard.api.hologram.HologramSource
 import cc.fraio.placard.api.hologram.HologramStyle
 import cc.fraio.placard.core.condition.ConditionRegistryImpl
@@ -67,6 +68,16 @@ class YamlHologramStorage(
                     locNode.node("pitch").set(loc.pitch)
                 }
                 root.node("lines").setList(String::class.java, definition.lines)
+                if (definition.pages.isNotEmpty()) {
+                    val pagesNode = root.node("pages")
+                    for (page in definition.pages) {
+                        val entry = pagesNode.appendListNode()
+                        entry.node("lines").setList(String::class.java, page.lines)
+                        if (page.clickActions.isNotEmpty()) {
+                            entry.node("click-actions").setList(String::class.java, page.clickActions)
+                        }
+                    }
+                }
                 if (definition.clickActions.isNotEmpty()) {
                     root.node("click-actions").setList(String::class.java, definition.clickActions)
                 }
@@ -157,6 +168,20 @@ class YamlHologramStorage(
             null
         }
         val lines = root.node("lines").getList(String::class.java, emptyList()) ?: emptyList()
+        val pages = if (!root.node("pages").virtual()) {
+            root.node("pages").childrenList().mapNotNull { pageNode ->
+                if (pageNode.isList) {
+                    val pageLines = pageNode.getList(String::class.java, emptyList()) ?: emptyList()
+                    HologramPage(pageLines)
+                } else {
+                    val pageLines = pageNode.node("lines").getList(String::class.java, emptyList()) ?: emptyList()
+                    val pageActions = pageNode.node("click-actions").getList(String::class.java, emptyList()) ?: emptyList()
+                    HologramPage(pageLines, pageActions)
+                }
+            }
+        } else {
+            emptyList()
+        }
         val clickActions = root.node("click-actions").getList(String::class.java, emptyList()) ?: emptyList()
         val rawClickDist = root.node("click-distance").getDouble(6.0)
         val clickDistance = if (rawClickDist.isFinite()) rawClickDist.coerceIn(0.5, 32.0) else 6.0
@@ -205,6 +230,7 @@ class YamlHologramStorage(
             hoverLines = hoverLines,
             hoverScale = hoverScale,
             hoverDistance = hoverDistance,
+            pages = pages,
         )
     }
 

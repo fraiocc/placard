@@ -3,6 +3,7 @@ package cc.fraio.placard.api
 import cc.fraio.placard.api.action.ActionRegistry
 import cc.fraio.placard.api.condition.ConditionRegistry
 import cc.fraio.placard.api.hologram.HologramRegistry
+import cc.fraio.placard.api.hologram.PopupSpec
 import cc.fraio.placard.api.module.ModuleManager
 import cc.fraio.placard.api.placeholder.PlaceholderRegistry
 import cc.fraio.placard.api.profile.ProfileRegistry
@@ -45,6 +46,11 @@ interface Placard {
      * Re-evaluates [viewer]'s active profile and marks all registered surfaces dirty.
      */
     fun refreshViewer(viewer: UUID)
+
+    /**
+     * Spawns a temporary, packet-based floating text popup that rises and fades out smoothly.
+     */
+    fun spawnPopup(spec: PopupSpec)
 }
 
 sealed interface ReloadResult {

@@ -1,6 +1,7 @@
 package cc.fraio.placard.api.hologram
 
 import cc.fraio.placard.api.condition.Condition
+import java.util.UUID
 
 enum class HologramSource {
     CONFIG,
@@ -33,6 +34,24 @@ data class HologramStyle(
     val defaultBackground: Boolean = false,
 )
 
+data class HologramPage(
+    val lines: List<String>,
+    val clickActions: List<String> = emptyList(),
+)
+
+data class PopupSpec(
+    val location: HologramLocation,
+    val text: String,
+    val durationTicks: Int = 30,
+    val riseDistance: Double = 1.0,
+    val scale: Float = 1.0f,
+    val shadow: Boolean = true,
+    val backgroundColor: Int = 0x00000000,
+    val billboard: String = "CENTER",
+    val viewDistance: Double = 32.0,
+    val viewers: Set<UUID>? = null,
+)
+
 data class HologramDefinition(
     val id: String,
     val source: HologramSource,
@@ -48,6 +67,7 @@ data class HologramDefinition(
     val hoverLines: List<String> = emptyList(),
     val hoverScale: Float = 1.0f,
     val hoverDistance: Double = 6.0,
+    val pages: List<HologramPage> = emptyList(),
 )
 
 interface HologramRegistry {

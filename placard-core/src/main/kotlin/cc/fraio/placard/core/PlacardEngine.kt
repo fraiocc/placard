@@ -2,6 +2,7 @@ package cc.fraio.placard.core
 
 import cc.fraio.placard.api.Placard
 import cc.fraio.placard.api.ReloadResult
+import cc.fraio.placard.api.hologram.PopupSpec
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.surface.SurfaceConfig
@@ -342,6 +343,13 @@ class PlacardEngine(
                 }
             }
         }
+    }
+
+    @Volatile
+    var popupHandler: ((PopupSpec) -> Unit)? = null
+
+    override fun spawnPopup(spec: PopupSpec) {
+        popupHandler?.invoke(spec)
     }
 
     fun shutdown() {

@@ -169,7 +169,7 @@ internal class HologramRenderer(
         viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
     )
 
-    private fun parseBillboard(raw: String): BillboardMode = when {
+    fun parseBillboard(raw: String): BillboardMode = when {
         raw.equals("CENTER", ignoreCase = true) -> BillboardMode.CENTER
         raw.equals("FIXED", ignoreCase = true) -> BillboardMode.FIXED
         raw.equals("VERTICAL", ignoreCase = true) -> BillboardMode.VERTICAL
@@ -187,8 +187,14 @@ internal class HologramRenderer(
     fun interactionWidth(def: HologramDefinition): Float =
         1.5f * def.style.scaleX.coerceAtLeast(0.1f)
 
-    fun interactionHeight(def: HologramDefinition): Float =
-        (0.35f * def.lines.size.coerceAtLeast(1)) * def.style.scaleY.coerceAtLeast(0.1f)
+    fun interactionHeight(def: HologramDefinition): Float {
+        val lineCount = if (def.pages.isNotEmpty()) {
+            def.pages.maxOfOrNull { it.lines.size } ?: 1
+        } else {
+            def.lines.size
+        }
+        return (0.35f * lineCount.coerceAtLeast(1)) * def.style.scaleY.coerceAtLeast(0.1f)
+    }
 
     fun parseLines(rawLines: List<String>): ParsedHologramLines {
         parsedLinesCache[rawLines]?.let { return it }

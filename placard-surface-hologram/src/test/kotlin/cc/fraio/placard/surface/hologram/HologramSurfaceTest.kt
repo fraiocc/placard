@@ -23,6 +23,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -347,5 +348,97 @@ class HologramSurfaceTest {
         // Cleanup destroys all 3 display entities together
         surface.cleanupAll()
         verify(exactly = 1) { entities.destroy(viewer.uuid, match { it.size == 3 }) }
+    }
+
+    @Test
+    fun `paged hologram tracks pages independently per viewer via next_page and prev_page`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val viewerA = UUID.randomUUID()
+        val viewerB = UUID.randomUUID()
+        val surface = HologramSurface(engine) {
+            HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0, 65.62, 1.0, 0.0, 0.0)
+        }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "board",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 3.0, 65.45, 0.0),
+                lines = emptyList(),
+                viewDistance = 16.0,
+                clickActions = listOf("[next_page]"),
+                clickDistance = 10.0,
+                pages = listOf(
+                    cc.fraio.placard.api.hologram.HologramPage(listOf("Page <ph:holo_page>/<ph:holo_pages>: Kills")),
+                    cc.fraio.placard.api.hologram.HologramPage(listOf("Page <ph:holo_page>/<ph:holo_pages>: Money")),
+                ),
+            ),
+        )
+
+        val sessionA = engine.handleViewerJoin(viewerA, "Alex", ViewerCapabilities(773, true, true, true, true, false))
+        val sessionB = engine.handleViewerJoin(viewerB, "Steve", ViewerCapabilities(773, true, true, true, true, false))
+        surface.onViewerJoin(sessionA)
+        surface.onViewerJoin(sessionB)
+        surface.tick(sessionA)
+        surface.tick(sessionB)
+
+        assertEquals(0, surface.getPage(viewerA, "board"))
+        assertEquals(0, surface.getPage(viewerB, "board"))
+
+        // Viewer A clicks -> advances to page 2 while Viewer B stays on page 1
+        assertTrue(surface.handlePlayerClick(viewerA))
+        assertEquals(1, surface.getPage(viewerA, "board"))
+        assertEquals(0, surface.getPage(viewerB, "board"))
+
+        surface.tick(sessionA)
+        verify(atLeast = 1) {
+            entities.updateMetadata(
+                viewerA,
+                any(),
+                match { list ->
+                    list.any { it is MetadataEntry.ComponentVal && it.value.toString().contains("Page 2/2: Money") }
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `spawnPopup spawns, animates rise-and-shrink on next tick, and destroys on expiry`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val viewerId = UUID.randomUUID()
+        val surface = HologramSurface(engine) {
+            HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0)
+        }
+        engine.popupHandler = surface::spawnPopup
+
+        val session = engine.handleViewerJoin(viewerId, "Alex", ViewerCapabilities(773, true, true, true, true, false))
+        surface.onViewerJoin(session)
+
+        engine.spawnPopup(
+            cc.fraio.placard.api.hologram.PopupSpec(
+                location = HologramLocation("world", 1.0, 66.0, 1.0),
+                text = "<gold>+250 XP",
+                durationTicks = 5,
+                riseDistance = 1.2,
+            ),
+        )
+        verify(exactly = 1) { entities.spawnDisplay(viewerId, match { it.kind == DisplayKind.TEXT }) }
+
+        // Next tick triggers smooth client-side interpolation metadata update
+        engine.incrementTick()
+        surface.tick(session)
+        verify(exactly = 1) {
+            entities.updateMetadata(
+                viewerId,
+                any(),
+                match { list -> list.any { it is MetadataEntry.Vector3Val && it.index == 11 && it.y == 1.2f } },
+            )
+        }
+
+        // Advance to expiry tick -> popup is destroyed
+        repeat(4) { engine.incrementTick() }
+        surface.tick(session)
+        verify(exactly = 1) { entities.destroy(viewerId, match { it.size == 1 }) }
     }
 }

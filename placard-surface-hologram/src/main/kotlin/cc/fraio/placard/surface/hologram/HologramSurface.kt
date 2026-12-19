@@ -3,6 +3,7 @@ package cc.fraio.placard.surface.hologram
 import cc.fraio.placard.api.action.ActionContext
 import cc.fraio.placard.api.hologram.HologramDefinition
 import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.PopupSpec
 import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.text.RenderContext
@@ -39,6 +40,8 @@ class HologramSurface(
             synchronized(state) {
                 state.hoveredHologramId = null
                 destroyAllFor(viewer, state.spawned)
+                destroyAllPopups(viewer, state.popups)
+                state.pageIndices.clear()
             }
         }
         interactionTargets.remove(viewer.uuid)
@@ -51,9 +54,12 @@ class HologramSurface(
             synchronized(state) {
                 if (viewer != null) {
                     destroyAllFor(viewer, state.spawned)
+                    destroyAllPopups(viewer, state.popups)
                 } else {
                     state.spawned.clear()
+                    state.popups.clear()
                 }
+                state.pageIndices.clear()
             }
         }
         viewerStates.clear()
@@ -74,13 +80,109 @@ class HologramSurface(
                     interactionTargets[viewer.uuid]?.remove(inter)
                 }
             }
+            for (popup in state.popups) {
+                viewer.untrackEntity(popup.entityId)
+            }
             state.spawned.clear()
+            state.popups.clear()
             state.hoveredHologramId = null
             state.lastRegistryVersion = -1L
             state.lastWorld = ""
             state.lastCellKey = Long.MIN_VALUE
         }
         viewer.markDirty(id)
+    }
+
+    fun getPage(viewer: UUID, hologramId: String): Int {
+        val state = viewerStates[viewer] ?: return 0
+        return synchronized(state) { state.pageIndices[hologramId] ?: 0 }
+    }
+
+    fun setPage(viewer: UUID, hologramId: String, pageIndex: Int) {
+        val session = engine.viewers.get(viewer) ?: return
+        val def = engine.holograms.get(hologramId) ?: return
+        if (def.pages.isEmpty()) return
+        val clamped = Math.floorMod(pageIndex, def.pages.size)
+        val state = viewerStates.computeIfAbsent(viewer) { HologramViewerState() }
+        synchronized(state) {
+            state.pageIndices[hologramId] = clamped
+        }
+        session.markDirty(id)
+    }
+
+    fun spawnPopup(spec: PopupSpec) {
+        val viewerFilter = spec.viewers
+        val targets = if (viewerFilter != null) {
+            viewerFilter.mapNotNull { engine.viewers.get(it) }
+        } else {
+            engine.viewers.all()
+        }
+        val duration = spec.durationTicks.coerceIn(2, 200)
+        val maxDistSq = spec.viewDistance * spec.viewDistance
+        val viewRange = if (spec.viewDistance.isFinite() && spec.viewDistance > 64.0) {
+            (spec.viewDistance / 64.0).toFloat()
+        } else {
+            1.0f
+        }
+        val billboard = renderer.parseBillboard(spec.billboard)
+        val template = engine.templates.compile(spec.text)
+
+        for (viewer in targets) {
+            engine.scheduler.runPlayer(viewer.uuid) {
+                if (engine.viewers.get(viewer.uuid) !== viewer) return@runPlayer
+                if (!viewer.capabilities.supportsDisplayEntities) return@runPlayer
+                if (spec.viewers == null) {
+                    val pos = locationProvider(viewer.uuid) ?: return@runPlayer
+                    if (!pos.world.equals(spec.location.world, ignoreCase = true)) return@runPlayer
+                    val dx = spec.location.x - pos.x
+                    val dy = spec.location.y - pos.y
+                    val dz = spec.location.z - pos.z
+                    if (dx * dx + dy * dy + dz * dz > maxDistSq) return@runPlayer
+                }
+                val tick = engine.currentTick()
+                val rendered = template.render(RenderContext(viewer, tick))
+                val entityId = engine.packetBackend.nextEntityId()
+                viewer.trackEntity(entityId)
+                engine.packetBackend.entities.spawnDisplay(
+                    viewer.uuid,
+                    DisplayEntitySpec(
+                        entityId = entityId,
+                        uuid = UUID.randomUUID(),
+                        kind = DisplayKind.TEXT,
+                        x = spec.location.x,
+                        y = spec.location.y,
+                        z = spec.location.z,
+                        yaw = spec.location.yaw,
+                        pitch = spec.location.pitch,
+                        metadata = DisplayMetadata.textDisplay(
+                            text = rendered,
+                            billboard = billboard,
+                            scaleX = spec.scale,
+                            scaleY = spec.scale,
+                            scaleZ = spec.scale,
+                            backgroundColor = spec.backgroundColor,
+                            shadow = spec.shadow,
+                            viewRange = viewRange,
+                        ),
+                    ),
+                )
+                val state = viewerStates.computeIfAbsent(viewer.uuid) { HologramViewerState() }
+                synchronized(state) {
+                    state.popups.add(
+                        ActivePopup(
+                            entityId = entityId,
+                            spec = spec,
+                            rendered = rendered,
+                            billboard = billboard,
+                            viewRange = viewRange,
+                            animateAtTick = tick + 1L,
+                            expiresAtTick = tick + duration.toLong(),
+                        ),
+                    )
+                }
+                viewer.markDirty(id)
+            }
+        }
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -106,6 +208,10 @@ class HologramSurface(
     }
 
     private fun tickLocked(viewer: ViewerSession, viewerState: HologramViewerState): HologramDefinition? {
+        val tick = engine.currentTick()
+        if (viewerState.popups.isNotEmpty()) {
+            tickPopups(viewer, viewerState, tick)
+        }
         val viewerMap = viewerState.spawned
         if (!viewer.isSurfaceEnabled(id)) {
             if (viewerMap.isNotEmpty()) destroyAllFor(viewer, viewerMap)
@@ -122,7 +228,6 @@ class HologramSurface(
         val registryVersion = engine.holograms.version()
         val rendererGen = renderer.generation()
         val cellKey = HologramRegistryImpl.cellKey(pos.x, pos.z)
-        val tick = engine.currentTick()
         var ctx: RenderContext? = null
 
         val hasLookDir = pos.dirX != 0.0 || pos.dirY != 0.0 || pos.dirZ != 0.0
@@ -186,7 +291,8 @@ class HologramSurface(
                 current = null
             }
             val isHovered = def.id == nextHoverId
-            val rawActiveLines = if (isHovered && def.hoverLines.isNotEmpty()) def.hoverLines else def.lines
+            val baseLines = activePageLines(def, viewerState)
+            val rawActiveLines = if (isHovered && def.hoverLines.isNotEmpty()) def.hoverLines else baseLines
             val parsedLines = renderer.parseLines(rawActiveLines)
             val activeLines = parsedLines.textLines
             val activeAttachments = parsedLines.attachments
@@ -242,7 +348,7 @@ class HologramSurface(
                     spawnAttachments(viewer, spawned, activeAttachments, loc, activeStyle, def.viewDistance, tick)
                 }
                 viewerMap[def.id] = spawned
-                if (def.clickActions.isNotEmpty()) {
+                if (hasAnyClickActions(def)) {
                     attachClickInteractionLocked(viewer, spawned, def, loc, renderer.interactionWidth(def), renderer.interactionHeight(def))
                 }
             } else {
@@ -285,7 +391,7 @@ class HologramSurface(
                         tickAttachmentSpin(viewer, current, activeStyle, tick)
                     }
                 }
-                if (def.clickActions.isNotEmpty()) {
+                if (hasAnyClickActions(def)) {
                     val translationChanged = current.lastInteractionTx != def.style.translationX ||
                         current.lastInteractionTy != def.style.translationY ||
                         current.lastInteractionTz != def.style.translationZ
@@ -396,7 +502,7 @@ class HologramSurface(
         var bestDef: HologramDefinition? = null
         var bestDist = Double.MAX_VALUE
         for (def in nearby) {
-            if (def.clickActions.isEmpty()) continue
+            if (!hasAnyClickActions(def)) continue
             val loc = def.location ?: continue
             if (def.condition?.evaluate(session) == false) continue
             val hit = hitDistance(pos, def, loc, def.clickDistance)
@@ -431,14 +537,140 @@ class HologramSurface(
         }.onFailure { err ->
             engine.logger.log(java.util.logging.Level.WARNING, "Hologram click hook failed for '${def.id}'", err)
         }
-        for (raw in def.clickActions) {
+        val viewerState = viewerStates[session.uuid]
+        val actions = if (viewerState != null) {
+            synchronized(viewerState) { activeClickActions(def, viewerState) }
+        } else {
+            def.clickActions
+        }
+        for (raw in actions) {
             val (actionId, payload) = renderer.parseClickAction(raw) ?: continue
+            when (actionId) {
+                "next_page" -> {
+                    if (def.pages.isNotEmpty()) {
+                        val cur = getPage(session.uuid, def.id)
+                        setPage(session.uuid, def.id, cur + 1)
+                    }
+                    continue
+                }
+                "prev_page" -> {
+                    if (def.pages.isNotEmpty()) {
+                        val cur = getPage(session.uuid, def.id)
+                        setPage(session.uuid, def.id, cur - 1)
+                    }
+                    continue
+                }
+                "page" -> {
+                    if (def.pages.isNotEmpty()) {
+                        val requested = payload.trim().toIntOrNull()
+                        if (requested != null) {
+                            setPage(session.uuid, def.id, (requested - 1).coerceIn(0, def.pages.size - 1))
+                        }
+                    }
+                    continue
+                }
+                "popup" -> {
+                    val loc = def.location
+                    if (loc != null && payload.isNotBlank()) {
+                        spawnPopup(
+                            PopupSpec(
+                                location = loc.copy(y = loc.y + 0.5),
+                                text = payload,
+                                viewers = setOf(session.uuid),
+                            ),
+                        )
+                    }
+                    continue
+                }
+            }
             runCatching {
                 engine.actions.get(actionId)?.execute(session, ActionContext(id, def.id, payload))
             }.onFailure { err ->
                 engine.logger.log(java.util.logging.Level.WARNING, "Hologram click action '$actionId' failed for '${def.id}'", err)
             }
         }
+    }
+
+    private fun hasAnyClickActions(def: HologramDefinition): Boolean =
+        def.clickActions.isNotEmpty() || def.pages.any { it.clickActions.isNotEmpty() }
+
+    private fun activeClickActions(def: HologramDefinition, viewerState: HologramViewerState): List<String> {
+        if (def.pages.isNotEmpty()) {
+            val idx = Math.floorMod(viewerState.pageIndices[def.id] ?: 0, def.pages.size)
+            val pageActions = def.pages[idx].clickActions
+            if (pageActions.isNotEmpty()) return pageActions
+        }
+        return def.clickActions
+    }
+
+    private fun activePageLines(def: HologramDefinition, viewerState: HologramViewerState): List<String> {
+        if (def.pages.isEmpty()) return def.lines
+        val idx = Math.floorMod(viewerState.pageIndices[def.id] ?: 0, def.pages.size)
+        val raw = def.pages[idx].lines
+        var needsSub = false
+        for (i in raw.indices) {
+            if (raw[i].contains("holo_page")) {
+                needsSub = true
+                break
+            }
+        }
+        if (!needsSub) return raw
+        val pageStr = (idx + 1).toString()
+        val totalStr = def.pages.size.toString()
+        return raw.map { line ->
+            if (!line.contains("holo_page")) line
+            else line
+                .replace("<ph:holo_page>", pageStr)
+                .replace("%holo_page%", pageStr)
+                .replace("<ph:holo_pages>", totalStr)
+                .replace("%holo_pages%", totalStr)
+        }
+    }
+
+    private fun tickPopups(viewer: ViewerSession, viewerState: HologramViewerState, tick: Long) {
+        val popups = viewerState.popups
+        var i = popups.size - 1
+        while (i >= 0) {
+            val popup = popups[i]
+            if (tick >= popup.expiresAtTick) {
+                viewer.untrackEntity(popup.entityId)
+                engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(popup.entityId))
+                popups.removeAt(i)
+            } else if (!popup.animated && tick >= popup.animateAtTick) {
+                popup.animated = true
+                val remaining = (popup.expiresAtTick - tick).toInt().coerceAtLeast(1)
+                engine.packetBackend.entities.updateMetadata(
+                    viewer.uuid,
+                    popup.entityId,
+                    DisplayMetadata.textDisplay(
+                        text = popup.rendered,
+                        billboard = popup.billboard,
+                        translationY = popup.spec.riseDistance.toFloat(),
+                        scaleX = 0.01f,
+                        scaleY = 0.01f,
+                        scaleZ = 0.01f,
+                        backgroundColor = popup.spec.backgroundColor,
+                        shadow = popup.spec.shadow,
+                        viewRange = popup.viewRange,
+                        interpolationDelay = 0,
+                        interpolationDuration = remaining,
+                    ),
+                )
+            }
+            i--
+        }
+    }
+
+    private fun destroyAllPopups(viewer: ViewerSession, popups: MutableList<ActivePopup>) {
+        if (popups.isEmpty()) return
+        val ids = IntArray(popups.size)
+        for (i in popups.indices) {
+            val id = popups[i].entityId
+            ids[i] = id
+            viewer.untrackEntity(id)
+        }
+        popups.clear()
+        engine.packetBackend.entities.destroy(viewer.uuid, ids)
     }
 
     fun attachClickInteraction(viewer: ViewerSession, hologramId: String, width: Float, height: Float) {
@@ -655,8 +887,21 @@ class HologramSurface(
         val dirZ: Double = 0.0,
     )
 
+    private class ActivePopup(
+        val entityId: Int,
+        val spec: PopupSpec,
+        val rendered: net.kyori.adventure.text.Component,
+        val billboard: cc.fraio.placard.core.packet.BillboardMode,
+        val viewRange: Float,
+        val animateAtTick: Long,
+        val expiresAtTick: Long,
+        var animated: Boolean = false,
+    )
+
     private class HologramViewerState(
         val spawned: HashMap<String, SpawnedHologram> = HashMap(2),
+        val pageIndices: HashMap<String, Int> = HashMap(2),
+        val popups: ArrayList<ActivePopup> = ArrayList(2),
         var lastRegistryVersion: Long = -1L,
         var lastWorld: String = "",
         var lastCellKey: Long = Long.MIN_VALUE,
