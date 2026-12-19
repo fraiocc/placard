@@ -1,4 +1,4 @@
-config-version: 6
+config-version: 7
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Only players can run this command.</error>"
 state:
@@ -96,3 +96,8 @@ hologram:
     style: "<dark_gray>  -</dark_gray> <gray>Billboard:</gray> <primary><billboard></primary> <dark_gray>|</dark_gray> <gray>Alignment:</gray> <primary><alignment></primary> <dark_gray>|</dark_gray> <gray>Scale:</gray> <primary><scale></primary>"
     colors: "<dark_gray>  -</dark_gray> <gray>Background:</gray> <primary><background></primary> <dark_gray>|</dark_gray> <gray>Opacity:</gray> <primary><opacity></primary> <dark_gray>|</dark_gray> <gray>Shadow:</gray> <primary><shadow></primary> <dark_gray>|</dark_gray> <gray>See-through:</gray> <primary><see-through></primary>"
     size: "<dark_gray>  -</dark_gray> <gray>Line width:</gray> <primary><line-width></primary> <dark_gray>|</dark_gray> <gray>View distance:</gray> <primary><view-distance></primary> <dark_gray>|</dark_gray> <gray>Lines:</gray> <primary><lines></primary>"
+  page-added: "<prefix> <gray>Added page <primary>#<page></primary> to hologram <primary><id></primary>.</gray>"
+  page-removed: "<prefix> <gray>Removed page <primary>#<page></primary> from hologram <primary><id></primary>.</gray>"
+  invalid-page: "<prefix> <error>Page #<page> does not exist on hologram <id>.</error>"
+popup:
+  spawned: "<prefix> <gray>Spawned floating popup for <primary><duration></primary> ticks.</gray>"

@@ -39,6 +39,7 @@ class PlacardCommands(
             .then(reloadNode())
             .then(profileNode())
             .then(HologramCommands(engine, messages).buildNode())
+            .then(popupNode())
             .then(toggleNode())
             .then(previewNode())
             .then(iconNode())
@@ -46,6 +47,42 @@ class PlacardCommands(
             .then(maintenanceNode())
             .then(dumpNode())
             .then(debugNode())
+
+    private fun popupNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("popup")
+            .requires { it.sender.hasPermission("placard.command.hologram") }
+            .then(
+                Commands.argument("duration", com.mojang.brigadier.arguments.IntegerArgumentType.integer(2, 200))
+                    .suggests { _, b ->
+                        listOf("20", "30", "40", "60").forEach(b::suggest)
+                        b.buildFuture()
+                    }
+                    .then(
+                        Commands.argument("text", StringArgumentType.greedyString()).executes { ctx ->
+                            val player = ctx.source.sender as? Player ?: run {
+                                messages.send(ctx.source.sender, "player-only")
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            val duration = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "duration")
+                            val text = StringArgumentType.getString(ctx, "text")
+                            val loc = player.location
+                            engine.spawnPopup(
+                                cc.fraio.placard.api.hologram.PopupSpec(
+                                    location = cc.fraio.placard.api.hologram.HologramLocation(
+                                        loc.world.name,
+                                        loc.x,
+                                        loc.y + 1.8,
+                                        loc.z,
+                                    ),
+                                    text = text,
+                                    durationTicks = duration,
+                                ),
+                            )
+                            messages.send(player, "popup.spawned", "duration" to duration)
+                            Command.SINGLE_SUCCESS
+                        },
+                    ),
+            )
 
     private fun reloadNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("reload")

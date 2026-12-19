@@ -1,4 +1,4 @@
-config-version: 6
+config-version: 7
 prefix: "<primary><bold>Placard</bold></primary> <dark_gray>|</dark_gray>"
 player-only: "<prefix> <error>Bu komutu yalnızca oyuncular kullanabilir.</error>"
 state:
@@ -96,3 +96,8 @@ hologram:
     style: "<dark_gray>  -</dark_gray> <gray>Billboard:</gray> <primary><billboard></primary> <dark_gray>|</dark_gray> <gray>Hizalama:</gray> <primary><alignment></primary> <dark_gray>|</dark_gray> <gray>Ölçek:</gray> <primary><scale></primary>"
     colors: "<dark_gray>  -</dark_gray> <gray>Arka plan:</gray> <primary><background></primary> <dark_gray>|</dark_gray> <gray>Opaklık:</gray> <primary><opacity></primary> <dark_gray>|</dark_gray> <gray>Gölge:</gray> <primary><shadow></primary> <dark_gray>|</dark_gray> <gray>Saydamlık:</gray> <primary><see-through></primary>"
     size: "<dark_gray>  -</dark_gray> <gray>Satır genişliği:</gray> <primary><line-width></primary> <dark_gray>|</dark_gray> <gray>Görüş mesafesi:</gray> <primary><view-distance></primary> <dark_gray>|</dark_gray> <gray>Satır:</gray> <primary><lines></primary>"
+  page-added: "<prefix> <primary><id></primary> <gray>hologramına <primary>#<page></primary>. sayfa eklendi.</gray>"
+  page-removed: "<prefix> <primary><id></primary> <gray>hologramından <primary>#<page></primary>. sayfa kaldırıldı.</gray>"
+  invalid-page: "<prefix> <error><id> hologramında #<page>. sayfa bulunamadı.</error>"
+popup:
+  spawned: "<prefix> <primary><duration></primary> <gray>tick süreli süzülen popup oluşturuldu.</gray>"

@@ -146,6 +146,8 @@ class HologramCommands(
                 .then(Commands.literal("setline").then(setLineArgument()))
                 .then(addLineNode())
                 .then(removeLineNode())
+                .then(addPageNode())
+                .then(removePageNode())
                 .then(moveHereNode())
                 .then(rotationNode())
                 .then(viewDistanceNode())
@@ -169,6 +171,59 @@ class HologramCommands(
                 .then(teleportNode())
                 .then(infoNode())
                 .then(setLineArgument()),
+        )
+
+    private fun addPageNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("addpage").then(
+            Commands.argument("text", StringArgumentType.greedyString()).executes { ctx ->
+                val id = StringArgumentType.getString(ctx, "id")
+                val text = StringArgumentType.getString(ctx, "text")
+                var totalPages = 0
+                if (updateHologram(ctx.source.sender, id) { existing ->
+                    val nextPages = if (existing.pages.isEmpty()) {
+                        listOf(
+                            cc.fraio.placard.api.hologram.HologramPage(existing.lines),
+                            cc.fraio.placard.api.hologram.HologramPage(listOf(text)),
+                        )
+                    } else {
+                        existing.pages + cc.fraio.placard.api.hologram.HologramPage(listOf(text))
+                    }
+                    totalPages = nextPages.size
+                    existing.copy(pages = nextPages)
+                }) {
+                    messages.send(ctx.source.sender, "hologram.page-added", "page" to totalPages, "id" to id)
+                }
+                Command.SINGLE_SUCCESS
+            },
+        )
+
+    private fun removePageNode(): LiteralArgumentBuilder<CommandSourceStack> =
+        Commands.literal("removepage").then(
+            Commands.argument("page", IntegerArgumentType.integer(1, 32))
+                .suggests { ctx, b ->
+                    val id = optionalId(ctx)
+                    val count = engine.holograms.get(id ?: "")?.pages?.size ?: 1
+                    (1..count.coerceAtLeast(1)).forEach { b.suggest(it) }
+                    b.buildFuture()
+                }
+                .executes { ctx ->
+                    val id = StringArgumentType.getString(ctx, "id")
+                    val pageNum = IntegerArgumentType.getInteger(ctx, "page")
+                    var removed = false
+                    if (updateHologram(ctx.source.sender, id) { existing ->
+                        if (pageNum !in 1..existing.pages.size) return@updateHologram existing
+                        removed = true
+                        val remaining = existing.pages.toMutableList().apply { removeAt(pageNum - 1) }
+                        existing.copy(pages = remaining)
+                    }) {
+                        if (removed) {
+                            messages.send(ctx.source.sender, "hologram.page-removed", "page" to pageNum, "id" to id)
+                        } else {
+                            messages.send(ctx.source.sender, "hologram.invalid-page", "page" to pageNum, "id" to id)
+                        }
+                    }
+                    Command.SINGLE_SUCCESS
+                },
         )
 
     private fun setLineArgument(): RequiredArgumentBuilder<CommandSourceStack, Int> =
@@ -967,6 +1022,10 @@ class HologramCommands(
             "[sound] ui.button.click 0.8 1.2",
             "[command] say %player% clicked",
             "[player_command] spawn",
+            "[next_page]",
+            "[prev_page]",
+            "[page] 1",
+            "[popup] <gold>+100 XP!",
         )
     }
 }
