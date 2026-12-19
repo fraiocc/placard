@@ -98,7 +98,11 @@ class NametagSurface(
                     entry.lastAppliedConfig = null
                     viewer.untrackEntity(displayId)
                 }
+                teams.removeAllForEntry(viewer.uuid, entry)
             }
+            state.tracked.clear()
+            state.trackedIds.clear()
+            state.invalidateSnapshot()
         }
         viewer.markDirty(id)
     }
@@ -195,6 +199,9 @@ class NametagSurface(
                 if (entry.hasAttached) destroyTag(viewer, entry)
                 if (entry.displayTeamSent) {
                     teams.removeDisplayTeam(viewer.uuid, entry)
+                }
+                if (!isDisplayMode) {
+                    teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
                 }
                 continue
             }

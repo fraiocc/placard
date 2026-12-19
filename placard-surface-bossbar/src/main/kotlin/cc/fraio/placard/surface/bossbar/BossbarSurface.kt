@@ -104,6 +104,7 @@ class BossbarSurface(
 
                 val existing = activeBars?.get(bar.id)
                 if (existing != null &&
+                    existing.lastCompiledBar === compiled &&
                     compiled.titleTemplate.isStatic &&
                     compiled.staticProgress != null &&
                     compiled.staticColor != null &&
@@ -164,8 +165,9 @@ class BossbarSurface(
                         activeBars = LinkedHashMap(4)
                         state.activeBars = activeBars
                     }
-                    activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags, progressComp, colorComp, overlayComp)
+                    activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags, progressComp, colorComp, overlayComp, compiled)
                 } else {
+                    existing.lastCompiledBar = compiled
                     existing.lastProgressComp = progressComp
                     existing.lastColorComp = colorComp
                     existing.lastOverlayComp = overlayComp
@@ -300,6 +302,7 @@ class BossbarSurface(
         var lastProgressComp: Component? = null,
         var lastColorComp: Component? = null,
         var lastOverlayComp: Component? = null,
+        var lastCompiledBar: CompiledBar? = null,
     )
 
     private companion object {

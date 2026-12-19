@@ -43,9 +43,9 @@ class BelownameSurface(
             synchronized(state) {
                 state.needsDisplayResync = true
                 state.lastConfig = null
+                state.lastTitle = null
             }
         }
-        batchCache.invalidate()
         viewer.markDirty(id)
     }
 
@@ -104,6 +104,7 @@ class BelownameSurface(
 
             if (state.lastConfig !== config) {
                 state.lastConfig = config
+                state.lastTitle = null
                 state.compiledText = engine.templates.compile(config.text)
                 state.compiledNumber = engine.templates.compile(config.number)
                 val trimmedFormat = config.numberFormat.trim()
