@@ -65,6 +65,7 @@ class HologramSurface(
         viewerStates.clear()
         interactionTargets.clear()
         lastClickNanos.clear()
+        renderer.clearCaches()
     }
 
     override fun onViewerRespawn(viewer: ViewerSession) {
@@ -87,6 +88,7 @@ class HologramSurface(
             state.popups.clear()
             state.hoveredHologramId = null
             state.lastRegistryVersion = -1L
+            state.lastPos = null
             state.lastWorld = ""
             state.lastCellKey = Long.MIN_VALUE
         }
@@ -216,13 +218,23 @@ class HologramSurface(
         if (!viewer.isSurfaceEnabled(id)) {
             if (viewerMap.isNotEmpty()) destroyAllFor(viewer, viewerMap)
             viewerState.hoveredHologramId = null
+            viewerState.lastPos = null
+            viewerState.lastRegistryVersion = -1L
             return null
         }
 
         val pos = locationProvider(viewer.uuid) ?: return null
+        if (viewerState.popups.isNotEmpty() &&
+            viewerState.lastWorld.isNotEmpty() &&
+            !viewerState.lastWorld.equals(pos.world, ignoreCase = true)
+        ) {
+            destroyAllPopups(viewer, viewerState.popups)
+        }
         val worldHolograms = engine.holograms.nearby(pos.world, pos.x, pos.z)
         if (worldHolograms.isEmpty() && viewerMap.isEmpty()) {
             viewerState.hoveredHologramId = null
+            viewerState.lastPos = null
+            viewerState.lastRegistryVersion = -1L
             return null
         }
         val registryVersion = engine.holograms.version()
@@ -230,43 +242,56 @@ class HologramSurface(
         val cellKey = HologramRegistryImpl.cellKey(pos.x, pos.z)
         var ctx: RenderContext? = null
 
+        val posUnchanged = viewerState.lastPos == pos
+        val registryUnchanged = viewerState.lastRegistryVersion == registryVersion
         val hasLookDir = pos.dirX != 0.0 || pos.dirY != 0.0 || pos.dirZ != 0.0
         var hoveredDef: HologramDefinition? = null
         var hoverCondPassed: HashSet<String>? = null
         var hoverCondFailed: HashSet<String>? = null
-        if (hasLookDir) {
-            var bestDist = Double.MAX_VALUE
-            for (def in worldHolograms) {
-                if (def.hoverActions.isEmpty() && def.hoverLines.isEmpty() && def.hoverScale == 1.0f) continue
-                val loc = def.location ?: continue
-                val cond = def.condition
-                if (cond != null) {
-                    if (!cond.evaluate(viewer)) {
-                        (hoverCondFailed ?: HashSet<String>(4).also { hoverCondFailed = it }).add(def.id)
-                        continue
+        val nextHoverId: String?
+        if (posUnchanged && registryUnchanged && !viewerState.lastHasDynamicHoverCondition) {
+            nextHoverId = viewerState.hoveredHologramId
+        } else {
+            var hasDynamicHoverCond = false
+            if (hasLookDir) {
+                var bestDist = Double.MAX_VALUE
+                for (def in worldHolograms) {
+                    if (def.hoverActions.isEmpty() && def.hoverLines.isEmpty() && def.hoverScale == 1.0f) continue
+                    val loc = def.location ?: continue
+                    val cond = def.condition
+                    if (cond != null) {
+                        hasDynamicHoverCond = true
+                        if (!cond.evaluate(viewer)) {
+                            (hoverCondFailed ?: HashSet<String>(4).also { hoverCondFailed = it }).add(def.id)
+                            continue
+                        }
+                        (hoverCondPassed ?: HashSet<String>(4).also { hoverCondPassed = it }).add(def.id)
                     }
-                    (hoverCondPassed ?: HashSet<String>(4).also { hoverCondPassed = it }).add(def.id)
-                }
-                val hit = hitDistance(pos, def, loc, def.hoverDistance)
-                if (hit >= 0.0 && hit < bestDist) {
-                    bestDist = hit
-                    hoveredDef = def
+                    val hit = hitDistance(pos, def, loc, def.hoverDistance)
+                    if (hit >= 0.0 && hit < bestDist) {
+                        bestDist = hit
+                        hoveredDef = def
+                    }
                 }
             }
+            viewerState.lastHasDynamicHoverCondition = hasDynamicHoverCond
+            nextHoverId = hoveredDef?.id
         }
-        val nextHoverId = hoveredDef?.id
 
         for (def in worldHolograms) {
             val loc = def.location ?: continue
             val existing = viewerMap[def.id]
 
-            val dx = loc.x - pos.x
-            val dy = loc.y - pos.y
-            val dz = loc.z - pos.z
-            val distSq = dx * dx + dy * dy + dz * dz
-
-            val maxDist = if (existing == null) def.viewDistance else def.viewDistance + HYSTERESIS_BLOCKS
-            val inRange = distSq <= maxDist * maxDist
+            val inRange = if (existing != null && posUnchanged && registryUnchanged) {
+                true
+            } else {
+                val dx = loc.x - pos.x
+                val dy = loc.y - pos.y
+                val dz = loc.z - pos.z
+                val distSq = dx * dx + dy * dy + dz * dz
+                val maxDist = if (existing == null) def.viewDistance else def.viewDistance + HYSTERESIS_BLOCKS
+                distSq <= maxDist * maxDist
+            }
 
             val cond = def.condition
             val conditionMet = when {
@@ -291,9 +316,19 @@ class HologramSurface(
                 current = null
             }
             val isHovered = def.id == nextHoverId
-            val baseLines = activePageLines(def, viewerState)
+            val baseLines = activePageLines(def, viewerState, current)
             val rawActiveLines = if (isHovered && def.hoverLines.isNotEmpty()) def.hoverLines else baseLines
-            val parsedLines = renderer.parseLines(rawActiveLines)
+            val cachedParsed = if (current != null && current.lastParsedSourceLines === rawActiveLines) {
+                current.lastParsedLines
+            } else {
+                null
+            }
+            val parsedLines = cachedParsed ?: renderer.parseLines(rawActiveLines).also {
+                if (current != null) {
+                    current.lastParsedSourceLines = rawActiveLines
+                    current.lastParsedLines = it
+                }
+            }
             val activeLines = parsedLines.textLines
             val activeAttachments = parsedLines.attachments
             val activeStyle = if (isHovered && def.hoverScale != 1.0f) {
@@ -343,6 +378,8 @@ class HologramSurface(
                     lastRawLines = activeLines,
                     compiled = initial.compiled,
                     lastLineComponents = initial.lineComponents,
+                    lastParsedSourceLines = rawActiveLines,
+                    lastParsedLines = parsedLines,
                 )
                 if (activeAttachments.isNotEmpty()) {
                     spawnAttachments(viewer, spawned, activeAttachments, loc, activeStyle, def.viewDistance, tick)
@@ -378,7 +415,7 @@ class HologramSurface(
                         DisplayMetadata.textOnly(rendered),
                     )
                 }
-                val attachmentsChanged = current.attachmentSpecs != activeAttachments
+                val attachmentsChanged = current.attachmentSpecs !== activeAttachments && current.attachmentSpecs != activeAttachments
                 if (attachmentsChanged) {
                     destroyAttachments(viewer, current)
                     if (activeAttachments.isNotEmpty()) {
@@ -438,6 +475,7 @@ class HologramSurface(
             }
         }
         viewerState.lastRegistryVersion = registryVersion
+        viewerState.lastPos = pos
         viewerState.lastWorld = pos.world
         viewerState.lastCellKey = cellKey
 
@@ -603,10 +641,22 @@ class HologramSurface(
         return def.clickActions
     }
 
-    private fun activePageLines(def: HologramDefinition, viewerState: HologramViewerState): List<String> {
+    private fun activePageLines(
+        def: HologramDefinition,
+        viewerState: HologramViewerState,
+        current: SpawnedHologram?,
+    ): List<String> {
         if (def.pages.isEmpty()) return def.lines
-        val idx = Math.floorMod(viewerState.pageIndices[def.id] ?: 0, def.pages.size)
+        val total = def.pages.size
+        val idx = Math.floorMod(viewerState.pageIndices[def.id] ?: 0, total)
         val raw = def.pages[idx].lines
+        if (current != null &&
+            current.cachedPageIndex == idx &&
+            current.cachedPageTotal == total &&
+            current.cachedPageRaw === raw
+        ) {
+            current.cachedPageLines?.let { return it }
+        }
         var needsSub = false
         for (i in raw.indices) {
             if (raw[i].contains("holo_page")) {
@@ -614,17 +664,27 @@ class HologramSurface(
                 break
             }
         }
-        if (!needsSub) return raw
-        val pageStr = (idx + 1).toString()
-        val totalStr = def.pages.size.toString()
-        return raw.map { line ->
-            if (!line.contains("holo_page")) line
-            else line
-                .replace("<ph:holo_page>", pageStr)
-                .replace("%holo_page%", pageStr)
-                .replace("<ph:holo_pages>", totalStr)
-                .replace("%holo_pages%", totalStr)
+        val resolved = if (!needsSub) {
+            raw
+        } else {
+            val pageStr = (idx + 1).toString()
+            val totalStr = total.toString()
+            raw.map { line ->
+                if (!line.contains("holo_page")) line
+                else line
+                    .replace("<ph:holo_page>", pageStr)
+                    .replace("%holo_page%", pageStr)
+                    .replace("<ph:holo_pages>", totalStr)
+                    .replace("%holo_pages%", totalStr)
+            }
         }
+        if (current != null) {
+            current.cachedPageIndex = idx
+            current.cachedPageTotal = total
+            current.cachedPageRaw = raw
+            current.cachedPageLines = resolved
+        }
+        return resolved
     }
 
     private fun tickPopups(viewer: ViewerSession, viewerState: HologramViewerState, tick: Long) {
@@ -788,7 +848,13 @@ class HologramSurface(
         for (i in specs.indices) {
             if (i >= ids.size) break
             val spec = specs[i]
-            val meta = renderer.buildAttachmentMetadata(spec, style, viewDistance, if (spec.spin) rot else 0f)
+            val meta = renderer.buildAttachmentMetadata(
+                spec,
+                style,
+                viewDistance,
+                if (spec.spin) rot else 0f,
+                resetInterpolation = true,
+            )
             engine.packetBackend.entities.updateMetadata(viewer.uuid, ids[i], meta)
         }
         spawned.lastSpinTick = tick
@@ -903,6 +969,8 @@ class HologramSurface(
         val pageIndices: HashMap<String, Int> = HashMap(2),
         val popups: ArrayList<ActivePopup> = ArrayList(2),
         var lastRegistryVersion: Long = -1L,
+        var lastHasDynamicHoverCondition: Boolean = false,
+        var lastPos: ViewerPosition? = null,
         var lastWorld: String = "",
         var lastCellKey: Long = Long.MIN_VALUE,
         var hoveredHologramId: String? = null,

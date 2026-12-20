@@ -236,7 +236,9 @@ internal class TabLayoutRenderer(
             }
         }
         if (state.hiddenRealPlayers.size > snapshot.onlineIds.size) {
-            state.hiddenRealPlayers.retainAll(snapshot.onlineIds)
+            state.hiddenRealPlayers.retainAll { id ->
+                id in snapshot.onlineIds || engine.viewers.get(id) == null
+            }
         }
         state.lastRosterVersion = snapshot.rosterVersion
         if (toHide != null) {
@@ -467,7 +469,7 @@ internal class TabLayoutRenderer(
     )
 
     internal class LayoutViewerState(
-        var active: Boolean = false,
+        @Volatile var active: Boolean = false,
         var spawnedCount: Int = 0,
         var lastRosterVersion: Long = -1L,
         var lastDisplayNames: Array<Component?> = emptyArray(),

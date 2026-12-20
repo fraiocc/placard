@@ -67,6 +67,11 @@ class BelownameSurface(
 
     fun clearCaches() {
         batchCache.invalidate()
+        for (state in states.values) {
+            synchronized(state) {
+                state.lastConfig = null
+            }
+        }
     }
 
     fun cleanupAll() {

@@ -62,6 +62,7 @@ class SidebarSurface(
     fun cleanupAll() {
         val snapshot = states.entries.toList()
         states.clear()
+        compiledBoards.clear()
         for ((uuid, state) in snapshot) {
             synchronized(state) {
                 if (state.created) {

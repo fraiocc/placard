@@ -118,7 +118,9 @@ class BossbarSurface(
 
                 val progressComp = compiled.progressTemplate?.render(renderCtx)
                 val progress = compiled.staticProgress
-                    ?: if (existing != null && progressComp != null && existing.lastProgressComp === progressComp) {
+                    ?: if (existing != null && progressComp != null &&
+                        (existing.lastProgressComp === progressComp || existing.lastProgressComp == progressComp)
+                    ) {
                         existing.lastProgress
                     } else if (progressComp != null) {
                         parseProgress(fastPlainText(progressComp).trim())
@@ -128,7 +130,9 @@ class BossbarSurface(
 
                 val colorComp = compiled.colorTemplate?.render(renderCtx)
                 val color = compiled.staticColor
-                    ?: if (existing != null && colorComp != null && existing.lastColorComp === colorComp) {
+                    ?: if (existing != null && colorComp != null &&
+                        (existing.lastColorComp === colorComp || existing.lastColorComp == colorComp)
+                    ) {
                         existing.lastColor
                     } else if (colorComp != null) {
                         COLOR_MAP[fastPlainText(colorComp).trim().uppercase()] ?: BossBarColor.PURPLE
@@ -138,7 +142,9 @@ class BossbarSurface(
 
                 val overlayComp = compiled.overlayTemplate?.render(renderCtx)
                 val overlay = compiled.staticOverlay
-                    ?: if (existing != null && overlayComp != null && existing.lastOverlayComp === overlayComp) {
+                    ?: if (existing != null && overlayComp != null &&
+                        (existing.lastOverlayComp === overlayComp || existing.lastOverlayComp == overlayComp)
+                    ) {
                         existing.lastOverlay
                     } else if (overlayComp != null) {
                         OVERLAY_MAP[fastPlainText(overlayComp).trim().uppercase()] ?: BossBarOverlay.PROGRESS

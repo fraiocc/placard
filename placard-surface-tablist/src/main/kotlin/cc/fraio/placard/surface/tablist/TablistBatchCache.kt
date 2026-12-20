@@ -5,7 +5,6 @@ import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
 import cc.fraio.placard.core.packet.TabPlayerUpdate
-import cc.fraio.placard.core.viewer.ViewerSessionImpl
 import net.kyori.adventure.text.Component
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -26,6 +25,7 @@ internal class TablistBatchCache(
     private var hotBatch: CachedRenderedBatch? = null
 
     fun markStale() {
+        generation.incrementAndGet()
         sortedListCache.clear()
         hotBatch?.tick = -1L
         for (batch in renderedBatchCache.values) {
@@ -277,12 +277,6 @@ internal class TablistBatchCache(
         val component: Component,
     )
 
-    private class ScoredEntry(
-        val session: ViewerSession,
-        val score: Double,
-        val lowerName: String,
-    )
-
     private data class SortCacheKey(
         val sortMode: TabSortMode,
         val sortPlaceholder: String,
@@ -299,11 +293,6 @@ internal class TablistBatchCache(
 
     private companion object {
         const val MIN_NAME_CACHE_SIZE = 4096
-        val ALPHABETICAL_COMPARATOR = Comparator<ViewerSession> { a, b ->
-            val la = (a as? ViewerSessionImpl)?.nameLower ?: a.name.lowercase()
-            val lb = (b as? ViewerSessionImpl)?.nameLower ?: b.name.lowercase()
-            la.compareTo(lb)
-        }
     }
 }
 

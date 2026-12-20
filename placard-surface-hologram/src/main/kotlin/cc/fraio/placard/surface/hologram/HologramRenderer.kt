@@ -256,6 +256,7 @@ internal class HologramRenderer(
         style: HologramStyle,
         viewDistance: Double,
         rotYRadians: Float = 0f,
+        resetInterpolation: Boolean = false,
     ) = when (spec.kind) {
         DisplayKind.ITEM -> DisplayMetadata.itemDisplay(
             itemKey = spec.key,
@@ -268,6 +269,8 @@ internal class HologramRenderer(
             scaleZ = spec.scale * style.scaleZ,
             rotYRadians = rotYRadians,
             viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
+            emitRotation = spec.spin,
+            resetInterpolation = resetInterpolation,
         )
         DisplayKind.BLOCK -> {
             val sx = spec.scale * style.scaleX
@@ -291,6 +294,8 @@ internal class HologramRenderer(
                 scaleZ = sz,
                 rotYRadians = rotYRadians,
                 viewRange = if (viewDistance.isFinite() && viewDistance > 64.0) (viewDistance / 64.0).toFloat() else 1.0f,
+                emitRotation = spec.spin,
+                resetInterpolation = resetInterpolation,
             )
         }
         DisplayKind.TEXT -> emptyList()
@@ -339,9 +344,15 @@ internal class SpawnedHologram(
     var attachmentEntityIds: IntArray = IntArray(0),
     var attachmentSpecs: List<DisplayAttachmentSpec> = emptyList(),
     var lastSpinTick: Long = -1L,
+    var lastParsedSourceLines: List<String>? = null,
+    var lastParsedLines: ParsedHologramLines? = null,
     var cachedHoverSourceStyle: HologramStyle? = null,
     var cachedHoverScale: Float = 1.0f,
     var cachedHoverStyle: HologramStyle? = null,
+    var cachedPageIndex: Int = -1,
+    var cachedPageTotal: Int = -1,
+    var cachedPageRaw: List<String>? = null,
+    var cachedPageLines: List<String>? = null,
 )
 
 internal data class DisplayAttachmentSpec(

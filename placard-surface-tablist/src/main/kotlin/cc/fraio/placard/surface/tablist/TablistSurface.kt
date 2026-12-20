@@ -82,6 +82,12 @@ class TablistSurface(
         batchCache.clearAll()
         objectiveCache.invalidate()
         layoutRenderer.clearCaches()
+        for (state in states.values) {
+            synchronized(state) {
+                state.lastConfig = null
+                state.lastObjectiveConfig = null
+            }
+        }
     }
 
     override fun onExternalPlayerListObjectiveConflict(viewer: UUID, pluginHint: String?) {
@@ -564,7 +570,7 @@ class TablistSurface(
         var lastBatch: CachedRenderedBatch? = null,
         val pendingResync: ConcurrentHashMap.KeySetView<UUID, Boolean> = ConcurrentHashMap.newKeySet(4),
         var lastSortTeams: MutableMap<UUID, String>? = null,
-        var layoutState: TabLayoutRenderer.LayoutViewerState? = null,
+        @Volatile var layoutState: TabLayoutRenderer.LayoutViewerState? = null,
         var objectiveCreated: Boolean = false,
         var objectiveNeedsDisplayResync: Boolean = false,
         var lastObjectiveFormat: ScoreNumberFormat? = null,

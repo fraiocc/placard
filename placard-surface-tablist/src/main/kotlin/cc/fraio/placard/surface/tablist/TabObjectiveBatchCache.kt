@@ -26,6 +26,7 @@ internal class TabObjectiveBatchCache(
     private var hotBatch: CachedTabObjectiveBatch? = null
 
     fun markStale() {
+        generation.incrementAndGet()
         hotBatch?.tick = -1L
         for (batch in batchCache.values) {
             batch.tick = -1L

@@ -140,13 +140,13 @@ class NametagSurface(
 
     private fun tickLocked(viewer: ViewerSession, state: ViewerState) {
         if (!viewer.isSurfaceEnabled(id)) {
-            cleanupViewer(viewer, state)
+            if (state.tracked.isNotEmpty()) cleanupViewer(viewer, state)
             return
         }
 
         val config = viewer.activeProfile?.surfaceConfig(id) as? NametagConfig
         if (config == null) {
-            cleanupViewer(viewer, state)
+            if (state.tracked.isNotEmpty()) cleanupViewer(viewer, state)
             return
         }
         if (state.tracked.isEmpty()) return
@@ -200,9 +200,7 @@ class NametagSurface(
                 if (entry.displayTeamSent) {
                     teams.removeDisplayTeam(viewer.uuid, entry)
                 }
-                if (!isDisplayMode) {
-                    teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
-                }
+                teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
                 continue
             }
 
@@ -296,24 +294,6 @@ class NametagSurface(
             }
             created
         }
-        var needsPlayerThreadCleanup = false
-        synchronized(state) {
-            if (viewerStates[viewer] !== state) return
-            val existing = state.tracked[entityId]
-            if (existing == null) {
-                state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
-                state.trackedIds.add(entityId)
-                state.invalidateSnapshot()
-            } else if (!existing.hasAttached && existing.targetUuid == entityUuid) {
-                state.trackedIds.add(entityId)
-            } else {
-                needsPlayerThreadCleanup = true
-            }
-        }
-        if (!needsPlayerThreadCleanup) {
-            session.markDirty(id)
-            return
-        }
         engine.scheduler.runPlayer(viewer) {
             val currentSession = engine.viewers.get(viewer) ?: run {
                 viewerStates.remove(viewer, state)
@@ -323,16 +303,16 @@ class NametagSurface(
             synchronized(state) {
                 if (viewerStates[viewer] !== state) return@runPlayer
                 val existing = state.tracked[entityId]
-                if (existing != null) {
-                    if (existing.hasAttached) destroyTag(currentSession, existing)
-                    if (existing.targetUuid != entityUuid) {
-                        teams.removeAllForEntry(viewer, existing)
-                        state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
-                        state.invalidateSnapshot()
-                    }
-                } else {
+                if (existing == null) {
                     state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
                     state.invalidateSnapshot()
+                } else if (existing.targetUuid != entityUuid) {
+                    if (existing.hasAttached) destroyTag(currentSession, existing)
+                    teams.removeAllForEntry(viewer, existing)
+                    state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
+                    state.invalidateSnapshot()
+                } else if (existing.hasAttached) {
+                    destroyTag(currentSession, existing)
                 }
                 state.trackedIds.add(entityId)
             }
@@ -462,8 +442,11 @@ class NametagSurface(
     }
 
     private fun cleanupViewer(viewer: ViewerSession, state: ViewerState) {
+        if (state.tracked.isEmpty()) return
         var ids: MutableList<Int>? = null
+        var hasTeam = false
         for (entry in state.tracked.values) {
+            if (entry.displayTeamSent || entry.hideTeamSent) hasTeam = true
             val displayId = entry.displayEntityId
             if (displayId == -1) continue
             entry.displayEntityId = -1
@@ -477,7 +460,9 @@ class NametagSurface(
         if (destroyIds != null && destroyIds.isNotEmpty()) {
             engine.packetBackend.entities.destroy(viewer.uuid, destroyIds.toIntArray())
         }
-        teams.cleanupViewer(viewer, state.tracked.values)
+        if (hasTeam) {
+            teams.cleanupViewer(viewer, state.tracked.values)
+        }
     }
 
     private class ViewerState {
