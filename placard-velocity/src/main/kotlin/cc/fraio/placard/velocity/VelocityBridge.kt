@@ -23,6 +23,7 @@ class VelocityBridge(
     @Volatile
     private var periodicTask: ScheduledTask? = null
     private val broadcastScheduled = AtomicBoolean(false)
+    private val broadcastLock = Any()
 
     fun register() {
         server.channelRegistrar.register(CHANNEL)
@@ -74,9 +75,11 @@ class VelocityBridge(
         val networkOnline = server.playerCount
         val networkMax = server.configuration.showMaxPlayers
         val allServers = server.allServers
-        val sig = buildSignature(networkOnline, networkMax, allServers)
-        if (sig == lastSignature) return
-        lastSignature = sig
+        synchronized(broadcastLock) {
+            val sig = buildSignature(networkOnline, networkMax, allServers)
+            if (sig == lastSignature) return
+            lastSignature = sig
+        }
         broadcastSnapshot(networkOnline, networkMax, allServers)
     }
 
@@ -84,7 +87,9 @@ class VelocityBridge(
         val networkOnline = server.playerCount
         val networkMax = server.configuration.showMaxPlayers
         val allServers = server.allServers
-        lastSignature = buildSignature(networkOnline, networkMax, allServers)
+        synchronized(broadcastLock) {
+            lastSignature = buildSignature(networkOnline, networkMax, allServers)
+        }
         broadcastSnapshot(networkOnline, networkMax, allServers)
     }
 

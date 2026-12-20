@@ -59,6 +59,8 @@ class MotdManager(
     @Volatile
     private var tpsSupported: Boolean = true
 
+    private val saveLock = Any()
+
     fun reload() {
         val loaded = runCatching { MotdConfig.loadOrCreate(dataDir) }.onFailure { err ->
             logger.log(Level.WARNING, "Failed to load motd.yml", err)
@@ -71,8 +73,10 @@ class MotdManager(
         val current = config
         config = current.copy(maintenance = enabled)
         engine.scheduler.runAsync {
-            runCatching { MotdConfig.saveMaintenanceFlag(dataDir, enabled) }.onFailure { err ->
-                logger.log(Level.WARNING, "Failed to save maintenance state to motd.yml", err)
+            synchronized(saveLock) {
+                runCatching { MotdConfig.saveMaintenanceFlag(dataDir, enabled) }.onFailure { err ->
+                    logger.log(Level.WARNING, "Failed to save maintenance state to motd.yml", err)
+                }
             }
         }
         return enabled
@@ -237,8 +241,14 @@ class MotdManager(
         return Component.text(" ".repeat(pad)).append(component)
     }
 
-    private fun renderLegacy(raw: String, ctx: MotdPingContext): String =
-        legacySection.serialize(deserializeMotd(raw, ctx.copy(supportsSprites = false)))
+    private fun renderLegacy(raw: String, ctx: MotdPingContext): String {
+        val legacyCtx = if (!ctx.supportsSprites) {
+            ctx
+        } else {
+            ctx.legacyCtx ?: ctx.copy(supportsSprites = false).also { ctx.legacyCtx = it }
+        }
+        return legacySection.serialize(deserializeMotd(raw, legacyCtx))
+    }
 
     internal fun deserializeMotd(raw: String, ctx: MotdPingContext): Component {
         var text = if (engine.mainConfig.legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
@@ -369,6 +379,7 @@ class MotdManager(
         val tps: String = "20.0",
     ) {
         var cachedResolver: TagResolver? = null
+        var legacyCtx: MotdPingContext? = null
     }
 
     companion object {

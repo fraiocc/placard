@@ -116,7 +116,7 @@ class HologramCommands(
                         return@executes Command.SINGLE_SUCCESS
                     }
                     if (engine.holograms.get(id) != null) {
-                        messages.send(player, "hologram.already-exists", "id" to id)
+                        messages.send(player, "hologram.exists", "id" to id)
                         return@executes Command.SINGLE_SUCCESS
                     }
                     val text = StringArgumentType.getString(ctx, "text")
@@ -179,6 +179,7 @@ class HologramCommands(
                 val id = StringArgumentType.getString(ctx, "id")
                 val text = StringArgumentType.getString(ctx, "text")
                 var totalPages = 0
+                var limitHit = false
                 if (updateHologram(ctx.source.sender, id) { existing ->
                     val nextPages = if (existing.pages.isEmpty()) {
                         listOf(
@@ -186,12 +187,20 @@ class HologramCommands(
                             cc.fraio.placard.api.hologram.HologramPage(listOf(text)),
                         )
                     } else {
+                        if (existing.pages.size >= 32) {
+                            limitHit = true
+                            return@updateHologram existing
+                        }
                         existing.pages + cc.fraio.placard.api.hologram.HologramPage(listOf(text))
                     }
                     totalPages = nextPages.size
                     existing.copy(pages = nextPages)
                 }) {
-                    messages.send(ctx.source.sender, "hologram.page-added", "page" to totalPages, "id" to id)
+                    if (limitHit) {
+                        messages.send(ctx.source.sender, "hologram.invalid-page", "page" to 33, "id" to id)
+                    } else {
+                        messages.send(ctx.source.sender, "hologram.page-added", "page" to totalPages, "id" to id)
+                    }
                 }
                 Command.SINGLE_SUCCESS
             },
@@ -351,14 +360,18 @@ class HologramCommands(
                                 val loc = existing.location ?: return@updateHologram existing
                                 updated = true
                                 existing.copy(location = loc.copy(yaw = yaw, pitch = pitch))
-                            } && updated) {
-                                messages.send(
-                                    ctx.source.sender,
-                                    "hologram.style-set",
-                                    "property" to messages.get("hologram.property.rotation"),
-                                    "id" to id,
-                                    "value" to "$yaw $pitch",
-                                )
+                            }) {
+                                if (updated) {
+                                    messages.send(
+                                        ctx.source.sender,
+                                        "hologram.style-set",
+                                        "property" to messages.get("hologram.property.rotation"),
+                                        "id" to id,
+                                        "value" to "$yaw $pitch",
+                                    )
+                                } else {
+                                    messages.send(ctx.source.sender, "hologram.unknown", "id" to id)
+                                }
                             }
                             Command.SINGLE_SUCCESS
                         },
@@ -956,6 +969,7 @@ class HologramCommands(
             return false
         }
         val updated = transform(existing)
+        if (updated === existing) return true
         engine.holograms.register(updated)
         if (updated.source == HologramSource.CONFIG) {
             saveHologram(updated)

@@ -56,11 +56,15 @@ class VelocityMotdManager(
         loadIcons()
     }
 
+    private val saveLock = Any()
+
     fun setMaintenance(enabled: Boolean): Boolean {
         config = config.copy(maintenance = enabled)
         server.scheduler.buildTask(plugin, Runnable {
-            runCatching { VelocityMotdConfig.saveMaintenanceFlag(dataDir, enabled) }.onFailure { err ->
-                logger.warn("Failed to save maintenance state to motd.yml", err)
+            synchronized(saveLock) {
+                runCatching { VelocityMotdConfig.saveMaintenanceFlag(dataDir, enabled) }.onFailure { err ->
+                    logger.warn("Failed to save maintenance state to motd.yml", err)
+                }
             }
         }).schedule()
         return enabled
@@ -215,8 +219,14 @@ class VelocityMotdManager(
         return Component.text(" ".repeat(pad)).append(component)
     }
 
-    private fun renderLegacy(raw: String, ctx: PingContext): String =
-        legacySection.serialize(deserializeMotd(raw, ctx.copy(supportsSprites = false)))
+    private fun renderLegacy(raw: String, ctx: PingContext): String {
+        val legacyCtx = if (!ctx.supportsSprites) {
+            ctx
+        } else {
+            ctx.legacyCtx ?: ctx.copy(supportsSprites = false).also { ctx.legacyCtx = it }
+        }
+        return legacySection.serialize(deserializeMotd(raw, legacyCtx))
+    }
 
     private fun deserializeMotd(raw: String, ctx: PingContext): Component {
         var text = if (ctx.cfg.legacyAmpersandSupport) convertLegacyAmpersand(raw) else raw
@@ -381,6 +391,7 @@ class VelocityMotdManager(
         val cfg: VelocityMotdConfig,
     ) {
         var cachedResolver: TagResolver? = null
+        var legacyCtx: PingContext? = null
     }
 
     companion object {

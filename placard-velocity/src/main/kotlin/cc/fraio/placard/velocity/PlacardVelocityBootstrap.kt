@@ -61,7 +61,11 @@ internal class PlacardVelocityBootstrap(
                     val target = when (args.getOrNull(1)?.lowercase()) {
                         "on", "true", "enable" -> true
                         "off", "false", "disable" -> false
-                        else -> !motdManager.config.maintenance
+                        null, "toggle" -> !motdManager.config.maintenance
+                        else -> {
+                            source.sendMessage(miniMessage.deserialize("<#8fa8ff><bold>Placard</bold></#8fa8ff> <dark_gray>|</dark_gray> <gray>Usage: /vplacard <reload|maintenance [on|off|toggle]></gray>"))
+                            return
+                        }
                     }
                     val next = motdManager.setMaintenance(target)
                     val state = if (next) "<#9ad1c4>on</#9ad1c4>" else "<#e58b8b>off</#e58b8b>"

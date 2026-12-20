@@ -66,6 +66,10 @@ class PlacardCommands(
                             val duration = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "duration")
                             val text = StringArgumentType.getString(ctx, "text")
                             val loc = player.location
+                            if (engine.popupHandler == null) {
+                                messages.send(player, "unknown-command")
+                                return@executes Command.SINGLE_SUCCESS
+                            }
                             engine.spawnPopup(
                                 cc.fraio.placard.api.hologram.PopupSpec(
                                     location = cc.fraio.placard.api.hologram.HologramLocation(
@@ -156,7 +160,7 @@ class PlacardCommands(
                         .executes { ctx ->
                             val sender = ctx.source.sender
                             val name = StringArgumentType.getString(ctx, "name")
-                            if (!ConfigLoader.SAFE_PROFILE_ID.matches(name)) {
+                            if (!ConfigLoader.isValidProfileId(name)) {
                                 messages.send(sender, "profile.invalid-id", "id" to name)
                                 return@executes Command.SINGLE_SUCCESS
                             }
@@ -401,7 +405,11 @@ class PlacardCommands(
                         val target = when (arg) {
                             "on", "true", "enable" -> true
                             "off", "false", "disable" -> false
-                            else -> !mgr.config.maintenance
+                            "toggle" -> !mgr.config.maintenance
+                            else -> {
+                                messages.send(ctx.source.sender, "help")
+                                return@executes Command.SINGLE_SUCCESS
+                            }
                         }
                         val next = mgr.setMaintenance(target)
                         val state = messages.get(if (next) "state.on" else "state.off")

@@ -183,6 +183,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         viewerTimers.values.forEach { it.cancel() }
         viewerTimers.clear()
         playerSnapshots.clear()
+        viewerPositions.clear()
         playerPings.clear()
         papiHook?.clearAll()
         luckPermsHook?.uninstall()
@@ -216,50 +217,66 @@ class PlacardPlugin : JavaPlugin(), Listener {
             if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) return@handleViewerJoin
             capturePlayerSnapshot(player)
             engine.placeholders.refreshEntitySnapshots(session)
-            viewerTimers.remove(player.uniqueId)?.cancel()
-            lateinit var timerHandle: ScheduledTask
-            var localTick = 0L
-            timerHandle = scheduler.runPlayerTimer(player.uniqueId, 1L, 1L) {
-                if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) {
-                    timerHandle.cancel()
-                    viewerTimers.remove(player.uniqueId, timerHandle)
-                    return@runPlayerTimer
-                }
-                localTick++
-                val surfaces = engine.registeredSurfaces()
-                val intervals = engine.mainConfig.surfaceIntervalsTicks
-                val hasDirty = session.hasDirty()
-                if (!hasDirty) {
-                    var anyDue = false
-                    for (i in surfaces.indices) {
-                        val interval = (intervals[surfaces[i].id] ?: 1).coerceAtLeast(1)
-                        if (localTick % interval == 0L) {
-                            anyDue = true
-                            break
-                        }
-                    }
-                    if (!anyDue) return@runPlayerTimer
-                }
-                capturePlayerSnapshot(player)
-                engine.placeholders.refreshEntitySnapshots(session)
-                for (i in surfaces.indices) {
-                    val surface = surfaces[i]
-                    val interval = (intervals[surface.id] ?: 1).coerceAtLeast(1)
-                    val dirty = hasDirty && session.consumeDirty(surface.id)
-                    if (dirty || localTick % interval == 0L) {
-                        try {
-                            surface.tick(session)
-                        } catch (err: Throwable) {
-                            logger.log(java.util.logging.Level.WARNING, "Surface '${surface.id}' tick error", err)
-                        }
-                    }
-                }
-            }
-            viewerTimers.put(player.uniqueId, timerHandle)?.cancel()
+            startViewerTimer(player, session)
+        }
+    }
+
+    private fun startViewerTimer(player: Player, session: ViewerSession) {
+        viewerTimers.remove(player.uniqueId)?.cancel()
+        lateinit var timerHandle: ScheduledTask
+        val timerPeriod = computeTimerPeriod()
+        var lastIntervals = engine.mainConfig.surfaceIntervalsTicks
+        var localTick = 0L
+        timerHandle = scheduler.runPlayerTimer(player.uniqueId, timerPeriod, timerPeriod) {
             if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) {
                 timerHandle.cancel()
                 viewerTimers.remove(player.uniqueId, timerHandle)
+                return@runPlayerTimer
             }
+            val intervals = engine.mainConfig.surfaceIntervalsTicks
+            if (intervals !== lastIntervals) {
+                lastIntervals = intervals
+                val desiredPeriod = computeTimerPeriod()
+                if (desiredPeriod != timerPeriod) {
+                    timerHandle.cancel()
+                    viewerTimers.remove(player.uniqueId, timerHandle)
+                    startViewerTimer(player, session)
+                    return@runPlayerTimer
+                }
+            }
+            localTick += timerPeriod
+            val surfaces = engine.registeredSurfaces()
+            val hasDirty = session.hasDirty()
+            if (!hasDirty) {
+                var anyDue = false
+                for (i in surfaces.indices) {
+                    val interval = (intervals[surfaces[i].id] ?: 1).coerceAtLeast(1)
+                    if (localTick % interval == 0L) {
+                        anyDue = true
+                        break
+                    }
+                }
+                if (!anyDue) return@runPlayerTimer
+            }
+            capturePlayerSnapshot(player)
+            engine.placeholders.refreshEntitySnapshots(session)
+            for (i in surfaces.indices) {
+                val surface = surfaces[i]
+                val interval = (intervals[surface.id] ?: 1).coerceAtLeast(1)
+                val dirty = hasDirty && session.consumeDirty(surface.id)
+                if (dirty || localTick % interval == 0L) {
+                    try {
+                        surface.tick(session)
+                    } catch (err: Throwable) {
+                        logger.log(java.util.logging.Level.WARNING, "Surface '${surface.id}' tick error", err)
+                    }
+                }
+            }
+        }
+        viewerTimers.put(player.uniqueId, timerHandle)?.cancel()
+        if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) {
+            timerHandle.cancel()
+            viewerTimers.remove(player.uniqueId, timerHandle)
         }
     }
 
@@ -286,25 +303,27 @@ class PlacardPlugin : JavaPlugin(), Listener {
         val y = player.y
         val z = player.z
         val worldName = player.world.name
-        val yawRad = Math.toRadians(player.yaw.toDouble())
-        val pitchRad = Math.toRadians(player.pitch.toDouble())
-        val cosPitch = kotlin.math.cos(pitchRad)
-        val dirX = -cosPitch * kotlin.math.sin(yawRad)
-        val dirY = -kotlin.math.sin(pitchRad)
-        val dirZ = cosPitch * kotlin.math.cos(yawRad)
-        val eyeY = y + player.eyeHeight
-        val prevPos = viewerPositions[uuid]
-        if (prevPos == null ||
-            prevPos.world != worldName ||
-            prevPos.x != x ||
-            prevPos.y != y ||
-            prevPos.z != z ||
-            prevPos.eyeY != eyeY ||
-            prevPos.dirX != dirX ||
-            prevPos.dirY != dirY ||
-            prevPos.dirZ != dirZ
-        ) {
-            viewerPositions[uuid] = HologramSurface.ViewerPosition(worldName, x, y, z, eyeY, dirX, dirY, dirZ)
+        if (engine.surface("hologram") != null) {
+            val yawRad = Math.toRadians(player.yaw.toDouble())
+            val pitchRad = Math.toRadians(player.pitch.toDouble())
+            val cosPitch = kotlin.math.cos(pitchRad)
+            val dirX = -cosPitch * kotlin.math.sin(yawRad)
+            val dirY = -kotlin.math.sin(pitchRad)
+            val dirZ = cosPitch * kotlin.math.cos(yawRad)
+            val eyeY = y + player.eyeHeight
+            val prevPos = viewerPositions[uuid]
+            if (prevPos == null ||
+                prevPos.world != worldName ||
+                prevPos.x != x ||
+                prevPos.y != y ||
+                prevPos.z != z ||
+                prevPos.eyeY != eyeY ||
+                prevPos.dirX != dirX ||
+                prevPos.dirY != dirY ||
+                prevPos.dirZ != dirZ
+            ) {
+                viewerPositions[uuid] = HologramSurface.ViewerPosition(worldName, x, y, z, eyeY, dirX, dirY, dirZ)
+            }
         }
         val entityId = player.entityId
         val sneaking = player.isSneaking
@@ -370,6 +389,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
         if (!isClick) return
         if (event.hand != null && event.hand != EquipmentSlot.HAND) return
         val holoSurface = engine.surface("hologram") as? HologramSurface ?: return
+        capturePlayerSnapshot(event.player)
         holoSurface.handlePlayerClick(event.player.uniqueId)
     }
 
@@ -458,6 +478,30 @@ class PlacardPlugin : JavaPlugin(), Listener {
                 logger.warning("Detected '$name' enabled on this server. Disable overlapping features to avoid packet conflicts.")
             }
         }
+    }
+
+    private fun computeTimerPeriod(): Long {
+        val surfaces = engine.registeredSurfaces()
+        if (surfaces.isEmpty()) return 1L
+        val intervals = engine.mainConfig.surfaceIntervalsTicks
+        var g = 0L
+        for (i in surfaces.indices) {
+            val interval = (intervals[surfaces[i].id] ?: 1).coerceAtLeast(1).toLong()
+            g = if (g == 0L) interval else gcd(g, interval)
+            if (g == 1L) return 1L
+        }
+        return g.coerceAtLeast(1L)
+    }
+
+    private fun gcd(a: Long, b: Long): Long {
+        var x = a
+        var y = b
+        while (y != 0L) {
+            val t = x % y
+            x = y
+            y = t
+        }
+        return x
     }
 
     private companion object {
