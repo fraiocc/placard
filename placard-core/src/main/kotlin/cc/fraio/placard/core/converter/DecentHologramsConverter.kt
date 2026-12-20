@@ -61,7 +61,7 @@ class DecentHologramsConverter : PluginConverter {
                 continue
             }
             if (pages.size > 1) {
-                warnings += "DecentHolograms '$holoId' has ${pages.size} pages; Placard does not support multi-page holograms (only page 1 imported)."
+                warnings += "DecentHolograms '$holoId' has ${pages.size} pages; only page 1 was converted to flat lines."
             }
 
             val firstPage = pages.first()

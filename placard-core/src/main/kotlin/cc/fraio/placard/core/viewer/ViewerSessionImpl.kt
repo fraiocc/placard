@@ -185,34 +185,37 @@ class ViewerRegistryImpl : ViewerRegistry {
     private val sessions = ConcurrentHashMap<UUID, ViewerSessionImpl>()
     private val version = AtomicLong(0L)
 
+    private val snapshotLock = Any()
+
     @Volatile
     private var snapshot: List<ViewerSessionImpl>? = emptyList()
 
     fun add(session: ViewerSessionImpl) {
-        sessions[session.uuid] = session
-        version.incrementAndGet()
-        snapshot = null
+        synchronized(snapshotLock) {
+            sessions[session.uuid] = session
+            version.incrementAndGet()
+            snapshot = null
+        }
     }
 
-    fun remove(uuid: UUID): ViewerSessionImpl? {
+    fun remove(uuid: UUID): ViewerSessionImpl? = synchronized(snapshotLock) {
         val removed = sessions.remove(uuid)
         if (removed != null) {
             version.incrementAndGet()
             snapshot = null
         }
-        return removed
+        removed
     }
 
     override fun get(uuid: UUID): ViewerSessionImpl? = sessions[uuid]
 
     override fun all(): Collection<ViewerSessionImpl> {
-        val current = snapshot
-        if (current != null) return current
-        val gen = version.get()
-        val rebuilt = sessions.values.toList()
-        if (version.get() == gen) {
+        snapshot?.let { return it }
+        synchronized(snapshotLock) {
+            snapshot?.let { return it }
+            val rebuilt = sessions.values.toList()
             snapshot = rebuilt
+            return rebuilt
         }
-        return rebuilt
     }
 }

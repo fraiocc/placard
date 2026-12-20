@@ -115,6 +115,7 @@ class PlaceholderRegistryImpl : PlaceholderRegistry {
         }
     }
 
+    @Synchronized
     private fun rebuildEntityProviders() {
         entityProviders = providers.entries
             .filter { it.value.affinity == ThreadAffinity.ENTITY && it.key in activeEntityKeys }

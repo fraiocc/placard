@@ -203,7 +203,7 @@ class ConditionRegistryImpl(
             val expectedNum = rawExpected.toDoubleOrNull()?.takeIf { it.isFinite() }
             return Condition { viewer ->
                 val actual = placeholders.resolve(viewer, rawKey)?.text ?: ""
-                compareValues(actual, rawExpected, op, expectedNum)
+                compareValues(actual, rawExpected, op, expectedNum, preParsed = true)
             }
         }
         val key = stripPercent(expr.trim())
@@ -213,14 +213,20 @@ class ConditionRegistryImpl(
         }
     }
 
-    private fun compareValues(actual: String, expected: String, op: String, preParsedExpected: Double? = null): Boolean {
+    private fun compareValues(
+        actual: String,
+        expected: String,
+        op: String,
+        preParsedExpected: Double? = null,
+        preParsed: Boolean = false,
+    ): Boolean {
         when (op) {
             "contains", "~=" -> return actual.contains(expected, ignoreCase = true)
             "startswith", "^=" -> return actual.startsWith(expected, ignoreCase = true)
             "endswith", "$=" -> return actual.endsWith(expected, ignoreCase = true)
         }
-        val actualNum = actual.toDoubleOrNull()
-        val expectedNum = preParsedExpected ?: expected.toDoubleOrNull()
+        val expectedNum = if (preParsed) preParsedExpected else expected.toDoubleOrNull()
+        val actualNum = if (expectedNum != null) actual.toDoubleOrNull() else null
         if (actualNum != null && expectedNum != null && actualNum.isFinite() && expectedNum.isFinite()) {
             return when (op) {
                 "==" -> actualNum == expectedNum

@@ -59,7 +59,7 @@ class TemplateEngine(
     private fun compileUncached(raw: String): Template {
         if (raw.isEmpty()) return StaticTemplate("", Component.empty())
         var normalized = if (legacyAmpersandSupport) LegacyToMiniMessage.convert(raw) else raw
-        normalized = PERCENT_PLACEHOLDER.replace(normalized) { "<ph:${it.groupValues[1]}>" }
+        normalized = replacePercentOutsideCond(normalized)
         val hasDynamic = DYNAMIC_HINT.containsMatchIn(normalized) ||
             (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(normalized))
         return if (!hasDynamic) {
@@ -69,6 +69,41 @@ class TemplateEngine(
             val memoPlan = buildMemoPlan(normalized, segments)
             DynamicTemplate(raw, segments, this, memoPlan)
         }
+    }
+
+    private fun replacePercentOutsideCond(input: String): String {
+        if (input.indexOf('%') < 0) return input
+        if (!input.contains("<cond:", ignoreCase = true)) {
+            return PERCENT_PLACEHOLDER.replace(input) { "<ph:${it.groupValues[1]}>" }
+        }
+        val sb = StringBuilder(input.length + 16)
+        var i = 0
+        var inCondHeader = false
+        while (i < input.length) {
+            if (!inCondHeader && input.regionMatches(i, "<cond:", 0, 6, ignoreCase = true)) {
+                inCondHeader = true
+                sb.append(input, i, i + 6)
+                i += 6
+                continue
+            }
+            if (inCondHeader && input[i] == '>') {
+                inCondHeader = false
+                sb.append('>')
+                i++
+                continue
+            }
+            if (!inCondHeader && input[i] == '%') {
+                val match = PERCENT_PLACEHOLDER.matchAt(input, i)
+                if (match != null) {
+                    sb.append("<ph:").append(match.groupValues[1]).append('>')
+                    i = match.range.last + 1
+                    continue
+                }
+            }
+            sb.append(input[i])
+            i++
+        }
+        return sb.toString()
     }
 
     fun clearCache() {
@@ -222,10 +257,10 @@ class TemplateEngine(
 
     private fun buildMemoPlan(normalized: String, segments: List<TemplateSegment>): MemoPlan? {
         if (segments.size != 1 || segments[0] !is TemplateSegment.Literal) return null
-        if (normalized.contains("<icon:") ||
-            normalized.contains("<scroll") ||
-            normalized.contains("<anim_gradient") ||
-            normalized.contains("<agradient")
+        if (normalized.contains("<icon:", ignoreCase = true) ||
+            normalized.contains("<scroll", ignoreCase = true) ||
+            normalized.contains("<anim_gradient", ignoreCase = true) ||
+            normalized.contains("<agradient", ignoreCase = true)
         ) {
             return null
         }
@@ -263,15 +298,16 @@ class TemplateEngine(
     }
 
     private fun isDynamicAnimFrame(frame: String): Boolean =
-        frame.contains("<ph") ||
+        frame.contains("<ph", ignoreCase = true) ||
             frame.contains('%') ||
-            frame.contains("<icon:") ||
-            frame.contains("<anim:") ||
+            frame.contains("<icon:", ignoreCase = true) ||
+            frame.contains("<anim:", ignoreCase = true) ||
             frame.contains("<scroll", ignoreCase = true) ||
             frame.contains("<anim_gradient", ignoreCase = true) ||
             frame.contains("<agradient", ignoreCase = true) ||
             frame.contains("<cond:", ignoreCase = true) ||
-            frame.contains("<fallback>", ignoreCase = true)
+            frame.contains("<fallback>", ignoreCase = true) ||
+            (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(frame))
 
     private fun resolveSubject(context: RenderContext): ViewerSession =
         context.targetUuid?.let(viewerLookup) ?: context.viewer
@@ -361,8 +397,8 @@ class TemplateEngine(
         const val MAX_MEMO_VIEWERS = 2048
         const val MAX_VALUE_CACHE = 512
         const val NULL_SENTINEL = "\u0000"
-        val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback|scroll|anim_gradient|agradient)(:|>)")
-        val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)")
+        val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback|scroll|anim_gradient|agradient)(:|>)", RegexOption.IGNORE_CASE)
+        val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)", RegexOption.IGNORE_CASE)
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val PH_TAG_REGEX = Regex("<ph(?:_raw)?:([^>]+)>")
         val ANIM_TAG_REGEX = Regex("<anim:([^>]+)>")

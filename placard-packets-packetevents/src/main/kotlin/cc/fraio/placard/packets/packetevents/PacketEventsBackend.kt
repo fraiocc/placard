@@ -14,6 +14,7 @@ import com.github.retrooper.packetevents.event.PacketListenerCommon
 import com.github.retrooper.packetevents.event.PacketListenerPriority
 import com.github.retrooper.packetevents.event.PacketReceiveEvent
 import com.github.retrooper.packetevents.event.PacketSendEvent
+import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
 import com.github.retrooper.packetevents.protocol.packettype.PacketType
 import com.github.retrooper.packetevents.protocol.player.ClientVersion
@@ -56,6 +57,7 @@ class PacketEventsBackend(
         runCatching { PacketEvents.getAPI() != null }.getOrDefault(false)
 
     fun installHooks() {
+        uninstallHooks()
         registeredHook = PacketEvents.getAPI().eventManager.registerListener(
             object : PacketListenerAbstract(PacketListenerPriority.MONITOR) {
                 override fun onPacketSend(event: PacketSendEvent) {
@@ -105,6 +107,13 @@ class PacketEventsBackend(
                                 }
                             }
                             PacketType.Play.Server.PLAYER_INFO_UPDATE -> {
+                                val buf = event.byteBuf
+                                if (ByteBufHelper.readableBytes(buf) > 0) {
+                                    val idx = ByteBufHelper.readerIndex(buf)
+                                    val actionMask = ByteBufHelper.readByte(buf).toInt()
+                                    ByteBufHelper.readerIndex(buf, idx)
+                                    if ((actionMask and 0x01) == 0) return
+                                }
                                 val packet = WrapperPlayServerPlayerInfoUpdate(event)
                                 if (WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER in packet.actions) {
                                     val targets = packet.entries.mapNotNull { it.profileId }

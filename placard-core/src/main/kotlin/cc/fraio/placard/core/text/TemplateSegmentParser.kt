@@ -152,7 +152,7 @@ internal class TemplateSegmentParser(
         var j = gtIndex + 1
         while (j < limit && input[j].isWhitespace()) j++
         val valStart = j
-        while (j < limit && !input[j].isWhitespace() && input[j] != '>' && input[j] != '<' && input[j] != ')') {
+        while (j < limit && !input[j].isWhitespace() && input[j] != '>' && input[j] != '<' && input[j] != ')' && input[j] != '&' && input[j] != '|') {
             j++
         }
         if (j == valStart || j >= limit) return false

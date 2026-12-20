@@ -73,15 +73,20 @@ object DisplayMetadata {
         rotYRadians: Float = 0f,
         viewRange: Float = 1.0f,
         interpolationDuration: Int = 0,
+        emitRotation: Boolean = false,
+        resetInterpolation: Boolean = false,
     ): List<MetadataEntry> {
         val entries = ArrayList<MetadataEntry>(9)
         if (interpolationDuration > 0) {
             entries += MetadataEntry.IntVal(8, 0)
             entries += MetadataEntry.IntVal(9, interpolationDuration)
+        } else if (resetInterpolation) {
+            entries += MetadataEntry.IntVal(8, 0)
+            entries += MetadataEntry.IntVal(9, 0)
         }
         entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
         entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
-        if (rotYRadians != 0f) {
+        if (emitRotation || rotYRadians != 0f) {
             val half = rotYRadians * 0.5f
             entries += MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
         }
@@ -104,15 +109,20 @@ object DisplayMetadata {
         rotYRadians: Float = 0f,
         viewRange: Float = 1.0f,
         interpolationDuration: Int = 0,
+        emitRotation: Boolean = false,
+        resetInterpolation: Boolean = false,
     ): List<MetadataEntry> {
         val entries = ArrayList<MetadataEntry>(8)
         if (interpolationDuration > 0) {
             entries += MetadataEntry.IntVal(8, 0)
             entries += MetadataEntry.IntVal(9, interpolationDuration)
+        } else if (resetInterpolation) {
+            entries += MetadataEntry.IntVal(8, 0)
+            entries += MetadataEntry.IntVal(9, 0)
         }
         entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
         entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)
-        if (rotYRadians != 0f) {
+        if (emitRotation || rotYRadians != 0f) {
             val half = rotYRadians * 0.5f
             entries += MetadataEntry.QuaternionVal(13, 0f, kotlin.math.sin(half), 0f, kotlin.math.cos(half))
         }

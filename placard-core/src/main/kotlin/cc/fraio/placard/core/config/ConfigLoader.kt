@@ -526,7 +526,7 @@ class ConfigLoader(
     }
 
     fun deleteProfile(id: String): Boolean {
-        if (!SAFE_PROFILE_ID.matches(id)) return false
+        if (!isValidProfileId(id)) return false
         val profilesDir = dataDir.resolve("profiles").toAbsolutePath().normalize()
         var deleted = false
 

@@ -299,7 +299,7 @@ class PluginConvertersTest {
         val result = DecentHologramsConverter().convert(dhDir, targetDir)
         assertTrue(result.errors.isEmpty())
         assertEquals(listOf("spawn"), result.importedHolograms)
-        assertTrue(result.warnings.any { it.contains("multi-page", ignoreCase = true) })
+        assertTrue(result.warnings.any { it.contains("only page 1", ignoreCase = true) })
         assertTrue(result.warnings.any { it.contains("#ICON:", ignoreCase = true) })
 
         val loadedHolos = loadHolograms(targetDir)

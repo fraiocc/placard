@@ -151,7 +151,7 @@ object ConfigMigrator {
             use-new-config-system: true
 
             general:
-              language: $lang
+              language: "${escapeYaml(lang)}"
               debug: $debug
               update-checker: $updateChecker
 
@@ -159,9 +159,9 @@ object ConfigMigrator {
               legacy-ampersand: $legacyAmp
               head-loading-fallback: "${escapeYaml(headFallback)}"
               colors:
-                primary: "$primary"
-                secondary: "$secondary"
-                error: "$error"
+                primary: "${escapeYaml(primary)}"
+                secondary: "${escapeYaml(secondary)}"
+                error: "${escapeYaml(error)}"
 
             modules:
             __DISABLED__
@@ -292,15 +292,6 @@ object ConfigMigrator {
             }.onFailure { err ->
                 logger.log(Level.WARNING, "Failed to migrate legacy profile ${file.fileName}", err)
             }
-        }
-    }
-
-    private fun moveWithFallback(source: Path, target: Path) {
-        try {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: Exception) {
-            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
-            Files.delete(source)
         }
     }
 

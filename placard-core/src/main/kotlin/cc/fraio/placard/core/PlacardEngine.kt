@@ -281,10 +281,17 @@ class PlacardEngine(
             .thenAccept { settings ->
                 scheduler.runPlayer(uuid) {
                     if (viewers.get(uuid) !== session) return@runPlayer
-                    session.profileOverride = settings.profileOverride
-                    session.persistedProfileOverride = settings.profileOverride
+                    if (session.profileOverride == null) {
+                        session.profileOverride = settings.profileOverride
+                    }
+                    if (session.persistedProfileOverride == null) {
+                        session.persistedProfileOverride = settings.profileOverride
+                    }
+                    val currentDisabled = session.disabledSurfacesSnapshot()
                     for (surfaceId in settings.disabledSurfaces) {
-                        session.setSurfaceEnabled(surfaceId, false, persist = true)
+                        if (surfaceId !in currentDisabled) {
+                            session.setSurfaceEnabled(surfaceId, false, persist = true)
+                        }
                     }
                     session.settingsLoaded = true
                     reevaluateProfile(session)

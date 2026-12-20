@@ -129,15 +129,15 @@ internal class TemplateTagResolver(
         return Modifying { current, depth ->
             if (depth != 0) return@Modifying Component.empty()
             val glyphs = collectStyledCodePoints(current)
-            if (glyphs.size <= width) return@Modifying current
             val baseStyle = current.style()
+            val windowSize = if (glyphs.size <= width) glyphs.size else width
             val len = glyphs.size + gap
-            val start = Math.floorMod(step, len.toLong()).toInt()
+            val start = if (glyphs.size <= width) 0 else Math.floorMod(step, len.toLong()).toInt()
             val builder = Component.text()
             var runStyle: net.kyori.adventure.text.format.Style? = null
-            val runBuf = StringBuilder(width)
-            for (i in 0 until width) {
-                val pos = (start + i) % len
+            val runBuf = StringBuilder(windowSize)
+            for (i in 0 until windowSize) {
+                val pos = if (glyphs.size <= width) i else (start + i) % len
                 val cp = if (pos < glyphs.size) glyphs[pos].codePoint else ' '.code
                 val st = if (pos < glyphs.size) glyphs[pos].style else baseStyle
                 if (runStyle != null && runStyle != st && runBuf.isNotEmpty()) {

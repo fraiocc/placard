@@ -73,7 +73,14 @@ internal class PacketEventsEntityPackets(
 
     override fun updateMetadata(viewer: UUID, entityId: Int, metadata: List<MetadataEntry>) {
         if (metadata.isEmpty()) return
-        val clientVersion = clientVersionLookup(viewer)
+        var needsVersion = false
+        for (i in metadata.indices) {
+            if (metadata[i] is MetadataEntry.BlockStateVal) {
+                needsVersion = true
+                break
+            }
+        }
+        val clientVersion = if (needsVersion) clientVersionLookup(viewer) else null
         val data = if (metadata.size == 1) {
             Collections.singletonList(toEntityData(metadata[0], clientVersion))
         } else {
