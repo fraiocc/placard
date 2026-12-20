@@ -2,6 +2,39 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.7.1]
+
+### Fixed
+- **Core & Text**: Preserved nested styled children in `<scroll>` when text fits within width, handled unspaced `&&`/`||` after `>` in `TemplateSegmentParser`, avoided corrupting `%key%` inside `<cond:...>` headers, made dynamic animation detection case-insensitive, fixed `ViewerRegistryImpl` snapshot races and `PlaceholderRegistryImpl` synchronization, guarded async join settings loading against early overrides, escaped YAML fields in `ConfigMigrator`, and enforced `isValidProfileId` on profile deletion.
+- **PacketEvents**: Uninstalled existing hooks before re-installing to prevent duplicate listeners, and restricted `clientVersionLookup` to `BlockStateVal` metadata entries.
+- **Holograms**: Reset `lastPos`/`lastRegistryVersion` when disabled or empty, destroyed active popups on world change, removed dead `lastHoverRegistryVersion`, always emitted rotation quaternions for spinning attachments, reset interpolation indices on in-place attachment style updates, and called `renderer.clearCaches()` in `cleanupAll()`.
+- **Surfaces & Caches**: Routed `NametagSurface.onEntitySpawn` through the player thread to prevent destroy+spawn races, hid vanilla tags in `DISPLAY` mode while invisible/spectating/sneaking, incremented `generation` in `markStale()` across `BelownameBatchCache`, `TabObjectiveBatchCache`, and `TablistBatchCache`, marked `layoutState`/`active` `@Volatile`, preserved non-viewer hidden player IDs in `TabLayoutRenderer`, checked value equality for dynamic bossbar fields, and cleared per-viewer config caches on reload.
+- **Paper & Velocity**: Rescheduled per-player timers when `surfaceIntervalsTicks` changes on reload, captured player snapshots before `handlePlayerClick`, cleared `viewerPositions` on disable, fixed `hologram.already-exists` → `hologram.exists`, skipped redundant writes in `updateHologram` when unchanged, capped `addpage` at 32 pages, checked `popupHandler` availability before confirming `/placard popup`, synchronized `saveMaintenanceFlag()` and `VelocityBridge` broadcasts, and stopped silently toggling maintenance on unknown arguments.
+
+### Performance
+- Cached `parseLines` results by reference, computed hologram look vectors only when enabled, used GCD timer periods per player, prefiltered `PLAYER_INFO_UPDATE` packets by `ADD_PLAYER` bit before decoding, added a stationary-viewer fast-path and page-line substitution cache in `HologramSurface`, skipped redundant numeric parsing in `ConditionRegistryImpl`, and cached `legacyCtx` in Paper & Velocity MOTD renderers.
+- Updated `docs/images/benchmark.svg` and `README.md` with `v1.7.1` results: **`1.29 ms`** wall tick (`2.6%` budget) / **`5.37 ms`** total CPU at 500 viewers (20 Hz), **`5.26 ms`** wall tick (`10.5%` budget) / **`32.4 MB`** heap at 5,000 viewers (20 Hz), and live Folia `26.3` 500-bot comparison vs TAB.
+
+## [1.7.0]
+
+### Added
+- **Per-viewer paged holograms**: Added `HologramPage`, `pages:`, `[next_page]` / `[prev_page]` / `[page]` actions, `<ph:holo_page>` / `<ph:holo_pages>` placeholders, and `addpage` / `removepage` hologram edit commands.
+- **Packet-based floating popups**: Added `PopupSpec`, `Placard.spawnPopup`, `/placard popup`, and `[popup]` hologram click action with localized `en.yml` / `tr.yml` messages (`config-version: 7`).
+- Rewrote `README.md` to be concise and consistent across all surfaces and APIs.
+
+## [1.6.1]
+
+### Fixed
+- Wired hologram look-vector raycasting, centered spinning block displays, updated 3D attachments in place on style changes, fixed `viewRange` resets, hardened `<cond>` / `<scroll>` / `<anim_gradient>` and `ConfigMigrator`, added `TablistModule.disable()` `cleanupAll()`, fixed `NametagSurface` respawn/TEAM sneak handling, used local Folia tick counters and `Locale.ROOT` TPS formatting, and added Velocity `HttpClient.close()` + hex support.
+
+## [1.6.0]
+
+### Added
+- **Unified 3D hologram displays**: Inline `[item:...]` and `[block:...]` attachments inside text holograms with configurable `scale=` and `spin=`.
+- **Built-in animation tags**: Zero-config `<scroll>` and `<anim_gradient>` tags alongside `animations.yml`.
+- **Admin commands**: Added `/placard hologram clone`, clickable `[TP]` actions, and `/placard profile list`.
+- Integrated Comet CI release workflow (`placard-velocity` + Paper jars).
+
 ## [1.5.1]
 
 ### Fixed

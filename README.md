@@ -50,13 +50,14 @@ Measured at 20 Hz (`interval = 1`) with all 6 in-game surfaces and hover hologra
   <img src="docs/images/benchmark.svg" alt="Placard Folia Benchmark" width="880">
 </p>
 
-- **500 viewers (8 Folia region threads):** `1.48 ms` wall tick (`3.0%` budget), `6.67 ms` total CPU (`73.3×` faster than `v0.5.2`).
-- **5,000 viewers (16 region threads):** `7.39 ms` wall tick, `41.6 MB` heap (`8.5 KB/player`), `0` errors.
+- **500 live bots (Folia `26.3`, equal `200 ms` refresh vs TAB):** `-16.3%` packets/sec (`96.3k` vs `115.1k`), `-43.4 s` join CPU, `-31.5 MB` RAM, steady CPU `2.42` vs `2.40` cores.
+- **500 viewers (8 Folia region threads, 20 Hz):** `1.29 ms` wall tick (`2.6%` budget), `5.37 ms` total CPU (including hover raycasting).
+- **5,000 viewers (16 region threads, 20 Hz):** `5.26 ms` wall tick (`10.5%` budget), `32.4 MB` heap (`6.6 KB/player`), `0` errors.
 
 ## Quick Start
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (`2.14.0+` on `1.21.11`–`26.3`). LuckPerms, PlaceholderAPI, and MiniPlaceholders `3.x` are optional.
-2. Drop `placard-1.7.0.jar` into `plugins/` and start the server.
+2. Drop `placard-1.7.1.jar` into `plugins/` and start the server.
 3. Edit `plugins/Placard/profiles/default/` (or create a profile with `/placard profile create <name>`).
 4. Run `/placard reload`.
 
@@ -72,7 +73,7 @@ lines:
 
 ## Velocity Companion (Optional)
 
-Drop `placard-velocity-1.7.0.jar` (`53 KB`, no extra dependencies) into Velocity `3.4+` / `4.x` `plugins/` to add proxy-level MOTD (`/vplacard`) and the spoof-safe `placard:bridge` channel. Backend servers automatically gain `<ph:network_online>`, `<ph:network_max>`, `<ph:server>`, `<ph:server_online:<name>>`, and the `server:` condition without central config lock-in.
+Drop `placard-velocity-1.7.1.jar` (`53 KB`, no extra dependencies) into Velocity `3.4+` / `4.x` `plugins/` to add proxy-level MOTD (`/vplacard`) and the spoof-safe `placard:bridge` channel. Backend servers automatically gain `<ph:network_online>`, `<ph:network_max>`, `<ph:server>`, `<ph:server_online:<name>>`, and the `server:` condition without central config lock-in.
 
 ## Developer API
 
@@ -82,7 +83,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.fraiocc.placard:placard-api:v1.7.0")
+    compileOnly("com.github.fraiocc.placard:placard-api:v1.7.1")
 }
 ```
 
@@ -114,7 +115,7 @@ Custom surfaces can also be registered via `ServiceLoader` (`META-INF/services/c
 ./gradlew clean test build
 ```
 
-Output jars: `placard-paper/build/libs/placard-1.7.0.jar` and `placard-velocity/build/libs/placard-velocity-1.7.0.jar`.
+Output jars: `placard-paper/build/libs/placard-1.7.1.jar` and `placard-velocity/build/libs/placard-velocity-1.7.1.jar`.
 
 ## Contributing & License
 
