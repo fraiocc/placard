@@ -12,7 +12,6 @@ import cc.fraio.placard.core.packet.BossBarOverlay
 import cc.fraio.placard.core.packet.BossBarSpec
 import cc.fraio.placard.core.text.plainText
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextComponent
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -84,24 +83,59 @@ class BossbarSurface(
                 }
             var ctx: RenderContext? = null
             val tick = engine.currentTick()
+            val visibleBars = state.visibleBuffer
+            visibleBars.clear()
             val useMask = compiledBars.size <= 32
             var visibleMask = 0
-            var visibleCount = 0
             var visibleSet: HashSet<String>? = null
             var activeBars = state.activeBars
 
             for (i in compiledBars.indices) {
                 val compiled = compiledBars[i]
-                val bar = compiled.bar
-                if (!bar.condition.evaluate(viewer)) continue
-                visibleCount++
+                if (!compiled.bar.condition.evaluate(viewer)) continue
+                visibleBars.add(compiled)
                 if (useMask) {
                     visibleMask = visibleMask or (1 shl i)
                 } else {
                     if (visibleSet == null) visibleSet = HashSet(compiledBars.size)
-                    visibleSet.add(bar.id)
+                    visibleSet.add(compiled.bar.id)
                 }
+            }
 
+            if (activeBars != null && activeBars.isNotEmpty()) {
+                var visIdx = 0
+                var orderMismatch = false
+                val iterator = activeBars.entries.iterator()
+                while (iterator.hasNext()) {
+                    val (barId, active) = iterator.next()
+                    val stillVisible = if (useMask) {
+                        var found = false
+                        for (i in compiledBars.indices) {
+                            if ((visibleMask and (1 shl i)) != 0 && compiledBars[i].bar.id == barId) {
+                                found = true
+                                break
+                            }
+                        }
+                        found
+                    } else {
+                        visibleSet?.contains(barId) == true
+                    }
+                    if (!stillVisible) {
+                        engine.packetBackend.bossbars.remove(viewer.uuid, active.uuid)
+                        iterator.remove()
+                    } else if (orderMismatch || visIdx >= visibleBars.size || barId != visibleBars[visIdx].bar.id) {
+                        // Minecraft renders bossbars strictly in ADD arrival order; re-add trailing bars on mismatch.
+                        orderMismatch = true
+                        engine.packetBackend.bossbars.remove(viewer.uuid, active.uuid)
+                        iterator.remove()
+                    } else {
+                        visIdx++
+                    }
+                }
+            }
+
+            for (compiled in visibleBars) {
+                val bar = compiled.bar
                 val existing = activeBars?.get(bar.id)
                 if (existing != null &&
                     existing.lastCompiledBar === compiled &&
@@ -116,6 +150,7 @@ class BossbarSurface(
                 val renderCtx = ctx ?: RenderContext(viewer, tick).also { ctx = it }
                 val title = compiled.titleTemplate.render(renderCtx)
 
+                var usesPercentScale = existing?.usesPercentScale ?: false
                 val progressComp = compiled.progressTemplate?.render(renderCtx)
                 val progress = compiled.staticProgress
                     ?: if (existing != null && progressComp != null &&
@@ -123,7 +158,10 @@ class BossbarSurface(
                     ) {
                         existing.lastProgress
                     } else if (progressComp != null) {
-                        parseProgress(fastPlainText(progressComp).trim())
+                        val rawProgress = progressComp.plainText().trim()
+                        val parsed = parseProgress(rawProgress, usesPercentScale)
+                        if (parsed.usesPercentScale) usesPercentScale = true
+                        parsed.value
                     } else {
                         1f
                     }
@@ -135,7 +173,7 @@ class BossbarSurface(
                     ) {
                         existing.lastColor
                     } else if (colorComp != null) {
-                        COLOR_MAP[fastPlainText(colorComp).trim().uppercase()] ?: BossBarColor.PURPLE
+                        COLOR_MAP[colorComp.plainText().trim().uppercase()] ?: BossBarColor.PURPLE
                     } else {
                         BossBarColor.PURPLE
                     }
@@ -147,7 +185,7 @@ class BossbarSurface(
                     ) {
                         existing.lastOverlay
                     } else if (overlayComp != null) {
-                        OVERLAY_MAP[fastPlainText(overlayComp).trim().uppercase()] ?: BossBarOverlay.PROGRESS
+                        OVERLAY_MAP[overlayComp.plainText().trim().uppercase()] ?: BossBarOverlay.PROGRESS
                     } else {
                         BossBarOverlay.PROGRESS
                     }
@@ -171,17 +209,32 @@ class BossbarSurface(
                         activeBars = LinkedHashMap(4)
                         state.activeBars = activeBars
                     }
-                    activeBars[bar.id] = ActiveBarState(uuid, title, progress, color, overlay, flags, progressComp, colorComp, overlayComp, compiled)
+                    activeBars[bar.id] = ActiveBarState(
+                        uuid = uuid,
+                        lastTitle = title,
+                        lastProgress = progress,
+                        lastColor = color,
+                        lastOverlay = overlay,
+                        lastFlags = flags,
+                        usesPercentScale = usesPercentScale,
+                        lastProgressComp = progressComp,
+                        lastColorComp = colorComp,
+                        lastOverlayComp = overlayComp,
+                        lastCompiledBar = compiled,
+                    )
                 } else {
                     existing.lastCompiledBar = compiled
                     existing.lastProgressComp = progressComp
                     existing.lastColorComp = colorComp
                     existing.lastOverlayComp = overlayComp
+                    existing.usesPercentScale = usesPercentScale
                     if (existing.lastTitle !== title && existing.lastTitle != title) {
                         existing.lastTitle = title
                         engine.packetBackend.bossbars.updateTitle(viewer.uuid, existing.uuid, title)
                     }
-                    if (abs(existing.lastProgress - progress) > PROGRESS_EPSILON) {
+                    val progressChanged = abs(existing.lastProgress - progress) > PROGRESS_EPSILON ||
+                        ((progress == 0f || progress == 1f) && existing.lastProgress != progress)
+                    if (progressChanged) {
                         existing.lastProgress = progress
                         engine.packetBackend.bossbars.updateProgress(viewer.uuid, existing.uuid, progress)
                     }
@@ -196,29 +249,7 @@ class BossbarSurface(
                     }
                 }
             }
-
-            if (activeBars != null && activeBars.size > visibleCount) {
-                val iterator = activeBars.entries.iterator()
-                while (iterator.hasNext()) {
-                    val (barId, active) = iterator.next()
-                    val stillVisible = if (useMask) {
-                        var found = false
-                        for (i in compiledBars.indices) {
-                            if ((visibleMask and (1 shl i)) != 0 && compiledBars[i].bar.id == barId) {
-                                found = true
-                                break
-                            }
-                        }
-                        found
-                    } else {
-                        visibleSet?.contains(barId) == true
-                    }
-                    if (!stillVisible) {
-                        engine.packetBackend.bossbars.remove(viewer.uuid, active.uuid)
-                        iterator.remove()
-                    }
-                }
-            }
+            visibleBars.clear()
         }
     }
 
@@ -228,13 +259,6 @@ class BossbarSurface(
         val created = Array(config.bars.size) { compileBar(config.bars[it]) }
         return compiledConfigs.putIfAbsent(config, created) ?: created
     }
-
-    private fun fastPlainText(component: Component): String =
-        if (component is TextComponent && component.children().isEmpty()) {
-            component.content()
-        } else {
-            component.plainText()
-        }
 
     private fun removeAll(viewer: UUID, state: BossbarState) {
         val activeBars = state.activeBars ?: return
@@ -248,7 +272,7 @@ class BossbarSurface(
     private fun compileBar(bar: BossbarDefinition): CompiledBar {
         val titleTemplate = engine.templates.compile(bar.text)
         val trimmedProgress = bar.progress.trim()
-        val staticProgress = if (!isDynamicRaw(trimmedProgress)) parseProgress(trimmedProgress) else null
+        val staticProgress = if (!isDynamicRaw(trimmedProgress)) parseProgress(trimmedProgress, false).value else null
         val progressTemplate = if (staticProgress == null) engine.templates.compile(trimmedProgress) else null
 
         val trimmedColor = bar.color.trim()
@@ -274,12 +298,31 @@ class BossbarSurface(
     private fun isDynamicRaw(trimmed: String): Boolean =
         trimmed.contains('<') || trimmed.contains('%') || trimmed.contains('&') || trimmed.contains('§')
 
-    private fun parseProgress(raw: String): Float {
-        val parsed = raw.replace(',', '.').toFloatOrNull()
-        if (parsed == null || !parsed.isFinite()) return 1f
-        val normalized = if (parsed > 1f) parsed / 100f else parsed
-        return normalized.coerceIn(0f, 1f)
+    private fun parseProgress(raw: String, percentScaleHint: Boolean): ParsedProgress {
+        val trimmed = raw.trim()
+        val hasPercentSuffix = trimmed.endsWith('%')
+        val numericText = (if (hasPercentSuffix) trimmed.dropLast(1).trim() else trimmed).replace(',', '.')
+        val parsed = numericText.toFloatOrNull()
+        if (parsed == null || !parsed.isFinite()) return ParsedProgress(1f, percentScaleHint)
+        val usePercentScale = hasPercentScale(hasPercentSuffix, parsed, numericText, percentScaleHint)
+        val normalized = if (usePercentScale) parsed / 100f else parsed
+        val nextHint = percentScaleHint || hasPercentSuffix || parsed > 1f
+        return ParsedProgress(normalized.coerceIn(0f, 1f), nextHint)
     }
+
+    private fun hasPercentScale(
+        hasPercentSuffix: Boolean,
+        parsed: Float,
+        numericText: String,
+        percentScaleHint: Boolean,
+    ): Boolean = when {
+        hasPercentSuffix -> true
+        parsed > 1f -> true
+        percentScaleHint && !numericText.contains('.') -> true
+        else -> false
+    }
+
+    private class ParsedProgress(val value: Float, val usesPercentScale: Boolean)
 
     private class CompiledBar(
         val bar: BossbarDefinition,
@@ -296,6 +339,7 @@ class BossbarSurface(
         var lastConfig: BossbarConfig? = null
         var lastCompiled: Array<CompiledBar>? = null
         var activeBars: LinkedHashMap<String, ActiveBarState>? = null
+        val visibleBuffer: ArrayList<CompiledBar> = ArrayList(4)
     }
 
     private class ActiveBarState(
@@ -305,6 +349,7 @@ class BossbarSurface(
         var lastColor: BossBarColor,
         var lastOverlay: BossBarOverlay,
         var lastFlags: Set<BossBarFlag>,
+        var usesPercentScale: Boolean = false,
         var lastProgressComp: Component? = null,
         var lastColorComp: Component? = null,
         var lastOverlayComp: Component? = null,

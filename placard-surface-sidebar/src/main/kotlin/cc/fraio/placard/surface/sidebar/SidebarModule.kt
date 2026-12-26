@@ -26,9 +26,9 @@ class SidebarModule : PlacardModule {
         val currentEngine = engine
         val currentSurface = surface
         if (currentEngine != null && currentSurface != null) {
-            currentSurface.cleanupAll()
             currentEngine.packetBackend.unregisterListener(currentSurface)
             currentEngine.unregisterSurface(id)
+            currentSurface.cleanupAll()
         }
         surface = null
         engine = null

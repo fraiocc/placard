@@ -22,8 +22,12 @@ class BossbarModule : PlacardModule {
     }
 
     override fun disable() {
-        surface?.cleanupAll()
-        engine?.unregisterSurface(id)
+        val currentEngine = engine
+        val currentSurface = surface
+        if (currentEngine != null && currentSurface != null) {
+            currentEngine.unregisterSurface(id)
+            currentSurface.cleanupAll()
+        }
         surface = null
         engine = null
     }

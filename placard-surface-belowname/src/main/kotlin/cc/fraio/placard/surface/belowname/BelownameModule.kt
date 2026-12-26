@@ -25,13 +25,14 @@ class BelownameModule : PlacardModule {
     override fun disable() {
         val currentEngine = engine
         val currentSurface = surface
-        if (currentEngine != null && currentSurface != null) {
-            currentSurface.cleanupAll()
-            currentEngine.packetBackend.unregisterListener(currentSurface)
-            currentEngine.unregisterSurface(id)
-        }
         surface = null
         engine = null
+        if (currentEngine != null && currentSurface != null) {
+            currentEngine.packetBackend.unregisterListener(currentSurface)
+            currentEngine.unregisterSurface(id)
+            currentEngine.unregisterSurfaceConfigParser(id)
+            currentSurface.cleanupAll()
+        }
     }
 
     override fun reload() {

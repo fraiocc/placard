@@ -14,6 +14,7 @@ import cc.fraio.placard.core.packet.ScoreSpec
 import net.kyori.adventure.text.Component
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SidebarSurface(
     private val engine: PlacardEngine,
@@ -41,11 +42,7 @@ class SidebarSurface(
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
-        states[viewer.uuid]?.let { state ->
-            synchronized(state) {
-                state.needsDisplayResync = true
-            }
-        }
+        states[viewer.uuid]?.needsDisplayResync?.set(true)
         viewer.markDirty(id)
     }
 
@@ -78,16 +75,9 @@ class SidebarSurface(
 
     override fun onExternalScoreboardConflict(viewer: UUID, pluginHint: String?) {
         if (pluginHint == OBJECTIVE_NAME) return
-        var resync = false
-        states[viewer]?.let { state ->
-            synchronized(state) {
-                if (state.created) {
-                    state.needsDisplayResync = true
-                    resync = true
-                }
-            }
-        }
-        if (resync) {
+        val state = states[viewer] ?: return
+        if (state.created) {
+            state.needsDisplayResync.set(true)
             engine.viewers.get(viewer)?.markDirty(id)
         }
     }
@@ -124,7 +114,7 @@ class SidebarSurface(
             if (sameBoard &&
                 compiled.allStatic &&
                 state.created &&
-                !state.needsDisplayResync &&
+                !state.needsDisplayResync.get() &&
                 state.lastLineCount == lineCount
             ) {
                 return
@@ -139,7 +129,7 @@ class SidebarSurface(
                 compiled.staticNumberFormat ?: if (fixedTemplate != null) {
                     val renderedFixed = fixedTemplate.render(ctx)
                     val prevFixed = state.lastNumberFormat as? ScoreNumberFormat.Fixed
-                    if (prevFixed != null && prevFixed.text === renderedFixed) {
+                    if (prevFixed != null && (prevFixed.text === renderedFixed || prevFixed.text == renderedFixed)) {
                         prevFixed
                     } else {
                         ScoreNumberFormat.Fixed(renderedFixed)
@@ -150,13 +140,13 @@ class SidebarSurface(
             }
 
             if (!state.created) {
+                state.needsDisplayResync.set(false)
                 engine.packetBackend.scoreboard.sendObjective(
                     viewer.uuid,
                     ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.CREATE, renderedTitle, numberFormat),
                 )
                 engine.packetBackend.scoreboard.displayObjective(viewer.uuid, OBJECTIVE_NAME, SIDEBAR_SLOT)
                 state.created = true
-                state.needsDisplayResync = false
                 state.lastTitle = renderedTitle
                 state.lastNumberFormat = numberFormat
             } else {
@@ -170,20 +160,16 @@ class SidebarSurface(
                         ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.UPDATE, renderedTitle, numberFormat),
                     )
                 }
-                if (state.needsDisplayResync) {
-                    state.needsDisplayResync = false
+                if (state.needsDisplayResync.compareAndSet(true, false)) {
                     engine.packetBackend.scoreboard.displayObjective(viewer.uuid, OBJECTIVE_NAME, SIDEBAR_SLOT)
                 }
             }
-
-            val formatChanged = state.lastLineFormat !== numberFormat && state.lastLineFormat != numberFormat
-            state.lastLineFormat = numberFormat
 
             val lastLines = state.lastLines
             for (i in 0 until lineCount) {
                 val lineComp = compiledLines[i].render(ctx)
                 val prev = if (i < state.lastLineCount) lastLines[i] else null
-                if (formatChanged || (prev !== lineComp && prev != lineComp)) {
+                if (prev !== lineComp && prev != lineComp) {
                     lastLines[i] = lineComp
                     engine.packetBackend.scoreboard.sendScore(
                         viewer.uuid,
@@ -192,7 +178,7 @@ class SidebarSurface(
                             entry = LINE_ENTRIES[i],
                             score = MAX_LINES - i,
                             displayName = lineComp,
-                            numberFormat = numberFormat,
+                            numberFormat = ScoreNumberFormat.Default,
                         ),
                     )
                 }
@@ -210,10 +196,9 @@ class SidebarSurface(
     private fun removeIfCreated(viewer: ViewerSession, state: SidebarState) {
         if (!state.created) return
         state.created = false
-        state.needsDisplayResync = false
+        state.needsDisplayResync.set(false)
         state.lastTitle = null
         state.lastNumberFormat = null
-        state.lastLineFormat = null
         state.lastLines.fill(null, 0, state.lastLineCount)
         state.lastLineCount = 0
         engine.packetBackend.scoreboard.sendObjective(
@@ -263,13 +248,12 @@ class SidebarSurface(
     )
 
     private class SidebarState(
-        var created: Boolean = false,
-        var needsDisplayResync: Boolean = false,
+        @Volatile var created: Boolean = false,
+        val needsDisplayResync: AtomicBoolean = AtomicBoolean(false),
         var lastBoard: SidebarBoard? = null,
         var lastCompiled: CompiledBoard? = null,
         var lastTitle: Component? = null,
         var lastNumberFormat: ScoreNumberFormat? = null,
-        var lastLineFormat: ScoreNumberFormat? = null,
         val lastLines: Array<Component?> = arrayOfNulls(MAX_LINES),
         var lastLineCount: Int = 0,
     )

@@ -6,11 +6,11 @@ import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
-import cc.fraio.placard.core.packet.ObjectiveAction
-import cc.fraio.placard.core.packet.ObjectiveSpec
 import cc.fraio.placard.core.packet.PacketListener
 import cc.fraio.placard.core.packet.ScoreNumberFormat
-import cc.fraio.placard.core.packet.ScoreSpec
+import cc.fraio.placard.core.scoreboard.ScoreNumberFormatParser
+import cc.fraio.placard.core.scoreboard.ScoreObjectiveBatchCache
+import cc.fraio.placard.core.scoreboard.ScoreboardObjectiveRenderer
 import net.kyori.adventure.text.Component
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -21,7 +21,8 @@ class BelownameSurface(
     override val id: String = "belowname"
 
     private val states = ConcurrentHashMap<UUID, BelownameState>()
-    private val batchCache = BelownameBatchCache(engine)
+    private val batchCache = ScoreObjectiveBatchCache(engine, id)
+    private val renderer = ScoreboardObjectiveRenderer(engine.packetBackend.scoreboard, OBJECTIVE_NAME, BELOW_NAME_SLOT)
 
     override fun onViewerJoin(viewer: ViewerSession) {
         states.computeIfAbsent(viewer.uuid) { BelownameState() }
@@ -33,7 +34,7 @@ class BelownameSurface(
         batchCache.markStale()
         if (state != null) {
             synchronized(state) {
-                removeIfCreated(viewer, state)
+                renderer.removeIfCreated(viewer.uuid, state.objective)
             }
         }
     }
@@ -41,28 +42,21 @@ class BelownameSurface(
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
         states[viewer.uuid]?.let { state ->
             synchronized(state) {
-                state.needsDisplayResync = true
+                state.objective.requestDisplayResync()
                 state.lastConfig = null
-                state.lastTitle = null
+                state.objective.lastTitle = null
             }
         }
         viewer.markDirty(id)
     }
 
     override fun onExternalBelowNameConflict(viewer: UUID, pluginHint: String?) {
-        if (pluginHint == OBJECTIVE_NAME) return
-        var resync = false
-        states[viewer]?.let { state ->
-            synchronized(state) {
-                if (state.created) {
-                    state.needsDisplayResync = true
-                    resync = true
-                }
-            }
-        }
-        if (resync) {
-            engine.viewers.get(viewer)?.markDirty(id)
-        }
+        renderer.onExternalConflict(
+            state = states[viewer]?.objective,
+            pluginHint = pluginHint,
+            viewer = engine.viewers.get(viewer),
+            surfaceId = id,
+        )
     }
 
     fun clearCaches() {
@@ -75,18 +69,13 @@ class BelownameSurface(
     }
 
     fun cleanupAll() {
-        for ((uuid, state) in states) {
-            val viewer = engine.viewers.get(uuid)
+        val snapshot = ArrayList(states.entries)
+        states.clear()
+        for ((uuid, state) in snapshot) {
             synchronized(state) {
-                if (viewer != null) {
-                    removeIfCreated(viewer, state)
-                } else {
-                    state.created = false
-                    state.lastBatch = null
-                }
+                renderer.removeIfCreated(uuid, state.objective)
             }
         }
-        states.clear()
         batchCache.invalidate()
     }
 
@@ -97,163 +86,67 @@ class BelownameSurface(
         }
         synchronized(state) {
             if (!viewer.isSurfaceEnabled(id)) {
-                removeIfCreated(viewer, state)
+                renderer.removeIfCreated(viewer.uuid, state.objective)
                 return
             }
 
             val config = viewer.activeProfile?.surfaceConfig(id) as? BelownameConfig
             if (config == null || !config.condition.evaluate(viewer)) {
-                removeIfCreated(viewer, state)
+                renderer.removeIfCreated(viewer.uuid, state.objective)
                 return
             }
 
             if (state.lastConfig !== config) {
                 state.lastConfig = config
-                state.lastTitle = null
+                state.objective.lastTitle = null
                 state.compiledText = engine.templates.compile(config.text)
                 state.compiledNumber = engine.templates.compile(config.number)
-                val trimmedFormat = config.numberFormat.trim()
-                if (trimmedFormat.startsWith("fixed:", ignoreCase = true)) {
-                    state.staticNumberFormat = null
-                    state.fixedFormatTemplate = engine.templates.compile(trimmedFormat.substringAfter(':'))
-                } else {
-                    state.fixedFormatTemplate = null
-                    state.staticNumberFormat = when {
-                        trimmedFormat.equals("blank", ignoreCase = true) -> ScoreNumberFormat.Blank
-                        else -> ScoreNumberFormat.Default
-                    }
-                }
+                val parsedFormat = ScoreNumberFormatParser.parse(config.numberFormat, engine.templates)
+                state.staticNumberFormat = parsedFormat.staticFormat
+                state.fixedFormatTemplate = parsedFormat.fixedTemplate
             }
 
             val compiledText = state.compiledText ?: return
             val compiledNumber = state.compiledNumber ?: return
             val tick = engine.currentTick()
-            val renderedTitle = state.lastTitle?.takeIf { state.created && compiledText.isStatic }
-                ?: compiledText.render(RenderContext(viewer, tick))
             val supportsNumberFormat = viewer.capabilities.supportsNumberFormat
+            val useFixedDisplay = supportsNumberFormat && state.fixedFormatTemplate != null
+            val renderedTitle = if (useFixedDisplay) {
+                Component.empty()
+            } else {
+                state.objective.lastTitle?.takeIf { state.objective.created && compiledText.isStatic }
+                    ?: compiledText.render(RenderContext(viewer, tick))
+            }
             val objectiveFormat = if (!supportsNumberFormat) {
                 ScoreNumberFormat.Default
             } else {
                 state.staticNumberFormat ?: ScoreNumberFormat.Default
             }
 
-            if (!state.created) {
-                engine.packetBackend.scoreboard.sendObjective(
-                    viewer.uuid,
-                    ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.CREATE, renderedTitle, objectiveFormat),
-                )
-                engine.packetBackend.scoreboard.displayObjective(viewer.uuid, OBJECTIVE_NAME, BELOW_NAME_SLOT)
-                state.created = true
-                state.needsDisplayResync = false
-                state.lastTitle = renderedTitle
-                state.lastObjectiveFormat = objectiveFormat
-            } else {
-                val titleChanged = state.lastTitle !== renderedTitle && state.lastTitle != renderedTitle
-                if (titleChanged || state.lastObjectiveFormat != objectiveFormat) {
-                    state.lastTitle = renderedTitle
-                    state.lastObjectiveFormat = objectiveFormat
-                    engine.packetBackend.scoreboard.sendObjective(
-                        viewer.uuid,
-                        ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.UPDATE, renderedTitle, objectiveFormat),
-                    )
-                }
-                if (state.needsDisplayResync) {
-                    state.needsDisplayResync = false
-                    engine.packetBackend.scoreboard.displayObjective(viewer.uuid, OBJECTIVE_NAME, BELOW_NAME_SLOT)
-                }
-            }
+            renderer.ensureObjective(viewer.uuid, state.objective, renderedTitle, objectiveFormat)
 
             val batch = batchCache.getBatch(
                 viewer = viewer,
-                config = config,
-                compiledNumber = compiledNumber,
+                valueSpec = config.number,
+                numberFormatSpec = config.numberFormat,
+                compiledValue = compiledNumber,
                 staticFormat = state.staticNumberFormat,
                 fixedFormatTemplate = state.fixedFormatTemplate,
                 supportsObjects = viewer.capabilities.supportsObjectComponents,
                 supportsNumberFormat = supportsNumberFormat,
                 tick = tick,
             )
-            val prevBatch = state.lastBatch
-            if (prevBatch === batch) return
-
-            if (prevBatch != null && prevBatch.id == batch.prevBatchId && batch.deltaScores != null) {
-                for (delta in batch.deltaScores) {
-                    engine.packetBackend.scoreboard.sendScore(
-                        viewer.uuid,
-                        ScoreSpec(
-                            objective = OBJECTIVE_NAME,
-                            entry = delta.entry,
-                            score = delta.score,
-                            displayName = null,
-                            numberFormat = delta.format,
-                        ),
-                    )
-                }
-                batch.removedFromPrev?.forEach { removedName ->
-                    engine.packetBackend.scoreboard.resetScore(viewer.uuid, OBJECTIVE_NAME, removedName)
-                }
-                state.lastBatch = batch
-                return
-            }
-
-            for (i in batch.entries.indices) {
-                val target = batch.entries[i]
-                val score = batch.scores[i]
-                val format = batch.formats[i]
-                val prevIdx = prevBatch?.indexByUuid?.get(target.uuid)
-                val changed = prevIdx == null ||
-                    prevBatch.scores[prevIdx] != score ||
-                    (prevBatch.formats[prevIdx] !== format && prevBatch.formats[prevIdx] != format)
-                if (changed) {
-                    engine.packetBackend.scoreboard.sendScore(
-                        viewer.uuid,
-                        ScoreSpec(
-                            objective = OBJECTIVE_NAME,
-                            entry = target.name,
-                            score = score,
-                            displayName = null,
-                            numberFormat = format,
-                        ),
-                    )
-                }
-            }
-
-            if (prevBatch != null) {
-                for (prevTarget in prevBatch.entries) {
-                    if (prevTarget.uuid !in batch.indexByUuid) {
-                        engine.packetBackend.scoreboard.resetScore(viewer.uuid, OBJECTIVE_NAME, prevTarget.name)
-                    }
-                }
-            }
-
-            state.lastBatch = batch
+            renderer.applyBatch(viewer.uuid, state.objective, batch)
         }
     }
 
-    private fun removeIfCreated(viewer: ViewerSession, state: BelownameState) {
-        if (!state.created) return
-        state.created = false
-        state.needsDisplayResync = false
-        state.lastTitle = null
-        state.lastObjectiveFormat = null
-        state.lastBatch = null
-        engine.packetBackend.scoreboard.sendObjective(
-            viewer.uuid,
-            ObjectiveSpec(OBJECTIVE_NAME, ObjectiveAction.REMOVE, Component.empty()),
-        )
-    }
-
     private class BelownameState(
-        var created: Boolean = false,
-        var needsDisplayResync: Boolean = false,
-        var lastTitle: Component? = null,
-        var lastObjectiveFormat: ScoreNumberFormat? = null,
+        val objective: ScoreboardObjectiveRenderer.ViewerState = ScoreboardObjectiveRenderer.ViewerState(),
         var lastConfig: BelownameConfig? = null,
         var compiledText: Template? = null,
         var compiledNumber: Template? = null,
         var staticNumberFormat: ScoreNumberFormat? = null,
         var fixedFormatTemplate: Template? = null,
-        var lastBatch: CachedBelownameBatch? = null,
     )
 
     private companion object {

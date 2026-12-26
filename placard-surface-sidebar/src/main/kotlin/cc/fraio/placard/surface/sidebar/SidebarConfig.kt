@@ -30,8 +30,11 @@ data class SidebarConfig(
                 }.sortedWith(compareByDescending<SidebarBoard> { it.priority }.thenBy { it.id })
                 return SidebarConfig(boards)
             }
-            val single = parseBoard("default", node, conditions)
-            return SidebarConfig(listOf(single))
+            if (!node.node("title").virtual() || !node.node("lines").virtual()) {
+                val single = parseBoard("default", node, conditions)
+                return SidebarConfig(listOf(single))
+            }
+            return SidebarConfig(emptyList())
         }
 
         private fun parseBoard(
