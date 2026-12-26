@@ -48,22 +48,22 @@ internal class NametagTeams(
         if (viewer.capabilities.supportsNameTagDistanceAttribute) {
             engine.packetBackend.attributes.sendEntityAttribute(
                 viewer.uuid,
-                target.entityId,
-                "minecraft:name_tag_distance",
-                0.0,
+                entry.entityId,
+                NAME_TAG_DISTANCE_ATTRIBUTE,
+                HIDDEN_NAME_TAG_DISTANCE,
             )
         }
     }
 
-    fun updateTeamMode(
-        viewer: ViewerSession,
-        target: TargetPlayerState,
-        entry: TrackedTarget,
-        config: NametagConfig,
-        prefix: Component,
-        suffix: Component,
-    ) {
-        applyTeamRender(viewer, target, entry, prefix, suffix, config.collision)
+    fun restoreVanillaTag(viewer: ViewerSession, entry: TrackedTarget) {
+        if (removeHideTeam(viewer.uuid, entry) && viewer.capabilities.supportsNameTagDistanceAttribute) {
+            engine.packetBackend.attributes.sendEntityAttribute(
+                viewer.uuid,
+                entry.entityId,
+                NAME_TAG_DISTANCE_ATTRIBUTE,
+                DEFAULT_NAME_TAG_DISTANCE,
+            )
+        }
     }
 
     fun applyTeamRender(
@@ -80,6 +80,8 @@ internal class NametagTeams(
             (entry.lastTeamSuffix === suffix || entry.lastTeamSuffix == suffix) &&
             entry.lastTeamCollision == collision
         ) {
+            entry.lastTeamPrefix = prefix
+            entry.lastTeamSuffix = suffix
             return
         }
         entry.displayTeamSent = true
@@ -100,6 +102,10 @@ internal class NametagTeams(
                 entries = if (created) listOf(target.name) else emptyList(),
             ),
         )
+    }
+
+    fun resetForEntityRespawn(viewer: UUID, entry: TrackedTarget) {
+        removeHideTeam(viewer, entry)
     }
 
     fun removeHideTeam(viewer: UUID, entry: TrackedTarget): Boolean {
@@ -131,19 +137,16 @@ internal class NametagTeams(
         removeDisplayTeam(viewer, entry)
     }
 
-    fun cleanupViewer(viewer: ViewerSession, tracked: Collection<TrackedTarget>) {
-        val restoreDistance = viewer.capabilities.supportsNameTagDistanceAttribute
-        for (entry in tracked) {
-            val hadHide = removeHideTeam(viewer.uuid, entry)
+    fun cleanupViewer(viewer: ViewerSession, tracked: NametagTrackedStore) {
+        tracked.forEach { entry ->
+            restoreVanillaTag(viewer, entry)
             removeDisplayTeam(viewer.uuid, entry)
-            if (restoreDistance && hadHide) {
-                engine.packetBackend.attributes.sendEntityAttribute(
-                    viewer.uuid,
-                    entry.entityId,
-                    "minecraft:name_tag_distance",
-                    64.0,
-                )
-            }
         }
+    }
+
+    private companion object {
+        const val NAME_TAG_DISTANCE_ATTRIBUTE = "minecraft:name_tag_distance"
+        const val HIDDEN_NAME_TAG_DISTANCE = 0.0
+        const val DEFAULT_NAME_TAG_DISTANCE = 64.0
     }
 }

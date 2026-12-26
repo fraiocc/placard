@@ -5,7 +5,7 @@ import cc.fraio.placard.api.module.PlacardModule
 import cc.fraio.placard.core.PlacardEngine
 import java.util.UUID
 
-class NametagModule(
+class NametagModule @JvmOverloads constructor(
     private val targetLookup: ((UUID) -> TargetPlayerState?)? = null,
 ) : PlacardModule {
     override val id: String = "nametag"
@@ -30,13 +30,14 @@ class NametagModule(
     override fun disable() {
         val currentEngine = engine
         val currentSurface = surface
-        if (currentEngine != null && currentSurface != null) {
-            currentSurface.cleanupAll()
-            currentEngine.packetBackend.unregisterListener(currentSurface)
-            currentEngine.unregisterSurface(id)
-        }
         surface = null
         engine = null
+        if (currentEngine != null && currentSurface != null) {
+            currentEngine.packetBackend.unregisterListener(currentSurface)
+            currentEngine.unregisterSurface(id)
+            currentEngine.unregisterSurfaceConfigParser(id)
+            currentSurface.cleanupAll()
+        }
     }
 
     override fun reload() {

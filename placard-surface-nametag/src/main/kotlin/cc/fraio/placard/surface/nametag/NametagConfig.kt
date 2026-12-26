@@ -27,14 +27,22 @@ data class NametagConfig(
     @Volatile
     private var compiledTemplates: CompiledTemplates? = null
 
-    internal fun compiled(templates: TemplateEngine): CompiledTemplates {
+    internal fun compiled(templates: TemplateEngine, generation: Long = 0L): CompiledTemplates {
         val current = compiledTemplates
-        if (current != null && current.engine === templates) return current
+        if (current != null && current.engine === templates && current.generation == generation) {
+            return current
+        }
+        val lineTemplates = Array(lines.size) { templates.compile(lines[it]) }
+        val prefixTemplate = templates.compile(prefix)
+        val suffixTemplate = templates.compile(suffix)
         val created = CompiledTemplates(
             engine = templates,
-            lines = Array(lines.size) { templates.compile(lines[it]) },
-            prefix = templates.compile(prefix),
-            suffix = templates.compile(suffix),
+            generation = generation,
+            lines = lineTemplates,
+            prefix = prefixTemplate,
+            suffix = suffixTemplate,
+            allLinesStatic = lineTemplates.all { it.isStatic },
+            teamStatic = prefixTemplate.isStatic && suffixTemplate.isStatic,
         )
         compiledTemplates = created
         return created
@@ -42,9 +50,12 @@ data class NametagConfig(
 
     internal class CompiledTemplates(
         val engine: TemplateEngine,
+        val generation: Long,
         val lines: Array<Template>,
         val prefix: Template,
         val suffix: Template,
+        val allLinesStatic: Boolean,
+        val teamStatic: Boolean,
     )
 
     companion object {

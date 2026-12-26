@@ -6,71 +6,81 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 internal class NametagRenderCache(
     private val targetLookup: (UUID) -> TargetPlayerState?,
 ) {
     private val slots = ConcurrentHashMap<UUID, TargetRenderSlot>()
+    private val generation = AtomicLong(0L)
 
-    @Volatile
-    private var generation: Long = 0L
-
-    fun currentGeneration(): Long = generation
+    fun currentGeneration(): Long = generation.get()
 
     fun invalidateTarget(uuid: UUID) {
         slots.remove(uuid)?.invalidated = true
     }
 
     fun clear() {
-        generation++
+        generation.incrementAndGet()
         slots.clear()
     }
+
+    fun resolveTarget(targetUuid: UUID): TargetPlayerState? = targetLookup(targetUuid)
 
     fun resolveSlot(entry: TrackedTarget, targetUuid: UUID, currentGen: Long): TargetRenderSlot {
         val current = entry.targetSlot
         if (current != null && !current.invalidated && current.generation == currentGen) {
             return current
         }
-        val slot = slots.computeIfAbsent(targetUuid) { TargetRenderSlot(currentGen, entry.entityId) }
+        val slot = slots.computeIfAbsent(targetUuid) { TargetRenderSlot(currentGen) }
         entry.targetSlot = slot
         return slot
     }
 
-    fun resolveTarget(slot: TargetRenderSlot, targetUuid: UUID, tick: Long): TargetPlayerState? {
-        if (tick <= 0L) return targetLookup(targetUuid)
-        if (slot.snapshotTick == tick) return slot.snapshotState
-        val fresh = targetLookup(targetUuid)
-        slot.snapshotState = fresh
-        slot.snapshotTick = tick
-        return fresh
-    }
-
     fun renderTeam(
-        slot: TargetRenderSlot,
+        slot: TargetRenderSlot?,
         config: NametagConfig,
         compiled: NametagConfig.CompiledTemplates,
         viewer: ViewerSession,
         targetUuid: UUID,
         tick: Long,
     ): TeamSnapshot {
+        if (slot == null || tick <= 0L) {
+            val ctx = RenderContext(viewer, tick, targetUuid)
+            return TeamSnapshot(
+                tick = tick,
+                prefix = compiled.prefix.render(ctx),
+                suffix = compiled.suffix.render(ctx),
+                isStatic = compiled.teamStatic,
+            )
+        }
+
         val supportsObjects = viewer.capabilities.supportsObjectComponents
-        val prev = slot.team
-        if (prev != null &&
-            prev.tick == tick &&
-            prev.supportsObjects == supportsObjects &&
-            (prev.prefixRaw === config.prefix || prev.prefixRaw == config.prefix) &&
-            (prev.suffixRaw === config.suffix || prev.suffixRaw == config.suffix)
-        ) {
+        val bucket = slot.teamBucket(config.prefix, config.suffix, supportsObjects)
+        val prev = bucket.snapshot
+        if (prev != null && (prev.isStatic || prev.tick == tick)) {
             return prev
         }
+        if (!bucket.tryClaimTick(tick)) {
+            if (prev != null) return prev
+            val ctx = RenderContext(viewer, tick, targetUuid)
+            val rendered = TeamSnapshot(
+                tick = tick,
+                prefix = compiled.prefix.render(ctx),
+                suffix = compiled.suffix.render(ctx),
+                isStatic = compiled.teamStatic,
+            )
+            if (bucket.snapshot == null) {
+                bucket.snapshot = rendered
+            }
+            return rendered
+        }
+
         val ctx = RenderContext(viewer, tick, targetUuid)
-        val rawPrefix = compiled.prefix.render(ctx)
-        val rawSuffix = compiled.suffix.render(ctx)
-        if (prev != null &&
-            prev.supportsObjects == supportsObjects &&
-            (prev.prefixRaw === config.prefix || prev.prefixRaw == config.prefix) &&
-            (prev.suffixRaw === config.suffix || prev.suffixRaw == config.suffix)
-        ) {
+        val rawPrefix = if (prev != null && compiled.prefix.isStatic) prev.prefix else compiled.prefix.render(ctx)
+        val rawSuffix = if (prev != null && compiled.suffix.isStatic) prev.suffix else compiled.suffix.render(ctx)
+
+        if (prev != null) {
             val samePrefix = prev.prefix === rawPrefix || prev.prefix == rawPrefix
             val sameSuffix = prev.suffix === rawSuffix || prev.suffix == rawSuffix
             if (samePrefix && sameSuffix) {
@@ -79,22 +89,20 @@ internal class NametagRenderCache(
             }
             val next = TeamSnapshot(
                 tick = tick,
-                prefixRaw = config.prefix,
-                suffixRaw = config.suffix,
-                supportsObjects = supportsObjects,
                 prefix = if (samePrefix) prev.prefix else rawPrefix,
                 suffix = if (sameSuffix) prev.suffix else rawSuffix,
+                isStatic = compiled.teamStatic,
             )
-            slot.team = next
+            bucket.snapshot = next
             return next
         }
-        val next = TeamSnapshot(tick, config.prefix, config.suffix, supportsObjects, rawPrefix, rawSuffix)
-        slot.team = next
+        val next = TeamSnapshot(tick, rawPrefix, rawSuffix, compiled.teamStatic)
+        bucket.snapshot = next
         return next
     }
 
     fun renderLines(
-        slot: TargetRenderSlot,
+        slot: TargetRenderSlot?,
         config: NametagConfig,
         compiled: NametagConfig.CompiledTemplates,
         viewer: ViewerSession,
@@ -103,40 +111,45 @@ internal class NametagRenderCache(
     ): Component {
         val templates = compiled.lines
         if (templates.isEmpty()) return Component.empty()
-        val lines = config.lines
+
+        if (slot == null || tick <= 0L) {
+            return renderLinesUncached(templates, RenderContext(viewer, tick, targetUuid))
+        }
+
         val supportsObjects = viewer.capabilities.supportsObjectComponents
-        val prev = slot.display
-        if (prev != null &&
-            prev.tick == tick &&
-            prev.supportsObjects == supportsObjects &&
-            (prev.lines === lines || prev.lines == lines)
-        ) {
+        val bucket = slot.displayBucket(config.lines, supportsObjects)
+        val prev = bucket.snapshot
+        if (prev != null && (prev.isStatic || prev.tick == tick)) {
             return prev.component
         }
-        val ctx = RenderContext(viewer, tick, targetUuid)
-        val matchingPrev = if (prev != null &&
-            prev.supportsObjects == supportsObjects &&
-            (prev.lines === lines || prev.lines == lines)
-        ) {
-            prev
-        } else {
-            null
-        }
-        if (templates.size == 1) {
-            val rendered = templates[0].render(ctx)
-            if (matchingPrev != null && (matchingPrev.component === rendered || matchingPrev.component == rendered)) {
-                matchingPrev.tick = tick
-                return matchingPrev.component
+        if (!bucket.tryClaimTick(tick)) {
+            if (prev != null) return prev.component
+            val rendered = renderLinesUncached(templates, RenderContext(viewer, tick, targetUuid))
+            if (bucket.snapshot == null && templates.size == 1) {
+                bucket.snapshot = DisplaySnapshot(tick, rendered, emptyArray(), compiled.allLinesStatic)
             }
-            slot.display = DisplaySnapshot(tick, lines, supportsObjects, rendered, emptyArray())
             return rendered
         }
-        if (matchingPrev != null && matchingPrev.lineComponents.size == templates.size) {
-            val prevParts = matchingPrev.lineComponents
+
+        val ctx = RenderContext(viewer, tick, targetUuid)
+        if (templates.size == 1) {
+            val rendered = templates[0].render(ctx)
+            if (prev != null && (prev.component === rendered || prev.component == rendered)) {
+                prev.tick = tick
+                return prev.component
+            }
+            bucket.snapshot = DisplaySnapshot(tick, rendered, emptyArray(), compiled.allLinesStatic)
+            return rendered
+        }
+
+        if (prev != null && prev.lineComponents.size == templates.size) {
+            val prevParts = prev.lineComponents
             var firstChanged = -1
             var firstChangedComponent: Component? = null
             for (i in templates.indices) {
-                val rendered = templates[i].render(ctx)
+                val tmpl = templates[i]
+                if (tmpl.isStatic) continue
+                val rendered = tmpl.render(ctx)
                 if (rendered !== prevParts[i] && rendered != prevParts[i]) {
                     firstChanged = i
                     firstChangedComponent = rendered
@@ -144,67 +157,195 @@ internal class NametagRenderCache(
                 }
             }
             if (firstChanged == -1) {
-                matchingPrev.tick = tick
-                return matchingPrev.component
+                prev.tick = tick
+                return prev.component
             }
             val parts = Array(templates.size) { i ->
                 when {
                     i < firstChanged -> prevParts[i]
-                    i == firstChanged -> firstChangedComponent ?: templates[i].render(ctx)
+                    i == firstChanged -> firstChangedComponent!!
+                    templates[i].isStatic -> prevParts[i]
                     else -> templates[i].render(ctx)
                 }
             }
             val joined = Component.join(JoinConfiguration.newlines(), parts.asList())
-            if (matchingPrev.component == joined) {
-                matchingPrev.tick = tick
-                return matchingPrev.component
-            }
-            slot.display = DisplaySnapshot(tick, lines, supportsObjects, joined, parts)
+            bucket.snapshot = DisplaySnapshot(tick, joined, parts, compiled.allLinesStatic)
             return joined
         }
+
         val parts = Array(templates.size) { i -> templates[i].render(ctx) }
         val joined = Component.join(JoinConfiguration.newlines(), parts.asList())
-        slot.display = DisplaySnapshot(tick, lines, supportsObjects, joined, parts)
+        bucket.snapshot = DisplaySnapshot(tick, joined, parts, compiled.allLinesStatic)
         return joined
+    }
+
+    private fun renderLinesUncached(
+        templates: Array<cc.fraio.placard.api.text.Template>,
+        ctx: RenderContext,
+    ): Component {
+        if (templates.size == 1) return templates[0].render(ctx)
+        val parts = Array(templates.size) { i -> templates[i].render(ctx) }
+        return Component.join(JoinConfiguration.newlines(), parts.asList())
     }
 
     internal class TargetRenderSlot(
         val generation: Long,
-        entityId: Int = 0,
     ) {
-        val hideTeamName: String = "plcd_h_${entityId.toUInt().toString(16)}"
-        val displayTeamName: String = "plcd_t_${entityId.toUInt().toString(16)}"
-
         @Volatile
         var invalidated: Boolean = false
 
         @Volatile
-        var snapshotTick: Long = -1L
+        private var display0: DisplayBucket? = null
 
         @Volatile
-        var snapshotState: TargetPlayerState? = null
+        private var display1: DisplayBucket? = null
 
         @Volatile
-        var display: DisplaySnapshot? = null
+        private var displayOverflow: ConcurrentHashMap<DisplayKey, DisplayBucket>? = null
 
         @Volatile
-        var team: TeamSnapshot? = null
+        private var team0: TeamBucket? = null
+
+        @Volatile
+        private var team1: TeamBucket? = null
+
+        @Volatile
+        private var teamOverflow: ConcurrentHashMap<TeamKey, TeamBucket>? = null
+
+        fun displayBucket(lines: List<String>, supportsObjects: Boolean): DisplayBucket {
+            val d0 = display0
+            if (d0 != null && d0.matches(lines, supportsObjects)) return d0
+            val d1 = display1
+            if (d1 != null && d1.matches(lines, supportsObjects)) return d1
+            return displayBucketSlow(lines, supportsObjects)
+        }
+
+        fun teamBucket(prefixRaw: String, suffixRaw: String, supportsObjects: Boolean): TeamBucket {
+            val t0 = team0
+            if (t0 != null && t0.matches(prefixRaw, suffixRaw, supportsObjects)) return t0
+            val t1 = team1
+            if (t1 != null && t1.matches(prefixRaw, suffixRaw, supportsObjects)) return t1
+            return teamBucketSlow(prefixRaw, suffixRaw, supportsObjects)
+        }
+
+        private fun displayBucketSlow(lines: List<String>, supportsObjects: Boolean): DisplayBucket {
+            synchronized(this) {
+                val d0 = display0
+                if (d0 != null && d0.matches(lines, supportsObjects)) return d0
+                val d1 = display1
+                if (d1 != null && d1.matches(lines, supportsObjects)) return d1
+                if (d0 == null) {
+                    val created = DisplayBucket(lines, supportsObjects)
+                    display0 = created
+                    return created
+                }
+                if (d1 == null) {
+                    val created = DisplayBucket(lines, supportsObjects)
+                    display1 = created
+                    return created
+                }
+                var map = displayOverflow
+                if (map == null) {
+                    map = ConcurrentHashMap(4)
+                    displayOverflow = map
+                }
+                return map.computeIfAbsent(DisplayKey(lines, supportsObjects)) {
+                    DisplayBucket(lines, supportsObjects)
+                }
+            }
+        }
+
+        private fun teamBucketSlow(prefixRaw: String, suffixRaw: String, supportsObjects: Boolean): TeamBucket {
+            synchronized(this) {
+                val t0 = team0
+                if (t0 != null && t0.matches(prefixRaw, suffixRaw, supportsObjects)) return t0
+                val t1 = team1
+                if (t1 != null && t1.matches(prefixRaw, suffixRaw, supportsObjects)) return t1
+                if (t0 == null) {
+                    val created = TeamBucket(prefixRaw, suffixRaw, supportsObjects)
+                    team0 = created
+                    return created
+                }
+                if (t1 == null) {
+                    val created = TeamBucket(prefixRaw, suffixRaw, supportsObjects)
+                    team1 = created
+                    return created
+                }
+                var map = teamOverflow
+                if (map == null) {
+                    map = ConcurrentHashMap(4)
+                    teamOverflow = map
+                }
+                return map.computeIfAbsent(TeamKey(prefixRaw, suffixRaw, supportsObjects)) {
+                    TeamBucket(prefixRaw, suffixRaw, supportsObjects)
+                }
+            }
+        }
+    }
+
+    internal data class DisplayKey(
+        val lines: List<String>,
+        val supportsObjects: Boolean,
+    )
+
+    internal data class TeamKey(
+        val prefixRaw: String,
+        val suffixRaw: String,
+        val supportsObjects: Boolean,
+    )
+
+    internal class DisplayBucket(
+        val lines: List<String>,
+        val supportsObjects: Boolean,
+    ) {
+        @Volatile
+        var snapshot: DisplaySnapshot? = null
+
+        private val claimingTick = AtomicLong(-1L)
+
+        fun matches(otherLines: List<String>, otherSupportsObjects: Boolean): Boolean =
+            supportsObjects == otherSupportsObjects && (lines === otherLines || lines == otherLines)
+
+        fun tryClaimTick(tick: Long): Boolean {
+            val prev = claimingTick.get()
+            if (prev >= tick) return false
+            return claimingTick.compareAndSet(prev, tick)
+        }
+    }
+
+    internal class TeamBucket(
+        val prefixRaw: String,
+        val suffixRaw: String,
+        val supportsObjects: Boolean,
+    ) {
+        @Volatile
+        var snapshot: TeamSnapshot? = null
+
+        private val claimingTick = AtomicLong(-1L)
+
+        fun matches(otherPrefix: String, otherSuffix: String, otherSupportsObjects: Boolean): Boolean =
+            supportsObjects == otherSupportsObjects &&
+                (prefixRaw === otherPrefix || prefixRaw == otherPrefix) &&
+                (suffixRaw === otherSuffix || suffixRaw == otherSuffix)
+
+        fun tryClaimTick(tick: Long): Boolean {
+            val prev = claimingTick.get()
+            if (prev >= tick) return false
+            return claimingTick.compareAndSet(prev, tick)
+        }
     }
 
     internal class TeamSnapshot(
         @Volatile var tick: Long,
-        val prefixRaw: String,
-        val suffixRaw: String,
-        val supportsObjects: Boolean,
         val prefix: Component,
         val suffix: Component,
+        val isStatic: Boolean,
     )
 
     internal class DisplaySnapshot(
         @Volatile var tick: Long,
-        val lines: List<String>,
-        val supportsObjects: Boolean,
         val component: Component,
         val lineComponents: Array<Component>,
+        val isStatic: Boolean,
     )
 }

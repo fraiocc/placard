@@ -4,13 +4,7 @@ import cc.fraio.placard.api.profile.Profile
 import cc.fraio.placard.api.surface.Surface
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
-import cc.fraio.placard.core.packet.BillboardMode
-import cc.fraio.placard.core.packet.CollisionRule
-import cc.fraio.placard.core.packet.DisplayEntitySpec
-import cc.fraio.placard.core.packet.DisplayKind
-import cc.fraio.placard.core.packet.DisplayMetadata
 import cc.fraio.placard.core.packet.PacketListener
-import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import java.util.UUID
@@ -30,36 +24,6 @@ data class TargetPlayerState(
     val gameMode: String = "SURVIVAL",
 )
 
-internal class TrackedTarget(
-    val entityId: Int,
-    var targetUuid: UUID,
-) {
-    var displayEntityId: Int = -1
-    var lastText: Component? = null
-    var wasSneaking: Boolean = false
-    var offsetX: Float = 0f
-    var offsetY: Float = 0f
-    var offsetZ: Float = 0f
-    var lastAppliedConfig: NametagConfig? = null
-    var realPassengers: IntArray? = null
-    var hideTeamSent: Boolean = false
-    var lastHideCollision: CollisionRule? = null
-    var displayTeamSent: Boolean = false
-    var lastTeamPrefix: Component? = null
-    var lastTeamSuffix: Component? = null
-    var lastTeamCollision: CollisionRule? = null
-    var targetSlot: NametagRenderCache.TargetRenderSlot? = null
-
-    val hasAttached: Boolean
-        get() = displayEntityId != -1
-
-    fun hideTeamName(): String = targetSlot?.hideTeamName
-        ?: "plcd_h_${entityId.toUInt().toString(16)}"
-
-    fun displayTeamName(): String = targetSlot?.displayTeamName
-        ?: "plcd_t_${entityId.toUInt().toString(16)}"
-}
-
 class NametagSurface(
     private val engine: PlacardEngine,
     private val targetLookup: (UUID) -> TargetPlayerState? = defaultTargetLookup(),
@@ -68,6 +32,7 @@ class NametagSurface(
 
     private val viewerStates = ConcurrentHashMap<UUID, ViewerState>()
     private val renderCache = NametagRenderCache(targetLookup)
+    private val displays = NametagDisplayController(engine)
     private val teams = NametagTeams(engine)
 
     override fun onViewerJoin(viewer: ViewerSession) {
@@ -78,10 +43,17 @@ class NametagSurface(
         val state = viewerStates.remove(viewer.uuid)
         if (state != null) {
             synchronized(state) {
-                cleanupViewer(viewer, state)
+                state.inbox.clearPendingAndKnown()
+                state.tracked.forEach { entry ->
+                    val displayId = entry.displayEntityId
+                    if (displayId != -1) {
+                        entry.displayEntityId = -1
+                        viewer.untrackEntity(displayId)
+                    }
+                }
                 state.tracked.clear()
-                state.trackedIds.clear()
-                state.invalidateSnapshot()
+                state.hasActiveVisuals = false
+                state.lastWorld = null
             }
         }
         renderCache.invalidateTarget(viewer.uuid)
@@ -90,21 +62,10 @@ class NametagSurface(
     override fun onViewerRespawn(viewer: ViewerSession) {
         val state = viewerStates[viewer.uuid] ?: return
         synchronized(state) {
-            for (entry in state.tracked.values) {
-                val displayId = entry.displayEntityId
-                if (displayId != -1) {
-                    entry.displayEntityId = -1
-                    entry.lastText = null
-                    entry.lastAppliedConfig = null
-                    viewer.untrackEntity(displayId)
-                }
-                teams.removeAllForEntry(viewer.uuid, entry)
-            }
-            state.tracked.clear()
-            state.trackedIds.clear()
-            state.invalidateSnapshot()
+            state.inbox.clearPendingAndKnown()
+            resetClientEntitiesLocked(viewer, state, clearKnown = false)
+            state.lastWorld = null
         }
-        viewer.markDirty(id)
     }
 
     override fun onProfileChange(viewer: ViewerSession, profile: Profile?) {
@@ -119,12 +80,13 @@ class NametagSurface(
         for ((uuid, state) in viewerStates) {
             val viewer = engine.viewers.get(uuid)
             synchronized(state) {
+                state.inbox.clearPendingAndKnown()
                 if (viewer != null) {
                     cleanupViewer(viewer, state)
                 }
                 state.tracked.clear()
-                state.trackedIds.clear()
-                state.invalidateSnapshot()
+                state.hasActiveVisuals = false
+                state.lastWorld = null
             }
         }
         viewerStates.clear()
@@ -139,14 +101,27 @@ class NametagSurface(
     }
 
     private fun tickLocked(viewer: ViewerSession, state: ViewerState) {
+        val viewerWorld = targetLookup(viewer.uuid)?.world?.takeIf { it.isNotEmpty() }
+        val prevWorld = state.lastWorld
+        if (viewerWorld != null && prevWorld != null && prevWorld != viewerWorld) {
+            resetClientEntitiesLocked(viewer, state, clearKnown = state.inbox.isEmpty())
+        }
+        if (viewerWorld != null) {
+            state.lastWorld = viewerWorld
+        }
+
+        if (!state.inbox.isEmpty()) {
+            drainInboxLocked(viewer, state)
+        }
+
         if (!viewer.isSurfaceEnabled(id)) {
-            if (state.tracked.isNotEmpty()) cleanupViewer(viewer, state)
+            if (state.hasActiveVisuals) cleanupViewer(viewer, state)
             return
         }
 
         val config = viewer.activeProfile?.surfaceConfig(id) as? NametagConfig
         if (config == null) {
-            if (state.tracked.isNotEmpty()) cleanupViewer(viewer, state)
+            if (state.hasActiveVisuals) cleanupViewer(viewer, state)
             return
         }
         if (state.tracked.isEmpty()) return
@@ -154,53 +129,40 @@ class NametagSurface(
         val tick = engine.currentTick()
         val generation = renderCache.currentGeneration()
         val isDisplayMode = config.mode != NametagMode.TEAM && viewer.capabilities.supportsDisplayEntities
-        val compiled = config.compiled(engine.templates)
-        val viewerWorld = targetLookup(viewer.uuid)?.world?.takeIf { it.isNotEmpty() }
-        val entries = state.trackedSnapshot()
-        var removedCrossWorld = false
+        val compiled = config.compiled(engine.templates, generation)
+        val entries = state.tracked.snapshot()
 
         for (i in entries.indices) {
             val entry = entries[i]
             val targetUuid = entry.targetUuid
-            if (targetUuid == viewer.uuid) continue
             val existingSlot = entry.targetSlot
             val slot = if (existingSlot != null && !existingSlot.invalidated && existingSlot.generation == generation) {
                 existingSlot
-            } else {
-                if (engine.viewers.get(targetUuid) == null && targetLookup(targetUuid) == null) {
-                    if (entry.hasAttached) destroyTag(viewer, entry)
-                    teams.removeAllForEntry(viewer.uuid, entry)
-                    state.tracked.remove(entry.entityId)
-                    state.trackedIds.remove(entry.entityId)
-                    removedCrossWorld = true
-                    continue
-                }
+            } else if (tick > 0L && engine.viewers.get(targetUuid) != null) {
                 renderCache.resolveSlot(entry, targetUuid, generation)
+            } else {
+                null
             }
-            val target = renderCache.resolveTarget(slot, targetUuid, tick)
+            val target = renderCache.resolveTarget(targetUuid)
             if (target == null) {
-                if (entry.hasAttached) destroyTag(viewer, entry)
-                teams.removeAllForEntry(viewer.uuid, entry)
-                state.tracked.remove(entry.entityId)
-                state.trackedIds.remove(entry.entityId)
+                removeTrackedEntryLocked(viewer, state, entry)
                 renderCache.invalidateTarget(targetUuid)
-                removedCrossWorld = true
                 continue
             }
-            if (viewerWorld != null && target.world !== viewerWorld && target.world.isNotEmpty() && !target.world.equals(viewerWorld, ignoreCase = true)) {
-                if (entry.hasAttached) destroyTag(viewer, entry)
-                teams.removeAllForEntry(viewer.uuid, entry)
-                state.tracked.remove(entry.entityId)
-                state.trackedIds.remove(entry.entityId)
-                removedCrossWorld = true
+            if (target.entityId != entry.entityId) {
+                removeTrackedEntryLocked(viewer, state, entry)
                 continue
             }
+            if (viewerWorld != null && target.world !== viewerWorld && target.world.isNotEmpty() && target.world != viewerWorld) {
+                removeTrackedEntryLocked(viewer, state, entry)
+                continue
+            }
+
             if (target.invisible || target.spectator || (config.hideWhenSneaking && target.sneaking)) {
-                if (entry.hasAttached) destroyTag(viewer, entry)
-                if (entry.displayTeamSent) {
-                    teams.removeDisplayTeam(viewer.uuid, entry)
-                }
+                if (entry.hasAttached) displays.destroyTag(viewer, entry)
+                if (entry.displayTeamSent) teams.removeDisplayTeam(viewer.uuid, entry)
                 teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
+                state.hasActiveVisuals = true
                 continue
             }
 
@@ -215,18 +177,18 @@ class NametagSurface(
                 ) {
                     continue
                 }
-                if (entry.hasAttached) destroyTag(viewer, entry)
-                if (entry.hideTeamSent && teams.removeHideTeam(viewer.uuid, entry)) {
-                    if (viewer.capabilities.supportsNameTagDistanceAttribute) {
-                        engine.packetBackend.attributes.sendEntityAttribute(
-                            viewer.uuid,
-                            target.entityId,
-                            "minecraft:name_tag_distance",
-                            64.0,
-                        )
-                    }
-                }
-                teams.updateTeamMode(viewer, target, entry, config, teamSnap.prefix, teamSnap.suffix)
+                if (entry.hasAttached) displays.destroyTag(viewer, entry)
+                if (entry.hideTeamSent) teams.restoreVanillaTag(viewer, entry)
+                teams.applyTeamRender(viewer, target, entry, teamSnap.prefix, teamSnap.suffix, config.collision)
+                state.hasActiveVisuals = true
+                continue
+            }
+
+            if (compiled.lines.isEmpty()) {
+                if (entry.hasAttached) displays.destroyTag(viewer, entry)
+                if (entry.displayTeamSent) teams.removeDisplayTeam(viewer.uuid, entry)
+                teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
+                state.hasActiveVisuals = true
                 continue
             }
 
@@ -238,53 +200,20 @@ class NametagSurface(
             ) {
                 continue
             }
-            if (entry.displayTeamSent) {
-                teams.removeDisplayTeam(viewer.uuid, entry)
-            }
+            if (entry.displayTeamSent) teams.removeDisplayTeam(viewer.uuid, entry)
             teams.ensureVanillaTagHidden(viewer, target, entry, config.collision)
             if (entry.displayEntityId == -1) {
-                spawnAndAttach(viewer, target, entry, config, rendered)
+                displays.spawnAndAttach(viewer, target, entry, config, rendered)
             } else {
-                val styleChanged = entry.wasSneaking != target.sneaking ||
-                    entry.offsetX != config.offsetX ||
-                    entry.offsetY != config.offsetY ||
-                    entry.offsetZ != config.offsetZ
-                entry.lastAppliedConfig = config
-                if (styleChanged) {
-                    entry.lastText = rendered
-                    entry.wasSneaking = target.sneaking
-                    entry.offsetX = config.offsetX
-                    entry.offsetY = config.offsetY
-                    entry.offsetZ = config.offsetZ
-                    val opacity: Byte = if (target.sneaking) 100 else -1
-                    val meta = DisplayMetadata.textDisplay(
-                        text = rendered,
-                        billboard = BillboardMode.CENTER,
-                        translationX = config.offsetX,
-                        translationY = config.offsetY,
-                        translationZ = config.offsetZ,
-                        textOpacity = opacity,
-                        seeThrough = !target.sneaking,
-                    )
-                    engine.packetBackend.entities.updateMetadata(viewer.uuid, entry.displayEntityId, meta)
-                } else if (entry.lastText !== rendered && entry.lastText != rendered) {
-                    entry.lastText = rendered
-                    engine.packetBackend.entities.updateMetadata(
-                        viewer.uuid,
-                        entry.displayEntityId,
-                        DisplayMetadata.textOnly(rendered),
-                    )
-                }
+                displays.updateDisplay(viewer, target, entry, config, rendered)
             }
-        }
-        if (removedCrossWorld) {
-            state.invalidateSnapshot()
+            state.hasActiveVisuals = true
         }
     }
 
     override fun onEntitySpawn(viewer: UUID, entityId: Int, entityUuid: UUID) {
         if (entityUuid == viewer) return
-        val session = engine.viewers.get(viewer) ?: return
+        if (engine.viewers.get(viewer) == null) return
         if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) return
         val state = viewerStates[viewer] ?: run {
             val created = viewerStates.computeIfAbsent(viewer) { ViewerState() }
@@ -294,193 +223,178 @@ class NametagSurface(
             }
             created
         }
-        engine.scheduler.runPlayer(viewer) {
-            val currentSession = engine.viewers.get(viewer) ?: run {
-                viewerStates.remove(viewer, state)
-                return@runPlayer
-            }
-            if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) return@runPlayer
-            synchronized(state) {
-                if (viewerStates[viewer] !== state) return@runPlayer
-                val existing = state.tracked[entityId]
-                if (existing == null) {
-                    state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
-                    state.invalidateSnapshot()
-                } else if (existing.targetUuid != entityUuid) {
-                    if (existing.hasAttached) destroyTag(currentSession, existing)
-                    teams.removeAllForEntry(viewer, existing)
-                    state.tracked[entityId] = TrackedTarget(entityId, entityUuid)
-                    state.invalidateSnapshot()
-                } else if (existing.hasAttached) {
-                    destroyTag(currentSession, existing)
-                }
-                state.trackedIds.add(entityId)
-            }
-            currentSession.markDirty(id)
-        }
+        state.inbox.enqueueSpawn(entityId, entityUuid)
+        scheduleDrain(viewer, state)
     }
 
     override fun onEntitiesDestroy(viewer: UUID, entityIds: IntArray) {
         val state = viewerStates[viewer] ?: return
-        if (entityIds.none { state.trackedIds.contains(it) }) return
-        val copy = entityIds.copyOf()
-        engine.scheduler.runPlayer(viewer) {
-            synchronized(state) {
-                if (viewerStates[viewer] !== state) return@runPlayer
-                var toDestroy: MutableList<Int>? = null
-                var removedAny = false
-                val session = engine.viewers.get(viewer)
-                for (eid in copy) {
-                    state.trackedIds.remove(eid)
-                    val entry = state.tracked.remove(eid) ?: continue
-                    removedAny = true
-                    val displayId = entry.displayEntityId
-                    if (displayId != -1) {
-                        entry.displayEntityId = -1
-                        entry.lastText = null
-                        entry.lastAppliedConfig = null
-                        if (toDestroy == null) toDestroy = ArrayList(4)
-                        toDestroy.add(displayId)
-                        session?.untrackEntity(displayId)
-                    }
-                    teams.removeAllForEntry(viewer, entry)
-                }
-                if (removedAny) {
-                    state.invalidateSnapshot()
-                }
-                val destroyList = toDestroy
-                if (destroyList != null && destroyList.isNotEmpty()) {
-                    engine.packetBackend.entities.destroy(viewer, destroyList.toIntArray())
-                }
-            }
+        if (state.inbox.enqueueDestroy(entityIds)) {
+            scheduleDrain(viewer, state)
         }
     }
 
     override fun onPassengersSet(viewer: UUID, vehicleId: Int, passengerIds: IntArray) {
         val state = viewerStates[viewer] ?: return
-        if (!state.trackedIds.contains(vehicleId)) return
-        val copy = passengerIds.copyOf()
-        engine.scheduler.runPlayer(viewer) {
-            if (engine.viewers.get(viewer) == null) return@runPlayer
-            synchronized(state) {
-                if (viewerStates[viewer] !== state) return@runPlayer
-                val entry = state.tracked[vehicleId] ?: return@runPlayer
-                val displayId = entry.displayEntityId
-                val filtered = if (displayId != -1) {
-                    copy.filter { it != displayId }.toIntArray()
-                } else {
-                    copy
-                }
-                entry.realPassengers = filtered
+        if (state.inbox.enqueuePassengers(vehicleId, passengerIds)) {
+            scheduleDrain(viewer, state)
+        }
+    }
 
-                if (displayId != -1 && !copy.contains(displayId)) {
-                    engine.packetBackend.entities.setPassengers(viewer, vehicleId, filtered + displayId)
-                }
+    private fun scheduleDrain(viewer: UUID, state: ViewerState) {
+        if (!state.inbox.markDrainScheduled()) return
+        engine.scheduler.runPlayer(viewer) {
+            val session = engine.viewers.get(viewer) ?: run {
+                viewerStates.remove(viewer, state)
+                return@runPlayer
+            }
+            val spawned = synchronized(state) {
+                if (viewerStates[viewer] !== state) return@runPlayer
+                drainInboxLocked(session, state)
+            }
+            if (spawned) {
+                session.markDirty(id)
             }
         }
     }
 
-    private fun spawnAndAttach(
-        viewer: ViewerSession,
-        target: TargetPlayerState,
-        entry: TrackedTarget,
-        config: NametagConfig,
-        rendered: Component,
-    ) {
-        val displayId = engine.packetBackend.nextEntityId()
-        viewer.trackEntity(displayId)
-        val opacity: Byte = if (target.sneaking) 100 else -1
-        engine.packetBackend.entities.spawnDisplay(
-            viewer.uuid,
-            DisplayEntitySpec(
-                entityId = displayId,
-                uuid = UUID.randomUUID(),
-                kind = DisplayKind.TEXT,
-                x = target.x,
-                y = target.y + 1.8,
-                z = target.z,
-                metadata = DisplayMetadata.textDisplay(
-                    text = rendered,
-                    billboard = BillboardMode.CENTER,
-                    translationX = config.offsetX,
-                    translationY = config.offsetY,
-                    translationZ = config.offsetZ,
-                    textOpacity = opacity,
-                    seeThrough = !target.sneaking,
-                ),
-            ),
-        )
-        entry.displayEntityId = displayId
-        entry.lastText = rendered
-        entry.wasSneaking = target.sneaking
-        entry.offsetX = config.offsetX
-        entry.offsetY = config.offsetY
-        entry.offsetZ = config.offsetZ
-        entry.lastAppliedConfig = config
-
-        val currentReal = entry.realPassengers
-        val passengers = if (currentReal == null || currentReal.isEmpty()) {
-            intArrayOf(displayId)
-        } else {
-            currentReal + displayId
+    private fun drainInboxLocked(viewer: ViewerSession, state: ViewerState): Boolean {
+        var spawned = false
+        var toDestroy: MutableList<Int>? = null
+        state.inbox.drain { event ->
+            when (event) {
+                is NametagPacketInbox.Event.Spawn -> {
+                    val entityId = event.entityId
+                    val entityUuid = event.entityUuid
+                    if (engine.viewers.get(entityUuid) == null && targetLookup(entityUuid) == null) {
+                        if (state.inbox.isEmpty()) state.inbox.forgetKnown(entityId)
+                        return@drain
+                    }
+                    val existing = state.tracked[entityId]
+                    if (existing == null) {
+                        state.tracked.put(TrackedTarget(entityId, entityUuid))
+                        spawned = true
+                    } else if (existing.targetUuid != entityUuid) {
+                        if (existing.hasAttached) displays.destroyTag(viewer, existing)
+                        teams.removeAllForEntry(viewer.uuid, existing)
+                        state.tracked.put(TrackedTarget(entityId, entityUuid))
+                        spawned = true
+                    } else {
+                        if (existing.hasAttached) displays.destroyTag(viewer, existing)
+                        teams.resetForEntityRespawn(viewer.uuid, existing)
+                        existing.realPassengers = null
+                        spawned = true
+                    }
+                }
+                is NametagPacketInbox.Event.DestroyOne -> {
+                    val displayId = detachAndRemoveTracked(viewer, state, event.entityId)
+                    if (displayId != -1) {
+                        val list = toDestroy ?: ArrayList<Int>(4).also { toDestroy = it }
+                        list.add(displayId)
+                    }
+                }
+                is NametagPacketInbox.Event.DestroyMany -> {
+                    for (eid in event.entityIds) {
+                        val displayId = detachAndRemoveTracked(viewer, state, eid)
+                        if (displayId != -1) {
+                            val list = toDestroy ?: ArrayList<Int>(4).also { toDestroy = it }
+                            list.add(displayId)
+                        }
+                    }
+                }
+                is NametagPacketInbox.Event.Passengers -> {
+                    val entry = state.tracked[event.vehicleId] ?: return@drain
+                    val displayId = entry.displayEntityId
+                    val incoming = event.passengerIds
+                    val filtered = if (displayId != -1) filterOutEntityId(incoming, displayId) else incoming
+                    entry.realPassengers = filtered
+                    if (displayId != -1 && !containsEntityId(incoming, displayId)) {
+                        engine.packetBackend.entities.setPassengers(
+                            viewer.uuid,
+                            event.vehicleId,
+                            appendEntityId(filtered, displayId),
+                        )
+                    }
+                }
+            }
         }
-        engine.packetBackend.entities.setPassengers(viewer.uuid, target.entityId, passengers)
+        val destroyList = toDestroy
+        if (destroyList != null && destroyList.isNotEmpty()) {
+            engine.packetBackend.entities.destroy(viewer.uuid, destroyList.toIntArray())
+        }
+        return spawned
     }
 
-    private fun destroyTag(viewer: ViewerSession, entry: TrackedTarget) {
+    private fun detachAndRemoveTracked(viewer: ViewerSession, state: ViewerState, entityId: Int): Int {
+        val entry = state.tracked.remove(entityId) ?: return -1
         val displayId = entry.displayEntityId
-        if (displayId == -1) return
-        entry.displayEntityId = -1
-        entry.lastText = null
-        entry.lastAppliedConfig = null
-        viewer.untrackEntity(displayId)
-        engine.packetBackend.entities.destroy(viewer.uuid, intArrayOf(displayId))
-        val currentReal = entry.realPassengers
-        if (currentReal != null) {
-            engine.packetBackend.entities.setPassengers(viewer.uuid, entry.entityId, currentReal)
-        }
-    }
-
-    private fun cleanupViewer(viewer: ViewerSession, state: ViewerState) {
-        if (state.tracked.isEmpty()) return
-        var ids: MutableList<Int>? = null
-        var hasTeam = false
-        for (entry in state.tracked.values) {
-            if (entry.displayTeamSent || entry.hideTeamSent) hasTeam = true
-            val displayId = entry.displayEntityId
-            if (displayId == -1) continue
+        if (displayId != -1) {
             entry.displayEntityId = -1
             entry.lastText = null
             entry.lastAppliedConfig = null
             viewer.untrackEntity(displayId)
-            if (ids == null) ids = ArrayList(state.tracked.size)
-            ids.add(displayId)
+        }
+        teams.removeAllForEntry(viewer.uuid, entry)
+        return displayId
+    }
+
+    private fun removeTrackedEntryLocked(viewer: ViewerSession, state: ViewerState, entry: TrackedTarget) {
+        if (entry.hasAttached) displays.destroyTag(viewer, entry)
+        teams.removeAllForEntry(viewer.uuid, entry)
+        state.tracked.remove(entry.entityId)
+        state.inbox.forgetKnown(entry.entityId)
+    }
+
+    private fun resetClientEntitiesLocked(viewer: ViewerSession, state: ViewerState, clearKnown: Boolean) {
+        state.tracked.forEach { entry ->
+            val displayId = entry.displayEntityId
+            if (displayId != -1) {
+                entry.displayEntityId = -1
+                entry.lastText = null
+                entry.lastAppliedConfig = null
+                viewer.untrackEntity(displayId)
+            }
+            teams.removeAllForEntry(viewer.uuid, entry)
+            if (clearKnown) state.inbox.forgetKnown(entry.entityId)
+        }
+        state.tracked.clear()
+        state.hasActiveVisuals = false
+    }
+
+    private fun cleanupViewer(viewer: ViewerSession, state: ViewerState) {
+        if (state.tracked.isEmpty()) {
+            state.hasActiveVisuals = false
+            return
+        }
+        var ids: MutableList<Int>? = null
+        var hasTeam = false
+        state.tracked.forEach { entry ->
+            if (entry.displayTeamSent || entry.hideTeamSent) hasTeam = true
+            val displayId = entry.displayEntityId
+            if (displayId != -1) {
+                entry.displayEntityId = -1
+                entry.lastText = null
+                entry.lastAppliedConfig = null
+                viewer.untrackEntity(displayId)
+                val list = ids ?: ArrayList<Int>(state.tracked.size()).also { ids = it }
+                list.add(displayId)
+            }
         }
         val destroyIds = ids
         if (destroyIds != null && destroyIds.isNotEmpty()) {
             engine.packetBackend.entities.destroy(viewer.uuid, destroyIds.toIntArray())
         }
         if (hasTeam) {
-            teams.cleanupViewer(viewer, state.tracked.values)
+            teams.cleanupViewer(viewer, state.tracked)
         }
+        state.hasActiveVisuals = false
     }
 
     private class ViewerState {
-        val tracked = HashMap<Int, TrackedTarget>(4)
-        val trackedIds: MutableSet<Int> = ConcurrentHashMap.newKeySet(4)
-        private var snapshot: Array<TrackedTarget>? = null
-
-        fun trackedSnapshot(): Array<TrackedTarget> {
-            val current = snapshot
-            if (current != null) return current
-            val created = tracked.values.toTypedArray()
-            snapshot = created
-            return created
-        }
-
-        fun invalidateSnapshot() {
-            snapshot = null
-        }
+        val inbox = NametagPacketInbox()
+        val tracked = NametagTrackedStore(8)
+        var lastWorld: String? = null
+        var hasActiveVisuals: Boolean = false
     }
 
     private companion object {
@@ -498,6 +412,7 @@ class NametagSurface(
                     invisible = it.isInvisible,
                     spectator = it.gameMode == GameMode.SPECTATOR,
                     world = it.world.name,
+                    gameMode = it.gameMode.name,
                 )
             }
         }
