@@ -4,7 +4,13 @@ import cc.fraio.placard.api.action.Action
 import cc.fraio.placard.api.action.ActionContext
 import cc.fraio.placard.api.hologram.HologramDefinition
 import cc.fraio.placard.api.hologram.HologramLocation
+import cc.fraio.placard.api.hologram.HologramPage
 import cc.fraio.placard.api.hologram.HologramSource
+import cc.fraio.placard.api.hologram.HologramStyle
+import cc.fraio.placard.api.hologram.PopupSpec
+import cc.fraio.placard.api.placeholder.PlaceholderProvider
+import cc.fraio.placard.api.placeholder.PlaceholderValue
+import cc.fraio.placard.api.placeholder.ThreadAffinity
 import cc.fraio.placard.api.viewer.ViewerCapabilities
 import cc.fraio.placard.api.viewer.ViewerSession
 import cc.fraio.placard.core.PlacardEngine
@@ -13,6 +19,7 @@ import cc.fraio.placard.core.packet.EntityPackets
 import cc.fraio.placard.core.packet.InteractionSpec
 import cc.fraio.placard.core.packet.MetadataEntry
 import cc.fraio.placard.core.packet.PacketBackend
+import cc.fraio.placard.core.packet.PacketListener
 import cc.fraio.placard.core.scheduler.ScheduledTask
 import cc.fraio.placard.core.scheduler.Scheduler
 import cc.fraio.placard.core.storage.HologramStorage
@@ -23,6 +30,8 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -157,6 +166,11 @@ class HologramSurfaceTest {
     fun `cleanupAll destroys all spawned display and interaction entities`() {
         val entities = mockk<EntityPackets>(relaxed = true)
         val engine = testEngine(entities)
+        engine.placeholders.register(object : PlaceholderProvider {
+            override val id: String = "player_name"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String) = PlaceholderValue(viewer.name)
+        })
         val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
         engine.holograms.register(
             HologramDefinition(
@@ -187,6 +201,11 @@ class HologramSurfaceTest {
     fun `static and unchanged dynamic holograms send zero redundant metadata updates`() {
         val entities = mockk<EntityPackets>(relaxed = true)
         val engine = testEngine(entities)
+        engine.placeholders.register(object : PlaceholderProvider {
+            override val id: String = "player_name"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String) = PlaceholderValue(viewer.name)
+        })
         val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
         engine.holograms.register(
             HologramDefinition(
@@ -311,6 +330,11 @@ class HologramSurfaceTest {
     fun `spawns unified text, 3D item, and 3D block displays in one hologram and cleans all up together`() {
         val entities = mockk<EntityPackets>(relaxed = true)
         val engine = testEngine(entities)
+        engine.placeholders.register(object : PlaceholderProvider {
+            override val id: String = "player_name"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String) = PlaceholderValue(viewer.name)
+        })
         val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
         engine.holograms.register(
             HologramDefinition(
@@ -440,5 +464,355 @@ class HologramSurfaceTest {
         repeat(4) { engine.incrementTick() }
         surface.tick(session)
         verify(exactly = 1) { entities.destroy(viewerId, match { it.size == 1 }) }
+    }
+
+    @Test
+    fun `onInteractEntity enforces distance, world, and surface toggle without burning cooldown on rejection`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val interactionSlot = slot<InteractionSpec>()
+        every { entities.spawnInteraction(any(), capture(interactionSlot)) } returns Unit
+
+        val engine = testEngine(entities)
+        val received = mutableListOf<ActionContext>()
+        engine.actions.register(object : Action {
+            override val id: String = "message"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                received += context
+            }
+        })
+
+        var pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0)
+        val surface = HologramSurface(engine) { pos }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "reach-test",
+                source = HologramSource.API,
+                location = HologramLocation("world", 2.0, 64.0, 0.0),
+                lines = listOf("<aqua>Click"),
+                viewDistance = 48.0,
+                clickActions = listOf("[message] ok"),
+                clickDistance = 4.0,
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+        val interId = interactionSlot.captured.entityId
+
+        // Out of clickDistance (reach exploit attempt) -> blocked, cooldown NOT consumed
+        pos = HologramSurface.ViewerPosition("world", 20.0, 64.0, 0.0)
+        surface.onInteractEntity(viewer.uuid, interId)
+        assertEquals(0, received.size)
+
+        // Different world -> blocked, cooldown NOT consumed
+        pos = HologramSurface.ViewerPosition("world_nether", 2.0, 64.0, 0.0)
+        surface.onInteractEntity(viewer.uuid, interId)
+        assertEquals(0, received.size)
+
+        // Surface toggled off -> blocked, cooldown NOT consumed
+        pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0)
+        engine.setSurfaceEnabled(viewer.uuid, "hologram", false, persist = false)
+        surface.onInteractEntity(viewer.uuid, interId)
+        assertEquals(0, received.size)
+
+        // Re-enable surface within clickDistance -> immediately succeeds (proving cooldown was not burned)
+        engine.setSurfaceEnabled(viewer.uuid, "hologram", true, persist = false)
+        surface.onInteractEntity(viewer.uuid, interId)
+        assertEquals(1, received.size)
+        assertEquals("ok", received.single().arguments)
+    }
+
+    @Test
+    fun `empty page does not permanently blank hologram when returning to non-empty page`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val updates = mutableListOf<List<MetadataEntry>>()
+        every { entities.updateMetadata(any(), any(), capture(updates)) } returns Unit
+
+        val engine = testEngine(entities)
+        engine.placeholders.register(object : PlaceholderProvider {
+            override val id: String = "player_name"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String) = PlaceholderValue(viewer.name)
+        })
+        val surface = HologramSurface(engine) { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "paged-empty",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 3.0, 65.0, 0.0),
+                lines = emptyList(),
+                viewDistance = 16.0,
+                pages = listOf(
+                    HologramPage(listOf("<aqua>Welcome <ph:player_name>")),
+                    HologramPage(emptyList()),
+                ),
+            ),
+        )
+
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+
+        // Flip to empty page 2
+        surface.setPage(viewer.uuid, "paged-empty", 1)
+        surface.tick(viewer)
+        assertEquals(1, updates.size)
+        val emptyComp = updates.last().filterIsInstance<MetadataEntry.ComponentVal>().single().value
+        assertEquals("", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(emptyComp))
+
+        // Return to page 1 -> must re-render page 1 text, not stay blank
+        surface.setPage(viewer.uuid, "paged-empty", 0)
+        surface.tick(viewer)
+        assertEquals(2, updates.size)
+        val restoredComp = updates.last().filterIsInstance<MetadataEntry.ComponentVal>().single().value
+        assertTrue(
+            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(restoredComp)
+                .contains("Welcome Alex"),
+        )
+    }
+
+    @Test
+    fun `popups expire on world change, survive hologram-free world, enforce cap, and emit interpolation delay 0`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val updates = mutableListOf<List<MetadataEntry>>()
+        every { entities.updateMetadata(any(), any(), capture(updates)) } returns Unit
+
+        val engine = testEngine(entities)
+        var pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0)
+        val surface = HologramSurface(engine) { pos }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "world-holo",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 2.0, 65.0, 0.0),
+                lines = listOf("<aqua>Hello"),
+                viewDistance = 16.0,
+            ),
+        )
+
+        val viewerId = UUID.randomUUID()
+        val session = engine.handleViewerJoin(viewerId, "Alex", ViewerCapabilities(773, true, true, true, true, false))
+        surface.onViewerJoin(session)
+        surface.tick(session)
+
+        // Spawn popup in "world", animate on tick 1 -> must emit IntVal(8, 0)
+        surface.spawnPopup(
+            PopupSpec(
+                location = HologramLocation("world", 1.0, 66.0, 1.0),
+                text = "<gold>+100 XP",
+                durationTicks = 20,
+            ),
+        )
+        engine.incrementTick()
+        surface.tick(session)
+        assertTrue(updates.any { list -> list.any { it is MetadataEntry.IntVal && it.index == 8 && it.value == 0 } })
+
+        // Move to hologram-free "world_nether" -> world popup is destroyed
+        pos = HologramSurface.ViewerPosition("world_nether", 0.0, 64.0, 0.0)
+        engine.incrementTick()
+        surface.tick(session)
+        verify(atLeast = 1) { entities.destroy(viewerId, match { it.size == 1 }) }
+
+        // Spawn new popup in hologram-free "world_nether" -> must NOT be falsely destroyed on first tick
+        val destroyedBefore = mutableListOf<IntArray>()
+        every { entities.destroy(viewerId, capture(destroyedBefore)) } returns Unit
+        surface.spawnPopup(
+            PopupSpec(
+                location = HologramLocation("world_nether", 1.0, 66.0, 1.0),
+                text = "<green>Nether popup",
+                durationTicks = 20,
+            ),
+        )
+        engine.incrementTick()
+        surface.tick(session)
+        assertTrue(destroyedBefore.isEmpty())
+
+        // Enforce MAX_POPUPS_PER_VIEWER cap (32): spawning 35 more evicts oldest
+        repeat(35) { idx ->
+            surface.spawnPopup(
+                PopupSpec(
+                    location = HologramLocation("world_nether", 1.0, 66.0, 1.0),
+                    text = "+$idx",
+                    durationTicks = 40,
+                ),
+            )
+        }
+        assertEquals(4, destroyedBefore.size)
+    }
+
+    @Test
+    fun `rayBoxDistance rejects NaN, normalizes direction, and hitDistance handles translated holograms`() {
+        // NaN inputs must never return 0.0 hit
+        assertEquals(-1.0, HologramSurface.rayBoxDistance(Double.NaN, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 10.0))
+        assertEquals(-1.0, HologramSurface.rayBoxDistance(0.0, 0.0, 0.0, Double.NaN, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 10.0))
+        assertEquals(-1.0, HologramSurface.rayBoxDistance(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, Double.NaN, 0.0, 0.0, 1.0, 1.0, 1.0, 10.0))
+
+        // Non-unit direction vector produces exact same distance as unit vector
+        val unitDist = HologramSurface.rayBoxDistance(0.0, 0.5, 0.5, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 5.0, 1.0, 1.0, 10.0)
+        val scaledDist = HologramSurface.rayBoxDistance(0.0, 0.5, 0.5, 5.0, 0.0, 0.0, 4.0, 0.0, 0.0, 5.0, 1.0, 1.0, 10.0)
+        assertEquals(4.0, unitDist, 1e-6)
+        assertEquals(unitDist, scaledDist, 1e-6)
+
+        // Translated hologram (translationY = 10f) is still hit by ranged click
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        val received = mutableListOf<ActionContext>()
+        engine.actions.register(object : Action {
+            override val id: String = "message"
+            override fun execute(viewer: ViewerSession, context: ActionContext) {
+                received += context
+            }
+        })
+
+        // Player at y=74 (eyeY=75.62) looking along +X at hologram anchored at y=65 with translationY=+10.5 (box y=75.5..75.85)
+        val pos = HologramSurface.ViewerPosition("world", 0.0, 74.0, 0.0, eyeY = 75.62, dirX = 1.0, dirY = 0.0, dirZ = 0.0)
+        val surface = HologramSurface(engine) { pos }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "translated",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 4.0, 65.0, 0.0),
+                lines = listOf("<aqua>High up"),
+                viewDistance = 20.0,
+                style = HologramStyle(translationY = 10.5f),
+                clickActions = listOf("[message] hit"),
+                clickDistance = 6.0,
+            ),
+        )
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+
+        assertTrue(surface.handlePlayerClick(viewer.uuid))
+        assertEquals(1, received.size)
+        assertEquals("hit", received.single().arguments)
+    }
+
+    @Test
+    fun `hoverActions supports built-in next_page action`() {
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val engine = testEngine(entities)
+        var pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0, eyeY = 65.62, dirX = -1.0, dirY = 0.0, dirZ = 0.0)
+        val surface = HologramSurface(engine) { pos }
+        engine.holograms.register(
+            HologramDefinition(
+                id = "hover-paged",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 3.0, 65.45, 0.0),
+                lines = emptyList(),
+                viewDistance = 16.0,
+                hoverActions = listOf("[next_page]"),
+                hoverDistance = 6.0,
+                pages = listOf(
+                    HologramPage(listOf("Page 1")),
+                    HologramPage(listOf("Page 2")),
+                ),
+            ),
+        )
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+        assertEquals(0, surface.getPage(viewer.uuid, "hover-paged"))
+
+        pos = HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0, eyeY = 65.62, dirX = 1.0, dirY = 0.0, dirZ = 0.0)
+        surface.tick(viewer)
+        assertEquals(1, surface.getPage(viewer.uuid, "hover-paged"))
+    }
+
+    @Test
+    fun `HologramModule disable unregisters popupHandler, packetListener, and surface before cleanupAll`() {
+        val order = mutableListOf<String>()
+        val entities = mockk<EntityPackets>(relaxed = true)
+        val backend = mockk<PacketBackend>(relaxed = true)
+        every { backend.entities } returns entities
+        var nextId = 2000
+        every { backend.nextEntityId() } answers { nextId++ }
+        every { backend.unregisterListener(any<PacketListener>()) } answers {
+            order += "unregisterListener"
+        }
+
+        val scheduler = object : Scheduler {
+            override fun runPlayer(uuid: UUID, task: () -> Unit) = task()
+            override fun runGlobal(task: () -> Unit) = task()
+            override fun runAt(world: String, x: Double, y: Double, z: Double, task: () -> Unit) = task()
+            override fun runAsync(task: () -> Unit) = task()
+            override fun runPlayerTimer(uuid: UUID, delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
+                mockk(relaxed = true)
+            override fun runGlobalTimer(delayTicks: Long, periodTicks: Long, task: () -> Unit): ScheduledTask =
+                mockk(relaxed = true)
+        }
+        val playerStorage = object : PlayerStorage {
+            override fun load(uuid: UUID) = CompletableFuture.completedFuture(PlayerSettings(uuid))
+            override fun save(settings: PlayerSettings) = CompletableFuture.completedFuture<Void>(null)
+            override fun close() {}
+        }
+        val holoStorage = object : HologramStorage {
+            override fun loadAll() = CompletableFuture.completedFuture(emptyList<HologramDefinition>())
+            override fun save(definition: HologramDefinition) = CompletableFuture.completedFuture<Void>(null)
+            override fun delete(id: String) = CompletableFuture.completedFuture(true)
+        }
+        val engine = PlacardEngine(
+            tempDir,
+            Logger.getAnonymousLogger(),
+            scheduler,
+            backend,
+            playerStorage,
+            holoStorage,
+            null,
+            { _, _ -> true },
+            { "world" },
+        )
+
+        val module = HologramModule { HologramSurface.ViewerPosition("world", 0.0, 64.0, 0.0) }
+        engine.modules.register(module)
+        engine.modules.enableModule(module)
+        val surface = engine.surface("hologram") as HologramSurface
+        assertTrue(engine.popupHandler != null)
+        engine.holograms.register(
+            HologramDefinition(
+                id = "mod-holo",
+                source = HologramSource.CONFIG,
+                location = HologramLocation("world", 2.0, 64.0, 0.0),
+                lines = listOf("<aqua>Module"),
+                viewDistance = 16.0,
+            ),
+        )
+        val viewer = engine.handleViewerJoin(
+            UUID.randomUUID(),
+            "Alex",
+            ViewerCapabilities(773, true, true, true, true, false),
+        )
+        surface.onViewerJoin(viewer)
+        surface.tick(viewer)
+
+        every { entities.destroy(any(), any()) } answers {
+            assertNull(engine.popupHandler)
+            assertNull(engine.surface("hologram"))
+            order += "destroy"
+        }
+
+        module.disable()
+
+        assertNull(engine.popupHandler)
+        assertNull(engine.surface("hologram"))
+        assertEquals(listOf("unregisterListener", "destroy"), order)
+        assertFalse(surface.handlePlayerClick(viewer.uuid))
     }
 }

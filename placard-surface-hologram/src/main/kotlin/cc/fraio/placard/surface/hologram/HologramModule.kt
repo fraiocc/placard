@@ -3,7 +3,6 @@ package cc.fraio.placard.surface.hologram
 import cc.fraio.placard.api.module.ModuleContext
 import cc.fraio.placard.api.module.PlacardModule
 import cc.fraio.placard.core.PlacardEngine
-
 import java.util.UUID
 
 class HologramModule(
@@ -27,14 +26,14 @@ class HologramModule(
     override fun disable() {
         val currentEngine = engine
         val currentSurface = surface
-        if (currentEngine != null && currentSurface != null) {
-            currentEngine.popupHandler = null
-            currentSurface.cleanupAll()
-            currentEngine.packetBackend.unregisterListener(currentSurface)
-            currentEngine.unregisterSurface(id)
-        }
         surface = null
         engine = null
+        if (currentEngine != null && currentSurface != null) {
+            currentEngine.popupHandler = null
+            currentEngine.packetBackend.unregisterListener(currentSurface)
+            currentEngine.unregisterSurface(id)
+            currentSurface.cleanupAll()
+        }
     }
 
     override fun reload() {
