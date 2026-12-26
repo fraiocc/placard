@@ -9,6 +9,12 @@ internal object TabPlayerSorter {
         lowerNameOf(a).compareTo(lowerNameOf(b))
     }
 
+    private val PRIORITY_COMPARATOR = compareByDescending<PriorityEntry> { it.priority }
+        .thenBy { it.lowerName }
+
+    private val SCORED_COMPARATOR = compareByDescending<ScoredEntry> { it.score }
+        .thenBy { it.lowerName }
+
     fun lowerNameOf(session: ViewerSession): String =
         (session as? ViewerSessionImpl)?.nameLower ?: session.name.lowercase()
 
@@ -18,21 +24,35 @@ internal object TabPlayerSorter {
         engine: PlacardEngine,
         preserveOrderWhenNone: Boolean,
     ): List<ViewerSession> = when (config.sortMode) {
-        TabSortMode.NONE -> if (preserveOrderWhenNone) all.toList() else sortAlphabetical(all)
+        TabSortMode.NONE -> if (preserveOrderWhenNone) {
+            if (all is List<*>) {
+                @Suppress("UNCHECKED_CAST")
+                all as List<ViewerSession>
+            } else {
+                all.toList()
+            }
+        } else {
+            sortAlphabetical(all)
+        }
         TabSortMode.ALPHABETICAL -> sortAlphabetical(all)
         TabSortMode.PROFILE_PRIORITY -> {
             val indexed = ArrayList<PriorityEntry>(all.size)
             for (session in all) {
                 indexed.add(PriorityEntry(session, session.activeProfile?.priority ?: Int.MIN_VALUE, lowerNameOf(session)))
             }
-            indexed.sortWith(compareByDescending<PriorityEntry> { it.priority }.thenBy { it.lowerName })
+            indexed.sortWith(PRIORITY_COMPARATOR)
             val result = ArrayList<ViewerSession>(indexed.size)
             for (entry in indexed) result.add(entry.session)
             result
         }
         TabSortMode.GROUP_WEIGHT -> sortByNumericPlaceholder(all, "group_weight", engine)
         TabSortMode.PLACEHOLDER -> {
-            val phKey = config.sortPlaceholder.trim().removePrefix("%").removeSuffix("%")
+            val phKey = config.sortPlaceholder.trim()
+                .removePrefix("<ph:")
+                .removeSuffix(">")
+                .removePrefix("%")
+                .removeSuffix("%")
+                .trim()
             if (phKey.isEmpty()) sortAlphabetical(all) else sortByNumericPlaceholder(all, phKey, engine)
         }
     }
@@ -53,7 +73,7 @@ internal object TabPlayerSorter {
             val score = engine.placeholders.resolve(session, phKey)?.text?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
             scored.add(ScoredEntry(session, score, lowerNameOf(session)))
         }
-        scored.sortWith(compareByDescending<ScoredEntry> { it.score }.thenBy { it.lowerName })
+        scored.sortWith(SCORED_COMPARATOR)
         val result = ArrayList<ViewerSession>(scored.size)
         for (entry in scored) result.add(entry.session)
         return result

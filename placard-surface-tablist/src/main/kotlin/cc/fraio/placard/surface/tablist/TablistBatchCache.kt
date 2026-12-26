@@ -13,35 +13,33 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal class TablistBatchCache(
     private val engine: PlacardEngine,
+    private val surfaceId: String = "tablist",
 ) {
-    private val renderedNameCache = ConcurrentHashMap<UUID, CachedName>()
+    private val renderedNameCache = ConcurrentHashMap<NameVariantKey, ConcurrentHashMap<UUID, CachedName>>()
     private val sortedListCache = ConcurrentHashMap<SortCacheKey, CachedOrder>()
-    private val renderedBatchCache = ConcurrentHashMap<RenderedBatchKey, CachedRenderedBatch>()
-    private val buildingBatch = AtomicBoolean(false)
+    private val slots = ConcurrentHashMap<RenderedBatchKey, BatchSlot>()
     private val generation = AtomicLong(0L)
     private val nextBatchId = AtomicLong(0L)
 
     @Volatile
-    private var hotBatch: CachedRenderedBatch? = null
+    private var hotSlot: BatchSlot? = null
 
     fun markStale() {
         generation.incrementAndGet()
         sortedListCache.clear()
-        hotBatch?.tick = -1L
-        for (batch in renderedBatchCache.values) {
-            batch.tick = -1L
-        }
     }
 
     fun invalidateBatches() {
         generation.incrementAndGet()
-        hotBatch = null
+        hotSlot = null
         sortedListCache.clear()
-        renderedBatchCache.clear()
+        slots.clear()
     }
 
     fun onViewerQuit(uuid: UUID) {
-        renderedNameCache.remove(uuid)
+        for (variantMap in renderedNameCache.values) {
+            variantMap.remove(uuid)
+        }
         markStale()
     }
 
@@ -56,62 +54,82 @@ internal class TablistBatchCache(
         supportsObjects: Boolean,
         tick: Long,
     ): CachedRenderedBatch {
-        val hot = hotBatch
+        val currentGen = generation.get()
+
+        val hot = hotSlot
         if (hot != null && hot.matches(config, supportsObjects)) {
-            if (hot.tick == tick) return hot
-            scheduleAsyncRebuild(viewer, config, supportsObjects, tick, hot)
-            return hotBatch?.takeIf { it.matches(config, supportsObjects) } ?: hot
+            val pub = hot.published
+            if (pub != null) {
+                if (pub.generation == currentGen && pub.tick == tick) return pub.batch
+                scheduleAsyncRebuild(hot, viewer, config, supportsObjects, tick, pub.batch, currentGen)
+                return hot.published?.batch ?: pub.batch
+            }
         }
 
         val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
-        val fast = renderedBatchCache[key]
-        if (fast != null && fast.tick == tick) {
-            hotBatch = fast
-            return fast
+        var slot = slots[key]
+        if (slot == null) {
+            if (slots.size >= MAX_CACHE_KEYS) {
+                slots.clear()
+                hotSlot = null
+            }
+            val created = BatchSlot(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
+            slot = slots.putIfAbsent(key, created) ?: created
         }
-        if (fast != null) {
-            scheduleAsyncRebuild(viewer, config, supportsObjects, tick, fast)
-            return renderedBatchCache[key] ?: fast
+
+        val pub = slot.published
+        if (pub != null) {
+            hotSlot = slot
+            if (pub.generation == currentGen && pub.tick == tick) return pub.batch
+            scheduleAsyncRebuild(slot, viewer, config, supportsObjects, tick, pub.batch, currentGen)
+            return slot.published?.batch ?: pub.batch
         }
-        if (renderedBatchCache.size >= 64) {
-            renderedBatchCache.clear()
+
+        synchronized(slot) {
+            val again = slot.published
+            if (again != null && again.generation == generation.get() && again.tick == tick) {
+                hotSlot = slot
+                return again.batch
+            }
+            val buildGen = generation.get()
+            val built = buildRenderedBatch(viewer, config, supportsObjects, tick, again?.batch)
+            if (generation.get() == buildGen) {
+                slot.published = PublishedBatch(built, tick, buildGen)
+                hotSlot = slot
+            }
+            return built
         }
-        val created = checkNotNull(
-            renderedBatchCache.compute(key) { _, existing ->
-                if (existing != null && existing.tick == tick) {
-                    return@compute existing
-                }
-                buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
-            },
-        )
-        hotBatch = created
-        return created
     }
 
     private fun scheduleAsyncRebuild(
+        slot: BatchSlot,
         viewer: ViewerSession,
         config: TablistConfig,
         supportsObjects: Boolean,
         tick: Long,
         existing: CachedRenderedBatch,
+        gen: Long,
     ) {
-        if (!buildingBatch.compareAndSet(false, true)) return
-        val gen = generation.get()
+        if (!slot.building.compareAndSet(false, true)) return
         try {
             engine.scheduler.runAsync {
                 try {
                     val rebuilt = buildRenderedBatch(viewer, config, supportsObjects, tick, existing)
                     if (generation.get() == gen) {
-                        val key = RenderedBatchKey(config.sortMode, config.sortPlaceholder, config.playerFormat, supportsObjects)
-                        renderedBatchCache[key] = rebuilt
-                        hotBatch = rebuilt
+                        slot.published = PublishedBatch(rebuilt, tick, gen)
+                        hotSlot = slot
+                        if (rebuilt !== existing) {
+                            for (online in engine.viewers.all()) {
+                                online.markDirty(surfaceId)
+                            }
+                        }
                     }
                 } finally {
-                    buildingBatch.set(false)
+                    slot.building.set(false)
                 }
             }
         } catch (t: Throwable) {
-            buildingBatch.set(false)
+            slot.building.set(false)
             throw t
         }
     }
@@ -126,49 +144,48 @@ internal class TablistBatchCache(
         val entries = getSortedEntries(config, tick)
         val names = if (config.hasPlayerFormat) {
             val compiledFormat = engine.templates.compile(config.playerFormat)
+            val variantMap = variantNameCache(config.playerFormat, supportsObjects)
             val cacheCap = maxOf(MIN_NAME_CACHE_SIZE, entries.size * 2)
             ArrayList<Component>(entries.size).also { list ->
                 for (target in entries) {
-                    list.add(getRenderedPlayerName(viewer, target, config.playerFormat, compiledFormat, supportsObjects, tick, cacheCap))
+                    list.add(getRenderedPlayerName(viewer, target, compiledFormat, variantMap, tick, cacheCap))
                 }
             }
         } else {
             emptyList()
         }
-        return if (existing != null && existing.sortMode == config.sortMode && sameBatchContent(existing, entries, names)) {
-            existing.tick = tick
-            existing
-        } else {
-            val indexByUuid = HashMap<UUID, Int>((entries.size * 4) / 3 + 1)
-            for (i in entries.indices) {
-                indexByUuid[entries[i].uuid] = i
-            }
-            val prevId = existing?.id ?: -1L
-            val deltaWithOrder = if (existing != null && config.sortMode != TabSortMode.NONE) {
-                computeDelta(existing, entries, names, includeOrder = true)
-            } else {
-                null
-            }
-            val deltaNoOrder = if (existing != null && config.sortMode == TabSortMode.NONE) {
-                computeDelta(existing, entries, names, includeOrder = false)
-            } else {
-                null
-            }
-            CachedRenderedBatch(
-                id = nextBatchId.incrementAndGet(),
-                prevBatchId = prevId,
-                tick = tick,
-                sortMode = config.sortMode,
-                sortPlaceholder = config.sortPlaceholder,
-                format = config.playerFormat,
-                supportsObjects = supportsObjects,
-                entries = entries,
-                names = names,
-                indexByUuid = indexByUuid,
-                deltaWithOrder = deltaWithOrder,
-                deltaNoOrder = deltaNoOrder,
-            )
+        if (existing != null && existing.sortMode == config.sortMode && sameBatchContent(existing, entries, names)) {
+            return existing
         }
+
+        val indexByUuid = HashMap<UUID, Int>((entries.size * 4) / 3 + 1)
+        for (i in entries.indices) {
+            indexByUuid[entries[i].uuid] = i
+        }
+        val prevId = existing?.id ?: -1L
+        val deltaWithOrder = if (existing != null && config.sortMode != TabSortMode.NONE) {
+            computeDelta(existing, entries, names, includeOrder = true)
+        } else {
+            null
+        }
+        val deltaNoOrder = if (existing != null) {
+            computeDelta(existing, entries, names, includeOrder = false)
+        } else {
+            null
+        }
+        return CachedRenderedBatch(
+            id = nextBatchId.incrementAndGet(),
+            prevBatchId = prevId,
+            sortMode = config.sortMode,
+            sortPlaceholder = config.sortPlaceholder,
+            format = config.playerFormat,
+            supportsObjects = supportsObjects,
+            entries = entries,
+            names = names,
+            indexByUuid = indexByUuid,
+            deltaWithOrder = deltaWithOrder,
+            deltaNoOrder = deltaNoOrder,
+        )
     }
 
     private fun computeDelta(
@@ -226,34 +243,38 @@ internal class TablistBatchCache(
         return true
     }
 
+    private fun variantNameCache(format: String, supportsObjects: Boolean): ConcurrentHashMap<UUID, CachedName> {
+        val key = NameVariantKey(format, supportsObjects)
+        renderedNameCache[key]?.let { return it }
+        if (renderedNameCache.size >= MAX_NAME_VARIANTS) {
+            renderedNameCache.clear()
+        }
+        return renderedNameCache.computeIfAbsent(key) { ConcurrentHashMap() }
+    }
+
     private fun getRenderedPlayerName(
         viewer: ViewerSession,
         target: ViewerSession,
-        format: String,
         compiledFormat: Template,
-        supportsObjects: Boolean,
+        variantMap: ConcurrentHashMap<UUID, CachedName>,
         tick: Long,
         cacheCap: Int,
     ): Component {
-        val cached = renderedNameCache[target.uuid]
-        if (cached != null &&
-            cached.tick == tick &&
-            cached.supportsObjects == supportsObjects &&
-            (cached.format === format || cached.format == format)
-        ) {
+        val cached = variantMap[target.uuid]
+        if (cached != null && cached.tick == tick) {
             return cached.component
         }
         val rendered = compiledFormat.render(RenderContext(viewer, tick, target.uuid))
-        val sameKey = cached != null && cached.supportsObjects == supportsObjects && (cached.format === format || cached.format == format)
-        if (sameKey && (cached.component === rendered || cached.component == rendered)) {
-            cached.tick = tick
-            return cached.component
+        val component = if (cached != null && (cached.component === rendered || cached.component == rendered)) {
+            cached.component
+        } else {
+            rendered
         }
-        if (renderedNameCache.size >= cacheCap) {
-            renderedNameCache.clear()
+        if (variantMap.size >= cacheCap) {
+            variantMap.clear()
         }
-        renderedNameCache[target.uuid] = CachedName(tick, format, supportsObjects, rendered)
-        return rendered
+        variantMap[target.uuid] = CachedName(tick, component)
+        return component
     }
 
     private fun getSortedEntries(config: TablistConfig, tick: Long): List<ViewerSession> {
@@ -262,18 +283,42 @@ internal class TablistBatchCache(
         if (cached != null && cached.tick == tick) {
             return cached.entries
         }
-        val sorted = sortEntries(engine.viewers.all(), config)
+        val sorted = TabPlayerSorter.sort(engine.viewers.all(), config, engine, preserveOrderWhenNone = true)
         sortedListCache[key] = CachedOrder(tick, sorted)
         return sorted
     }
 
-    private fun sortEntries(all: Collection<ViewerSession>, config: TablistConfig): List<ViewerSession> =
-        TabPlayerSorter.sort(all, config, engine, preserveOrderWhenNone = true)
+    private class PublishedBatch(
+        val batch: CachedRenderedBatch,
+        val tick: Long,
+        val generation: Long,
+    )
 
-    private class CachedName(
-        @Volatile var tick: Long,
+    private class BatchSlot(
+        val sortMode: TabSortMode,
+        val sortPlaceholder: String,
         val format: String,
         val supportsObjects: Boolean,
+    ) {
+        val building = AtomicBoolean(false)
+
+        @Volatile
+        var published: PublishedBatch? = null
+
+        fun matches(config: TablistConfig, supportsObjects: Boolean): Boolean =
+            this.supportsObjects == supportsObjects &&
+                this.sortMode == config.sortMode &&
+                (this.format === config.playerFormat || this.format == config.playerFormat) &&
+                (this.sortPlaceholder === config.sortPlaceholder || this.sortPlaceholder == config.sortPlaceholder)
+    }
+
+    private data class NameVariantKey(
+        val format: String,
+        val supportsObjects: Boolean,
+    )
+
+    private class CachedName(
+        val tick: Long,
         val component: Component,
     )
 
@@ -292,6 +337,8 @@ internal class TablistBatchCache(
     )
 
     private companion object {
+        const val MAX_CACHE_KEYS = 64
+        const val MAX_NAME_VARIANTS = 32
         const val MIN_NAME_CACHE_SIZE = 4096
     }
 }
@@ -299,7 +346,6 @@ internal class TablistBatchCache(
 internal class CachedRenderedBatch(
     val id: Long,
     val prevBatchId: Long,
-    @Volatile var tick: Long,
     val sortMode: TabSortMode,
     val sortPlaceholder: String,
     val format: String,
@@ -318,12 +364,6 @@ internal class CachedRenderedBatch(
 
     fun deltaUpdates(includeOrder: Boolean): List<TabPlayerUpdate>? =
         if (includeOrder) deltaWithOrder else deltaNoOrder
-
-    fun matches(config: TablistConfig, supportsObjects: Boolean): Boolean =
-        this.supportsObjects == supportsObjects &&
-            this.sortMode == config.sortMode &&
-            (this.format === config.playerFormat || this.format == config.playerFormat) &&
-            (this.sortPlaceholder === config.sortPlaceholder || this.sortPlaceholder == config.sortPlaceholder)
 
     fun fullUpdates(includeOrder: Boolean): List<TabPlayerUpdate> {
         val existing = if (includeOrder) cachedFullWithOrder else cachedFullNoOrder

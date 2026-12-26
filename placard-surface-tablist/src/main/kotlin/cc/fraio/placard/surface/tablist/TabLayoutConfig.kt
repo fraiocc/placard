@@ -27,6 +27,7 @@ data class LayoutGroupConfig(
         if (this === other) return true
         if (other !is LayoutGroupConfig) return false
         return id == other.id &&
+            condition == other.condition &&
             slots.contentEquals(other.slots) &&
             format == other.format &&
             overflowText == other.overflowText
@@ -34,6 +35,7 @@ data class LayoutGroupConfig(
 
     override fun hashCode(): Int {
         var result = id.hashCode()
+        result = 31 * result + condition.hashCode()
         result = 31 * result + slots.contentHashCode()
         result = 31 * result + (format?.hashCode() ?: 0)
         result = 31 * result + (overflowText?.hashCode() ?: 0)
@@ -52,14 +54,32 @@ data class TabLayoutConfig(
     val fixedSlots: Map<Int, FixedSlotConfig> = emptyMap(),
     val groups: List<LayoutGroupConfig> = emptyList(),
 ) {
+    init {
+        require(slotCount in 1..80) { "slotCount must be in 1..80, got $slotCount" }
+    }
+
+    @Volatile
+    internal var compiledCache: CompiledLayout? = null
+
     fun visualIndex(logicalSlot: Int): Int {
-        if (direction == TabLayoutDirection.COLUMNS || slotCount <= 20) return logicalSlot
+        if (direction == TabLayoutDirection.COLUMNS || slotCount <= 20 || logicalSlot !in 0 until slotCount) {
+            return logicalSlot
+        }
         val cols = ((slotCount + 19) / 20).coerceAtLeast(1)
         val rows = (slotCount + cols - 1) / cols
-        val row = logicalSlot / cols
-        val col = logicalSlot % cols
-        val mapped = col * rows + row
-        return if (mapped in 0 until slotCount) mapped else logicalSlot
+        val lastColRows = slotCount - (cols - 1) * rows
+        val fullRowSlots = lastColRows * cols
+        return if (logicalSlot < fullRowSlots) {
+            val row = logicalSlot / cols
+            val col = logicalSlot % cols
+            col * rows + row
+        } else {
+            val rem = logicalSlot - fullRowSlots
+            val shortCols = (cols - 1).coerceAtLeast(1)
+            val row = lastColRows + rem / shortCols
+            val col = rem % shortCols
+            col * rows + row
+        }
     }
 
     companion object {
@@ -70,7 +90,7 @@ data class TabLayoutConfig(
                 val parsed = parseOne(key.toString(), child, conditions)
                 if (parsed != null) result += parsed
             }
-            return result.sortedByDescending { it.priority }
+            return result.sortedWith(compareByDescending<TabLayoutConfig> { it.priority }.thenBy { it.id })
         }
 
         fun parseOne(
