@@ -85,6 +85,7 @@ class PlacardEngine(
     private val surfaces = ConcurrentHashMap<String, Surface>()
     @Volatile
     private var surfaceSnapshot: List<Surface> = emptyList()
+    private val pendingJoins = ConcurrentHashMap<UUID, ViewerSessionImpl>()
     private val surfaceConfigParsers = ConcurrentHashMap<String, (org.spongepowered.configurate.ConfigurationNode) -> SurfaceConfig?>()
     private val configLoader = ConfigLoader(dataDir, logger)
     private val tickCounter = AtomicLong(0L)
@@ -197,6 +198,10 @@ class PlacardEngine(
         surfaceConfigParsers[surfaceId] = parser
     }
 
+    fun unregisterSurfaceConfigParser(surfaceId: String) {
+        surfaceConfigParsers.remove(surfaceId)
+    }
+
     private val reloadLock = Any()
 
     override fun reload(): ReloadResult = synchronized(reloadLock) {
@@ -251,6 +256,8 @@ class PlacardEngine(
                 null
             }
 
+        modules.reloadAll()
+
         for (viewer in viewers.all()) {
             scheduler.runPlayer(viewer.uuid) {
                 if (viewers.get(viewer.uuid) === viewer) {
@@ -259,7 +266,6 @@ class PlacardEngine(
             }
         }
 
-        modules.reloadAll()
         val elapsedMs = (System.nanoTime() - start) / 1_000_000L
         ReloadResult.Success(elapsedMs)
     }
@@ -271,7 +277,7 @@ class PlacardEngine(
         onReady: (ViewerSessionImpl) -> Unit = {},
     ): ViewerSessionImpl {
         val session = ViewerSessionImpl(uuid, name, capabilities)
-        viewers.add(session)
+        pendingJoins[uuid] = session
 
         playerStorage.load(uuid)
             .exceptionally { err ->
@@ -280,7 +286,7 @@ class PlacardEngine(
             }
             .thenAccept { settings ->
                 scheduler.runPlayer(uuid) {
-                    if (viewers.get(uuid) !== session) return@runPlayer
+                    if (!pendingJoins.remove(uuid, session)) return@runPlayer
                     if (session.profileOverride == null) {
                         session.profileOverride = settings.profileOverride
                     }
@@ -294,12 +300,13 @@ class PlacardEngine(
                         }
                     }
                     session.settingsLoaded = true
-                    reevaluateProfile(session)
+                    viewers.add(session)
                     for (surface in surfaceSnapshot) {
                         runCatching { surface.onViewerJoin(session) }.onFailure { err ->
                             logger.log(Level.WARNING, "Surface '${surface.id}' join error for ${session.uuid}", err)
                         }
                     }
+                    reevaluateProfile(session)
                     onReady(session)
                 }
             }
@@ -307,6 +314,7 @@ class PlacardEngine(
     }
 
     fun handleViewerQuit(uuid: UUID): CompletableFuture<Void> {
+        pendingJoins.remove(uuid)
         val session = viewers.remove(uuid) ?: return CompletableFuture.completedFuture(null)
         for (surface in surfaceSnapshot) {
             runCatching { surface.onViewerQuit(session) }.onFailure { err ->
@@ -360,6 +368,7 @@ class PlacardEngine(
     }
 
     fun shutdown() {
+        pendingJoins.clear()
         for (viewer in viewers.all()) {
             val session = viewers.remove(viewer.uuid) ?: continue
             for (surface in surfaceSnapshot) {

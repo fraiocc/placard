@@ -44,7 +44,9 @@ object DisplayMetadata {
         flags = flags or ((alignment.bits and 0x03) shl 3)
 
         val entries = ArrayList<MetadataEntry>(11)
-        if (interpolationDelay != 0) entries += MetadataEntry.IntVal(8, interpolationDelay)
+        if (interpolationDelay != 0 || interpolationDuration > 0) {
+            entries += MetadataEntry.IntVal(8, interpolationDelay)
+        }
         if (interpolationDuration != 0) entries += MetadataEntry.IntVal(9, interpolationDuration)
         entries += MetadataEntry.Vector3Val(11, translationX, translationY, translationZ)
         entries += MetadataEntry.Vector3Val(12, scaleX, scaleY, scaleZ)

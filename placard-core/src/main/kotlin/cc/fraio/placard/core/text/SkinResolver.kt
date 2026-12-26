@@ -3,6 +3,7 @@ package cc.fraio.placard.core.text
 import cc.fraio.placard.core.scheduler.Scheduler
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 data class SkinProfile(
     val name: String?,
@@ -28,6 +29,25 @@ class SkinResolver(
     private val cache = ConcurrentHashMap<String, SkinProfile>(64)
     private val failedAt = ConcurrentHashMap<String, Long>()
     private val inflight = ConcurrentHashMap.newKeySet<String>()
+    private val versionCounter = AtomicLong(0L)
+
+    fun version(): Long = versionCounter.get()
+
+    fun cached(key: String): SkinProfile? {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return null
+        return cache[trimmed.lowercase()]
+    }
+
+    fun isPendingOrFailed(key: String): Boolean {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return true
+        val cacheKey = trimmed.lowercase()
+        if (lookupBackend == null) return true
+        if (cacheKey in inflight) return true
+        val lastFail = failedAt[cacheKey] ?: return false
+        return clockMillis() - lastFail < negativeCacheTtlMillis
+    }
 
     fun resolveOrSchedule(key: String, onResolved: (() -> Unit)? = null): SkinProfile? {
         val trimmed = key.trim()
@@ -86,6 +106,7 @@ class SkinResolver(
             cache.clear()
         }
         cache[key] = profile
+        versionCounter.incrementAndGet()
     }
 
     private fun recordFailure(key: String) {

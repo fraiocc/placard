@@ -209,6 +209,8 @@ class ViewerRegistryImpl : ViewerRegistry {
 
     override fun get(uuid: UUID): ViewerSessionImpl? = sessions[uuid]
 
+    fun rosterVersion(): Long = version.get()
+
     override fun all(): Collection<ViewerSessionImpl> {
         snapshot?.let { return it }
         synchronized(snapshotLock) {

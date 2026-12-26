@@ -1,5 +1,6 @@
 package cc.fraio.placard.core.text
 
+import cc.fraio.placard.api.text.IconDefinition
 import cc.fraio.placard.api.text.RenderContext
 import cc.fraio.placard.api.text.Template
 import cc.fraio.placard.api.text.TemplateCompiler
@@ -140,7 +141,7 @@ class TemplateEngine(
             }
         }
 
-        val subject = resolveSubject(context)
+        val subject = resolveSubject(context) ?: return Component.empty()
 
         if (plan.singlePhKey != null) {
             val resolved = placeholders.resolve(subject, plan.singlePhKey)?.text
@@ -174,11 +175,17 @@ class TemplateEngine(
             return stable
         }
 
-        val cache = template.getOrCreateMemoCache()
+        val supportsObjects = !plan.hasIcons || context.viewer.capabilities.supportsObjectComponents
+        val cache = if (supportsObjects) template.getOrCreateMemoCache() else template.getOrCreateFallbackMemoCache()
         val prev = cache[subject.uuid]
-        val total = plan.phKeys.size + plan.animIds.size
-        val validPrev = (prev?.key as? Array<*>)?.takeIf { it.size == total }
-        var currentValues: Array<String?>? = if (validPrev != null) null else arrayOfNulls(total)
+        val iconVer = if (plan.hasIcons) icons.version() else 0L
+        val total = plan.phKeys.size + plan.animIds.size + plan.iconAliases.size
+        val validPrev = if (prev != null && prev.iconVersion == iconVer) {
+            (prev.key as? Array<*>)?.takeIf { it.size == total }
+        } else {
+            null
+        }
+        var currentValues: Array<Any?>? = if (validPrev != null) null else arrayOfNulls(total)
         var idx = 0
 
         for (phKey in plan.phKeys) {
@@ -187,7 +194,7 @@ class TemplateEngine(
                 if (validPrev[idx] != resolved) {
                     currentValues = arrayOfNulls(total)
                     for (j in 0 until idx) {
-                        currentValues[j] = validPrev[j] as? String
+                        currentValues[j] = validPrev[j]
                     }
                     currentValues[idx] = resolved
                 }
@@ -204,7 +211,7 @@ class TemplateEngine(
                 if (dynamicFrame || validPrev[idx] != frame) {
                     currentValues = arrayOfNulls(total)
                     for (j in 0 until idx) {
-                        currentValues[j] = validPrev[j] as? String
+                        currentValues[j] = validPrev[j]
                     }
                     currentValues[idx] = frame
                 }
@@ -214,17 +221,40 @@ class TemplateEngine(
             idx++
         }
 
+        val iconStartIdx = idx
+        for (alias in plan.iconAliases) {
+            val iconState = resolveIconMemoState(alias, subject, supportsObjects)
+            if (currentValues == null && validPrev != null) {
+                if (iconState === UNCACHED_HEAD_MISS || (validPrev[idx] !== iconState && validPrev[idx] != iconState)) {
+                    currentValues = arrayOfNulls(total)
+                    for (j in 0 until idx) {
+                        currentValues[j] = validPrev[j]
+                    }
+                    currentValues[idx] = iconState
+                }
+            } else {
+                currentValues?.set(idx, iconState)
+            }
+            idx++
+        }
+
         if (currentValues == null && prev != null) {
             return prev.component
         }
 
         val rendered = renderDynamic(segments, context)
+        if (plan.hasIcons && supportsObjects && currentValues != null) {
+            var i = iconStartIdx
+            for (alias in plan.iconAliases) {
+                currentValues[i++] = resolveIconMemoState(alias, subject, supportsObjects = true)
+            }
+        }
         val stable = if (prev != null && prev.component == rendered) prev.component else rendered
         val cap = maxOf(MAX_MEMO_VIEWERS, allViewers().size * 2)
         if (cache.size >= cap) {
             cache.clear()
         }
-        cache[subject.uuid] = MemoEntry(currentValues, stable)
+        cache[subject.uuid] = MemoEntry(currentValues, stable, iconVer)
         return stable
     }
 
@@ -257,8 +287,7 @@ class TemplateEngine(
 
     private fun buildMemoPlan(normalized: String, segments: List<TemplateSegment>): MemoPlan? {
         if (segments.size != 1 || segments[0] !is TemplateSegment.Literal) return null
-        if (normalized.contains("<icon:", ignoreCase = true) ||
-            normalized.contains("<scroll", ignoreCase = true) ||
+        if (normalized.contains("<scroll", ignoreCase = true) ||
             normalized.contains("<anim_gradient", ignoreCase = true) ||
             normalized.contains("<agradient", ignoreCase = true)
         ) {
@@ -266,21 +295,52 @@ class TemplateEngine(
         }
         val phKeys = PH_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
         val animIds = ANIM_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
-        if (phKeys.isEmpty() && animIds.isEmpty()) return null
+        val iconAliases = ICON_TAG_REGEX.findAll(normalized).map { it.groupValues[1] }.distinct().toList()
+        if (iconAliases.isEmpty() && normalized.contains("<icon", ignoreCase = true)) return null
+        if (phKeys.isEmpty() && animIds.isEmpty() && iconAliases.isEmpty()) return null
         val hasExternal = EXTERNAL_TAG_HINT.containsMatchIn(normalized)
-        val isGlobalCandidate = !hasExternal && phKeys.all { placeholders.isGlobalKey(it) }
-        val singlePh = if (phKeys.size == 1 && animIds.isEmpty()) phKeys[0] else null
+        val isGlobalCandidate = !hasExternal && iconAliases.isEmpty() && phKeys.all { placeholders.isGlobalKey(it) }
+        val singlePh = if (phKeys.size == 1 && animIds.isEmpty() && iconAliases.isEmpty()) phKeys[0] else null
         return MemoPlan(
             phKeys = phKeys.toTypedArray(),
             animIds = animIds.toTypedArray(),
+            iconAliases = iconAliases.toTypedArray(),
             hasExternalTags = hasExternal,
             isGlobalCandidate = isGlobalCandidate,
             singlePhKey = singlePh,
         )
     }
 
+    private fun resolveIconMemoState(alias: String, subject: ViewerSession, supportsObjects: Boolean): Any {
+        if (!supportsObjects) return FALLBACK_ICON_SENTINEL
+        val def = icons.get(alias) ?: return MISSING_ICON_SENTINEL
+        if (def is IconDefinition.Sprite) return SPRITE_ICON_SENTINEL
+        val head = def as IconDefinition.Head
+        val resolvedSource = expandIconSource(head.source, subject)
+        if (resolvedSource.isBlank()) return EMPTY_HEAD_SENTINEL
+        val profile = skinResolver.cached(resolvedSource)
+        if (profile != null) return profile
+        return if (skinResolver.isPendingOrFailed(resolvedSource)) LOADING_HEAD_SENTINEL else UNCACHED_HEAD_MISS
+    }
+
+    private fun expandIconSource(source: String, subject: ViewerSession): String {
+        val trimmed = source.trim()
+        if (trimmed.length > 5 && trimmed.startsWith("<ph:") && trimmed.endsWith('>')) {
+            val key = trimmed.substring(4, trimmed.length - 1)
+            if (key.indexOf('>') < 0) {
+                return placeholders.resolve(subject, key)?.text.orEmpty()
+            }
+        } else if (trimmed.length >= 3 && trimmed.startsWith('%') && trimmed.endsWith('%')) {
+            val key = trimmed.substring(1, trimmed.length - 1)
+            if (key.indexOf('%') < 0) {
+                return placeholders.resolve(subject, key)?.text.orEmpty()
+            }
+        }
+        return source
+    }
+
     internal fun renderDynamic(segments: List<TemplateSegment>, context: RenderContext): Component {
-        val subject = resolveSubject(context)
+        val subject = resolveSubject(context) ?: return Component.empty()
         val evaluated = if (segments.size == 1 && segments[0] is TemplateSegment.Literal) {
             (segments[0] as TemplateSegment.Literal).text
         } else {
@@ -309,8 +369,11 @@ class TemplateEngine(
             frame.contains("<fallback>", ignoreCase = true) ||
             (extraTagResolver != null && EXTERNAL_TAG_HINT.containsMatchIn(frame))
 
-    private fun resolveSubject(context: RenderContext): ViewerSession =
-        context.targetUuid?.let(viewerLookup) ?: context.viewer
+    private fun resolveSubject(context: RenderContext): ViewerSession? {
+        val targetUuid = context.targetUuid ?: return context.viewer
+        if (targetUuid == context.viewer.uuid) return context.viewer
+        return viewerLookup(targetUuid)
+    }
 
     private class StaticTemplate(
         override val raw: String,
@@ -323,14 +386,18 @@ class TemplateEngine(
     internal class MemoPlan(
         val phKeys: Array<String>,
         val animIds: Array<String>,
+        val iconAliases: Array<String>,
         val hasExternalTags: Boolean,
         val isGlobalCandidate: Boolean,
         val singlePhKey: String?,
-    )
+    ) {
+        val hasIcons: Boolean get() = iconAliases.isNotEmpty()
+    }
 
     internal class MemoEntry(
         val key: Any?,
         val component: Component,
+        val iconVersion: Long = 0L,
     )
 
     internal class GlobalMemoEntry(
@@ -347,6 +414,9 @@ class TemplateEngine(
     ) : Template {
         @Volatile
         private var memoCache: ConcurrentHashMap<UUID, MemoEntry>? = null
+
+        @Volatile
+        private var fallbackMemoCache: ConcurrentHashMap<UUID, MemoEntry>? = null
 
         @Volatile
         var valueCache: ConcurrentHashMap<String, Component>? =
@@ -372,6 +442,18 @@ class TemplateEngine(
             }
         }
 
+        fun getOrCreateFallbackMemoCache(): ConcurrentHashMap<UUID, MemoEntry> {
+            val current = fallbackMemoCache
+            if (current != null) return current
+            synchronized(this) {
+                val again = fallbackMemoCache
+                if (again != null) return again
+                val created = ConcurrentHashMap<UUID, MemoEntry>(16)
+                fallbackMemoCache = created
+                return created
+            }
+        }
+
         fun disableValueCache() {
             val prev = valueCache
             valueCache = null
@@ -390,6 +472,7 @@ class TemplateEngine(
 
         fun evictViewer(uuid: UUID) {
             memoCache?.remove(uuid)
+            fallbackMemoCache?.remove(uuid)
         }
     }
 
@@ -397,10 +480,17 @@ class TemplateEngine(
         const val MAX_MEMO_VIEWERS = 2048
         const val MAX_VALUE_CACHE = 512
         const val NULL_SENTINEL = "\u0000"
+        val FALLBACK_ICON_SENTINEL = Any()
+        val MISSING_ICON_SENTINEL = Any()
+        val SPRITE_ICON_SENTINEL = Any()
+        val EMPTY_HEAD_SENTINEL = Any()
+        val LOADING_HEAD_SENTINEL = Any()
+        val UNCACHED_HEAD_MISS = Any()
         val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback|scroll|anim_gradient|agradient)(:|>)", RegexOption.IGNORE_CASE)
         val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)", RegexOption.IGNORE_CASE)
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
         val PH_TAG_REGEX = Regex("<ph(?:_raw)?:([^>]+)>")
         val ANIM_TAG_REGEX = Regex("<anim:([^>]+)>")
+        val ICON_TAG_REGEX = Regex("<icon:([^>]+)>", RegexOption.IGNORE_CASE)
     }
 }

@@ -50,6 +50,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
     private val playerSnapshots = ConcurrentHashMap<UUID, TargetPlayerState>()
     private val viewerPositions = ConcurrentHashMap<UUID, HologramSurface.ViewerPosition>()
     private val playerPings = ConcurrentHashMap<UUID, Int>()
+    private val permissionSnapshots = ConcurrentHashMap<UUID, ConcurrentHashMap<String, Boolean>>()
+    private val activePermissionNodes = ConcurrentHashMap.newKeySet<String>()
     private lateinit var scheduler: PaperScheduler
     private var updateChecker: UpdateChecker? = null
     private var papiHook: PlaceholderApiHook? = null
@@ -87,9 +89,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
                 YamlHologramStorage(dataDir.resolve("holograms"), scheduler, conditions)
             },
             skinLookupBackend = PaperSkinLookupBackend(),
-            permissionChecker = { viewer, perm ->
-                Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.hasPermission(perm) == true
-            },
+            permissionChecker = ::checkPermission,
             worldResolver = { viewer ->
                 playerSnapshots[viewer.uuid]?.world
                     ?: Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.world?.name
@@ -101,9 +101,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
             registry = engine.conditions,
             snapshotLookup = playerSnapshots::get,
             rankLookup = { uuid -> luckPermsHook?.snapshot(uuid) },
-            permissionChecker = { viewer, perm ->
-                Bukkit.getPlayer(viewer.uuid)?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.hasPermission(perm) == true
-            },
+            permissionChecker = ::checkPermission,
             serverNameLookup = { proxyBridgeHook?.snapshot?.serverName },
         )
         proxyBridgeHook = ProxyBridgeHook(this, engine).also { it.install() }
@@ -185,6 +183,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
         playerSnapshots.clear()
         viewerPositions.clear()
         playerPings.clear()
+        permissionSnapshots.clear()
+        activePermissionNodes.clear()
         papiHook?.clearAll()
         luckPermsHook?.uninstall()
         luckPermsHook = null
@@ -217,6 +217,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
             if (!player.isOnline || engine.viewers.get(player.uniqueId) !== session) return@handleViewerJoin
             capturePlayerSnapshot(player)
             engine.placeholders.refreshEntitySnapshots(session)
+            papiHook?.refreshPlayer(player)
+            refreshPermissionSnapshots(player)
             startViewerTimer(player, session)
         }
     }
@@ -260,6 +262,8 @@ class PlacardPlugin : JavaPlugin(), Listener {
             }
             capturePlayerSnapshot(player)
             engine.placeholders.refreshEntitySnapshots(session)
+            papiHook?.refreshPlayer(player)
+            refreshPermissionSnapshots(player)
             for (i in surfaces.indices) {
                 val surface = surfaces[i]
                 val interval = (intervals[surface.id] ?: 1).coerceAtLeast(1)
@@ -287,10 +291,42 @@ class PlacardPlugin : JavaPlugin(), Listener {
         playerSnapshots.remove(uuid)
         viewerPositions.remove(uuid)
         playerPings.remove(uuid)
+        permissionSnapshots.remove(uuid)
         papiHook?.clear(uuid)
         luckPermsHook?.clear(uuid)
-        packetBackend.evictUser(uuid)
         engine.handleViewerQuit(uuid)
+        packetBackend.evictUser(uuid)
+    }
+
+    private fun checkPermission(viewer: ViewerSession, perm: String): Boolean {
+        val player = Bukkit.getPlayer(viewer.uuid) ?: return false
+        if (Bukkit.isOwnedByCurrentRegion(player)) {
+            val allowed = player.hasPermission(perm)
+            if (perm in activePermissionNodes) {
+                val map = permissionSnapshots.computeIfAbsent(viewer.uuid) { ConcurrentHashMap(4) }
+                if (map[perm] != allowed) {
+                    map[perm] = allowed
+                }
+            }
+            return allowed
+        }
+        if (activePermissionNodes.size < MAX_ACTIVE_PERMISSION_NODES) {
+            activePermissionNodes.add(perm)
+        }
+        return permissionSnapshots[viewer.uuid]?.get(perm) == true
+    }
+
+    private fun refreshPermissionSnapshots(player: Player) {
+        if (activePermissionNodes.isEmpty()) return
+        val map = permissionSnapshots.computeIfAbsent(player.uniqueId) {
+            ConcurrentHashMap(maxOf(4, activePermissionNodes.size * 2))
+        }
+        for (perm in activePermissionNodes) {
+            val allowed = player.hasPermission(perm)
+            if (map[perm] != allowed) {
+                map[perm] = allowed
+            }
+        }
     }
 
     private fun capturePlayerSnapshot(player: Player) {
@@ -364,8 +400,9 @@ class PlacardPlugin : JavaPlugin(), Listener {
         capturePlayerSnapshot(event.player)
         val session = engine.viewers.get(event.player.uniqueId) ?: return
         engine.reevaluateProfile(session)
-        session.markDirty("nametag")
-        session.markDirty("hologram")
+        for (surface in engine.registeredSurfaces()) {
+            session.markDirty(surface.id)
+        }
     }
 
     @EventHandler
@@ -506,6 +543,7 @@ class PlacardPlugin : JavaPlugin(), Listener {
 
     private companion object {
         const val BSTATS_PLUGIN_ID = 35807
+        const val MAX_ACTIVE_PERMISSION_NODES = 256
         val SOUND_SPLIT_REGEX = Regex("\\s+")
     }
 }

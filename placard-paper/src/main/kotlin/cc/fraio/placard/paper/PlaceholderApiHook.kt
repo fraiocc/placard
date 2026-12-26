@@ -5,6 +5,7 @@ import cc.fraio.placard.api.viewer.ViewerSession
 import me.clip.placeholderapi.PlaceholderAPI
 import net.kyori.adventure.text.minimessage.MiniMessage
 import org.bukkit.Bukkit
+import org.bukkit.entity.Player
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -14,6 +15,7 @@ class PlaceholderApiHook(
     private val miniMessage = MiniMessage.miniMessage()
     private val cache = ConcurrentHashMap<UUID, ConcurrentHashMap<String, CachedPapiEntry>>()
     private val tokenCache = ConcurrentHashMap<String, String>(64)
+    private val activeKeys = ConcurrentHashMap.newKeySet<String>()
 
     fun resolve(viewer: ViewerSession, rawKey: String): PlaceholderValue? {
         val tick = currentTick()
@@ -25,8 +27,37 @@ class PlaceholderApiHook(
 
         val player = Bukkit.getPlayer(viewer.uuid) ?: return null
         if (!Bukkit.isOwnedByCurrentRegion(player)) {
+            if (activeKeys.size < MAX_ACTIVE_KEYS) {
+                activeKeys.add(rawKey)
+            }
             return existing?.value
         }
+        return evaluateAndCache(player, viewer.uuid, viewerCache, rawKey, existing, tick)
+    }
+
+    fun refreshPlayer(player: Player) {
+        if (activeKeys.isEmpty()) return
+        val uuid = player.uniqueId
+        val tick = currentTick()
+        var viewerCache = cache[uuid]
+        for (rawKey in activeKeys) {
+            val existing = viewerCache?.get(rawKey)
+            if (existing != null && tick >= 0L && existing.tick == tick) continue
+            evaluateAndCache(player, uuid, viewerCache, rawKey, existing, tick)
+            if (viewerCache == null) {
+                viewerCache = cache[uuid]
+            }
+        }
+    }
+
+    private fun evaluateAndCache(
+        player: Player,
+        uuid: UUID,
+        viewerCache: ConcurrentHashMap<String, CachedPapiEntry>?,
+        rawKey: String,
+        existing: CachedPapiEntry?,
+        tick: Long,
+    ): PlaceholderValue? {
         val token = tokenCache[rawKey] ?: "%$rawKey%".also {
             if (tokenCache.size < MAX_TOKEN_CACHE_SIZE) {
                 tokenCache.putIfAbsent(rawKey, it)
@@ -39,7 +70,7 @@ class PlaceholderApiHook(
                 if (existing != null && existing.rawResult == null) {
                     existing.tick = tick
                 } else {
-                    putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, null, null))
+                    putViewerEntry(uuid, viewerCache, rawKey, CachedPapiEntry(tick, null, null))
                 }
             }
             return null
@@ -56,7 +87,7 @@ class PlaceholderApiHook(
         } else {
             PlaceholderValue(result, trustedMiniMessage = false)
         }
-        putViewerEntry(viewer.uuid, viewerCache, rawKey, CachedPapiEntry(tick, result, value))
+        putViewerEntry(uuid, viewerCache, rawKey, CachedPapiEntry(tick, result, value))
         return value
     }
 
@@ -77,9 +108,14 @@ class PlaceholderApiHook(
         cache.remove(uuid)
     }
 
+    fun clearActiveKeys() {
+        activeKeys.clear()
+    }
+
     fun clearAll() {
         cache.clear()
         tokenCache.clear()
+        activeKeys.clear()
     }
 
     private class CachedPapiEntry(
@@ -91,5 +127,6 @@ class PlaceholderApiHook(
     private companion object {
         const val MAX_TOKEN_CACHE_SIZE = 512
         const val MAX_VIEWER_ENTRIES = 256
+        const val MAX_ACTIVE_KEYS = 256
     }
 }
