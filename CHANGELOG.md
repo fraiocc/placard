@@ -2,6 +2,25 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.7.2]
+
+### Fixed
+- **Core & Paper Lifecycle**:
+  - Reordered `PlacardPlugin.onQuit` to evict `PacketEventsBackend.userCache` *after* `engine.handleViewerQuit` (fixing permanent per-quit `User`/Netty channel leak) and marked all registered surfaces dirty on `onWorldChange`.
+  - Added region-safe per-player PlaceholderAPI & permission snapshot refresh on Paper/Folia entity ticks so async batch caches (`TablistBatchCache`, `ScoreObjectiveBatchCache`) no longer freeze PAPI values or break `<cond:permission:...>` from Tick 2 onward.
+  - Staged `PlacardEngine.handleViewerJoin` until async storage completes (`onViewerJoin` before `reevaluateProfile`), ran `modules.reloadAll()` before scheduling `reevaluateProfile`, added `unregisterSurfaceConfigParser`, and standardized all 6 `*Module.disable()` methods to unregister listeners/surfaces/parsers before `cleanupAll()`.
+  - Fixed `TemplateEngine.resolveSubject` so disconnected `targetUuid` never falls back to `context.viewer`, and fixed `DisplayMetadata.textDisplay` to always emit metadata index 8 (`IntVal(8, 0)`) when `interpolationDuration > 0`.
+- **Hologram**: Hardened `onInteractEntity` with `isSurfaceEnabled`, `supportsDisplayEntities`, world, and `clickDistance` checks on the player thread before consuming cooldown; fixed `HologramRenderer` `AtomicLong`+`compute` cache race and empty-page blanking; fixed per-popup world expiry, `MAX_POPUPS_PER_VIEWER` cap, and uncached popup rendering; fixed `hitDistance` pre-filter, `NaN`/non-unit raycast guards, and hover built-in actions.
+- **Tablist**: Fixed `TabLayoutRenderer.syncHiddenRealPlayers` offline UUID leak and rejoin re-hiding; fixed `ROWS` `visualIndex` bijection for ragged `slotCount` (`1..80`); fixed header/footer & format/sort transition resets; replaced `pending.clear()` with element-wise draining + `markDirty`; used `markStale()` instead of `invalidateBatches()` in `onProfileChange`; added per-key async rebuild gating and immutable generation-checked publication in `TablistBatchCache`; disabled playerlist objective while a custom `TabLayout` is active.
+- **Nametag**: Added synchronous Netty `knownIds` tracking and coalesced `NametagPacketInbox` to eliminate same-tick spawn/destroy/passengers drops; removed buggy `setPassengers` from `destroyTag`; derived team names strictly from `entry.entityId` and enforced `target.entityId == entry.entityId`; reset `26.2+` `minecraft:name_tag_distance` on same-target respawn; added `lastWorld` tracking and multi-profile/mixed-capability `NametagRenderCache`.
+- **Belowname, Bossbar & Sidebar**: Sent `Component.empty()` as Belowname `displayName` on 1.20.3+ `fixed:`/`fancy-display` (fixing `"20 HP HP"` duplicate labels); enforced descending Bossbar `priority` order on visibility changes and improved `parseProgress` (`"50%"`, integer percent scale, `NaN`, `0f`/`1f` epsilon); made Sidebar/Belowname/Tablist external conflict hooks lock-free on Netty I/O; reduced Sidebar dynamic `fixed:` updates from 16 packets to 1; guarded empty `SidebarConfig` fallback.
+
+### Refactored & Performance
+- Extracted shared `ScoreNumberFormatParser`, `ScoreObjectiveBatchCache`, and `ScoreboardObjectiveRenderer` into `placard-core` (deleting duplicated `BelownameBatchCache.kt` and `TabObjectiveBatchCache.kt` and 3× `fastPlainText` copies).
+- Added `<icon:...>` / head-icon memoization in `TemplateEngine` (`(subjectUuid, skinState, icons.version)`) so default `<icon:self_head>` configs no longer bypass memoization.
+- Decomposed large surface files while preserving 100% of public APIs: `HologramSurface.kt` (1,049L → 540L across 6 files), `TablistSurface.kt` (590L → 229L) & `TabLayoutRenderer.kt` (501L → 340L across 6 files), and `NametagSurface.kt` (505L → 416L across 6 files with primitive `IntArray` `NametagTrackedStore`).
+- Added regression test coverage across all 6 surface modules.
+
 ## [1.7.1]
 
 ### Fixed
