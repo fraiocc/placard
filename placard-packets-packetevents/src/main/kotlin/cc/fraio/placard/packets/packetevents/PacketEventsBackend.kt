@@ -22,11 +22,17 @@ import com.github.retrooper.packetevents.protocol.player.InteractionHand
 import com.github.retrooper.packetevents.protocol.player.User
 import com.github.retrooper.packetevents.wrapper.PacketWrapper
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBossBar
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDisplayScoreboard
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerListHeaderAndFooter
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerScoreboardObjective
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTeams
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerUpdateScore
 import io.github.retrooper.packetevents.util.SpigotReflectionUtil
 import org.bukkit.Bukkit
 import java.util.UUID
@@ -204,6 +210,25 @@ class PacketEventsBackend(
     }
 
     internal fun send(viewer: UUID, wrapper: PacketWrapper<*>) {
-        userFor(viewer)?.sendPacketSilently(wrapper)
+        val user = userFor(viewer) ?: return
+        if (shouldRouteThroughPipeline(wrapper)) {
+            user.sendPacket(wrapper)
+        } else {
+            user.sendPacketSilently(wrapper)
+        }
+    }
+
+    internal companion object {
+        internal fun shouldRouteThroughPipeline(wrapper: PacketWrapper<*>): Boolean =
+            shouldRouteThroughPipeline(wrapper.javaClass)
+
+        internal fun shouldRouteThroughPipeline(wrapperClass: Class<out PacketWrapper<*>>): Boolean =
+            wrapperClass == WrapperPlayServerPlayerListHeaderAndFooter::class.java ||
+                wrapperClass == WrapperPlayServerPlayerInfoUpdate::class.java ||
+                wrapperClass == WrapperPlayServerScoreboardObjective::class.java ||
+                wrapperClass == WrapperPlayServerUpdateScore::class.java ||
+                wrapperClass == WrapperPlayServerTeams::class.java ||
+                wrapperClass == WrapperPlayServerBossBar::class.java ||
+                wrapperClass == WrapperPlayServerEntityMetadata::class.java
     }
 }

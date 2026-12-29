@@ -325,7 +325,7 @@ class TemplateEngine(
 
     private fun expandIconSource(source: String, subject: ViewerSession): String {
         val trimmed = source.trim()
-        if (trimmed.length > 5 && trimmed.startsWith("<ph:") && trimmed.endsWith('>')) {
+        if (trimmed.length > 5 && trimmed.startsWith("<ph:", ignoreCase = true) && trimmed.endsWith('>')) {
             val key = trimmed.substring(4, trimmed.length - 1)
             if (key.indexOf('>') < 0) {
                 return placeholders.resolve(subject, key)?.text.orEmpty()
@@ -489,8 +489,8 @@ class TemplateEngine(
         val DYNAMIC_HINT = Regex("<(ph|ph_raw|icon|anim|cond|fallback|scroll|anim_gradient|agradient)(:|>)", RegexOption.IGNORE_CASE)
         val EXTERNAL_TAG_HINT = Regex("<[a-z0-9-]+_[a-z0-9_-]+(:|>)", RegexOption.IGNORE_CASE)
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
-        val PH_TAG_REGEX = Regex("<ph(?:_raw)?:([^>]+)>")
-        val ANIM_TAG_REGEX = Regex("<anim:([^>]+)>")
+        val PH_TAG_REGEX = Regex("<ph(?:_raw)?:([^>]+)>", RegexOption.IGNORE_CASE)
+        val ANIM_TAG_REGEX = Regex("<anim:([^>]+)>", RegexOption.IGNORE_CASE)
         val ICON_TAG_REGEX = Regex("<icon:([^>]+)>", RegexOption.IGNORE_CASE)
     }
 }

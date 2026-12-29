@@ -62,7 +62,11 @@ internal class TemplateTagResolver(
             val text = if (legacyAmpersandSupport()) LegacyToMiniMessage.convert(resolved.text) else resolved.text
             return Tag.selfClosingInserting(miniMessage.deserialize(text))
         }
-        return Tag.selfClosingInserting(Component.text(resolved.text))
+        val text = resolved.text
+        if (legacyAmpersandSupport() && (text.indexOf('§') >= 0 || text.indexOf('&') >= 0)) {
+            return Tag.selfClosingInserting(miniMessage.deserialize(LegacyToMiniMessage.convert(miniMessage.escapeTags(text))))
+        }
+        return Tag.selfClosingInserting(Component.text(text))
     }
 
     private fun resolveIcon(args: ArgumentQueue, context: RenderContext, subject: ViewerSession): Tag {
@@ -293,7 +297,7 @@ internal class TemplateTagResolver(
         const val MAX_ANIM_DEPTH = 4
         val DEFAULT_GRADIENT_COLORS = listOf(TextColor.color(0x8FA8FF), TextColor.color(0x9AD1C4))
         val PERCENT_PLACEHOLDER = Regex("%([a-zA-Z0-9_.:-]+)%")
-        val INLINE_PH = Regex("^<ph:([^>]+)>$")
+        val INLINE_PH = Regex("^<ph:([^>]+)>$", RegexOption.IGNORE_CASE)
         val INLINE_PERCENT_PH = Regex("^%([a-zA-Z0-9_.:-]+)%$")
     }
 }

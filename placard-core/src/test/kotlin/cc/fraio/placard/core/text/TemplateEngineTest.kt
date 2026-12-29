@@ -237,6 +237,74 @@ class TemplateEngineTest {
         )
     }
 
+    @Test
+    fun `untrusted legacy placeholders escape MiniMessage while ph_raw parses both`() {
+        val placeholders = PlaceholderRegistryImpl()
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "mixed"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue =
+                PlaceholderValue("&a<bold>VIP</bold>")
+        })
+        val engine = TemplateEngine(
+            icons = IconRegistryImpl(Logger.getAnonymousLogger()),
+            animations = AnimationRegistryImpl(),
+            placeholders = placeholders,
+            conditions = ConditionRegistryImpl(
+                placeholders = placeholders,
+                permissionChecker = { _, _ -> false },
+                worldResolver = { "world" },
+            ),
+            skinResolver = SkinResolver(noopScheduler, null),
+        )
+        val v = viewer(true)
+
+        val safe = engine.compile("<ph:mixed>").render(RenderContext(v, 0L))
+        assertEquals("<bold>VIP</bold>", flattenText(safe))
+
+        val raw = engine.compile("<ph_raw:mixed>").render(RenderContext(v, 0L))
+        assertEquals("VIP", flattenText(raw))
+
+        engine.legacyAmpersandSupport = false
+        engine.clearCache()
+        val disabledLegacy = engine.compile("<ph:mixed>").render(RenderContext(v, 0L))
+        assertEquals("&a<bold>VIP</bold>", flattenText(disabledLegacy))
+    }
+
+    @Test
+    fun `uppercase PH tags are tracked per viewer in memoization`() {
+        val placeholders = PlaceholderRegistryImpl()
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "online"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override val perViewer: Boolean = false
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue = PlaceholderValue("5")
+        })
+        placeholders.register(object : PlaceholderProvider {
+            override val id: String = "player_name"
+            override val affinity: ThreadAffinity = ThreadAffinity.ANY
+            override fun resolve(viewer: ViewerSession, args: String): PlaceholderValue = PlaceholderValue(viewer.name)
+        })
+        val engine = TemplateEngine(
+            icons = IconRegistryImpl(Logger.getAnonymousLogger()),
+            animations = AnimationRegistryImpl(),
+            placeholders = placeholders,
+            conditions = ConditionRegistryImpl(
+                placeholders = placeholders,
+                permissionChecker = { _, _ -> false },
+                worldResolver = { "world" },
+            ),
+            skinResolver = SkinResolver(noopScheduler, null),
+        )
+        val caps = viewer(true).capabilities
+        val alice = ViewerSessionImpl(UUID.randomUUID(), "Alice", caps)
+        val bob = ViewerSessionImpl(UUID.randomUUID(), "Bob", caps)
+
+        val tpl = engine.compile("<ph:online> <PH:player_name>")
+        assertEquals("5 Alice", flattenText(tpl.render(RenderContext(alice, 1L))))
+        assertEquals("5 Bob", flattenText(tpl.render(RenderContext(bob, 1L))))
+    }
+
     private fun flattenText(component: Component): String {
         val sb = StringBuilder()
         if (component is TextComponent) sb.append(component.content())

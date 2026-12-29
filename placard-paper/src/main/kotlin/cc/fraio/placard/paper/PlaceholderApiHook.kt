@@ -3,7 +3,6 @@ package cc.fraio.placard.paper
 import cc.fraio.placard.api.placeholder.PlaceholderValue
 import cc.fraio.placard.api.viewer.ViewerSession
 import me.clip.placeholderapi.PlaceholderAPI
-import net.kyori.adventure.text.minimessage.MiniMessage
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import java.util.UUID
@@ -12,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap
 class PlaceholderApiHook(
     private val currentTick: () -> Long = { -1L },
 ) {
-    private val miniMessage = MiniMessage.miniMessage()
     private val cache = ConcurrentHashMap<UUID, ConcurrentHashMap<String, CachedPapiEntry>>()
     private val tokenCache = ConcurrentHashMap<String, String>(64)
     private val activeKeys = ConcurrentHashMap.newKeySet<String>()
@@ -81,12 +79,7 @@ class PlaceholderApiHook(
             return existing.value
         }
 
-        val hasLegacy = result.indexOf('§') >= 0 || result.indexOf('&') >= 0
-        val value = if (hasLegacy) {
-            PlaceholderValue(miniMessage.escapeTags(result), trustedMiniMessage = true)
-        } else {
-            PlaceholderValue(result, trustedMiniMessage = false)
-        }
+        val value = PlaceholderValue(result, trustedMiniMessage = false)
         putViewerEntry(uuid, viewerCache, rawKey, CachedPapiEntry(tick, result, value))
         return value
     }
