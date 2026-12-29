@@ -57,7 +57,7 @@ Measured at 20 Hz (`interval = 1`) with all 6 in-game surfaces and hover hologra
 ## Quick Start
 
 1. Install [PacketEvents](https://modrinth.com/plugin/packetevents) `2.15.1+` (`2.14.0+` on `1.21.11`–`26.3`). LuckPerms, PlaceholderAPI, and MiniPlaceholders `3.x` are optional.
-2. Drop `placard-1.7.2.jar` into `plugins/` and start the server.
+2. Drop `placard-1.7.3.jar` into `plugins/` and start the server.
 3. Edit `plugins/Placard/profiles/default/` (or create a profile with `/placard profile create <name>`).
 4. Run `/placard reload`.
 
@@ -73,7 +73,7 @@ lines:
 
 ## Velocity Companion (Optional)
 
-Drop `placard-velocity-1.7.2.jar` (`53 KB`, no extra dependencies) into Velocity `3.4+` / `4.x` `plugins/` to add proxy-level MOTD (`/vplacard`) and the spoof-safe `placard:bridge` channel. Backend servers automatically gain `<ph:network_online>`, `<ph:network_max>`, `<ph:server>`, `<ph:server_online:<name>>`, and the `server:` condition without central config lock-in.
+Drop `placard-velocity-1.7.3.jar` (`53 KB`, no extra dependencies) into Velocity `3.4+` / `4.x` `plugins/` to add proxy-level MOTD (`/vplacard`) and the spoof-safe `placard:bridge` channel. Backend servers automatically gain `<ph:network_online>`, `<ph:network_max>`, `<ph:server>`, `<ph:server_online:<name>>`, and the `server:` condition without central config lock-in.
 
 ## Developer API
 
@@ -83,7 +83,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.fraiocc.placard:placard-api:v1.7.2")
+    compileOnly("com.github.fraiocc.placard:placard-api:v1.7.3")
 }
 ```
 
@@ -115,7 +115,7 @@ Custom surfaces can also be registered via `ServiceLoader` (`META-INF/services/c
 ./gradlew clean test build
 ```
 
-Output jars: `placard-paper/build/libs/placard-1.7.2.jar` and `placard-velocity/build/libs/placard-velocity-1.7.2.jar`.
+Output jars: `placard-paper/build/libs/placard-1.7.3.jar` and `placard-velocity/build/libs/placard-velocity-1.7.3.jar`.
 
 ## Contributing & License
 

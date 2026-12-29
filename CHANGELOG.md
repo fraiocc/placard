@@ -2,6 +2,13 @@
 
 All notable changes to Placard are documented in this file.
 
+## [1.7.3]
+
+### Fixed
+- **PacketEvents**: Routed component-bearing outbound packets (`PLAYER_LIST_HEADER_AND_FOOTER`, `PLAYER_INFO_UPDATE`, `SCOREBOARD_OBJECTIVE`, `UPDATE_SCORE`, `TEAMS`, `BOSS_BAR`, `ENTITY_METADATA`) through the full Netty pipeline (`sendPacket`) instead of `sendPacketSilently` so third-party packet encoders such as CraftEngine can intercept and rewrite tags like `<image:...>` across tablist and all other surfaces, while keeping structural non-text packets silent to prevent hook feedback loops.
+- **Core & PlaceholderAPI**: Moved untrusted legacy color (`&`/`§`) escaping and conversion from `PlaceholderApiHook` into `TemplateTagResolver.resolvePlaceholder` so `<ph_raw:...>` preserves MiniMessage markup alongside legacy codes and `formatting.legacy-ampersand: false` is respected without weakening MiniMessage injection protection for `<ph:...>`.
+- **Template Engine**: Made `PH_TAG_REGEX`, `ANIM_TAG_REGEX`, `INLINE_PH`, and `expandIconSource` case-insensitive so uppercase `<PH:...>` / `<ANIM:...>` tags are properly tracked per viewer in memoization instead of being cached globally.
+
 ## [1.7.2]
 
 ### Fixed
